@@ -17,6 +17,7 @@ mod connection;
 mod context;
 mod driver;
 mod error;
+mod metadata;
 mod page;
 mod result;
 mod schema;
@@ -30,6 +31,7 @@ pub use connection::{ConnectionParams, TlsMode};
 pub use context::ExecutionContext;
 pub use driver::{Driver, SqlDriver, TransactionState, test_connection};
 pub use error::{Error, Result};
+pub use metadata::{Metadata, MetadataCache, MetadataColumn, MetadataTable};
 pub use page::PageRequest;
 pub use result::{Column, ResultPage};
 pub use schema::{

@@ -5,8 +5,8 @@ use std::path::Path;
 use async_trait::async_trait;
 use dbee_core::TableQuery;
 use dbee_core::{
-    ChangeSet, Driver, Error, ExecutionContext, PageRequest, Result, ResultPage, SqlDialect,
-    SqlDriver, TableRef, TableStructure, TableSummary, TransactionState,
+    ChangeSet, Driver, Error, ExecutionContext, Metadata, PageRequest, Result, ResultPage,
+    SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary, TransactionState,
 };
 use rusqlite::{Connection, OpenFlags};
 
@@ -94,6 +94,14 @@ impl SqlDriver for SqliteDriver {
 
     async fn list_tables(&self, context: &ExecutionContext) -> Result<Vec<TableSummary>> {
         self.worker.run(context, schema::list_tables).await
+    }
+
+    async fn metadata(&self, context: &ExecutionContext) -> Result<Metadata> {
+        self.worker
+            .run(context, |connection| {
+                schema::metadata(connection, Metadata::MAX_COLUMNS)
+            })
+            .await
     }
 
     async fn describe_table(
@@ -274,6 +282,43 @@ mod tests {
         driver.close().await.unwrap();
         std::fs::remove_file(path).unwrap();
         std::fs::remove_file(other).unwrap();
+    }
+
+    #[tokio::test]
+    async fn metadata_is_cached_until_refreshed() {
+        let driver = driver(
+            "CREATE TABLE gone (n); CREATE VIEW broken AS SELECT n FROM gone;
+             DROP TABLE gone; CREATE TABLE t (id INTEGER, name TEXT)",
+        );
+        let context = ExecutionContext::default();
+        let cache = dbee_core::MetadataCache::default();
+        let names = |metadata: &dbee_core::Metadata| -> Vec<(String, usize)> {
+            metadata
+                .tables
+                .iter()
+                .map(|entry| (entry.table.name.clone(), entry.columns.len()))
+                .collect()
+        };
+        let first = cache.get(&driver, &context).await.unwrap();
+        assert!(first.schemas.contains(&"main".into()));
+        assert_eq!(names(&first), [("broken".into(), 0), ("t".into(), 2)]);
+
+        run(&driver, "CREATE TABLE u (n)", PageRequest::default()).await;
+        let cached = cache.get(&driver, &context).await.unwrap();
+        assert_eq!(cached, first);
+        let fresh = cache.refresh(&driver, &context).await.unwrap();
+        assert_eq!(fresh.tables.len(), 3);
+        assert_eq!(cache.get(&driver, &context).await.unwrap(), fresh);
+
+        let cut = driver
+            .worker
+            .run(&context, |connection| {
+                crate::schema::metadata(connection, 1)
+            })
+            .await
+            .unwrap();
+        assert!(cut.truncated);
+        assert_eq!(names(&cut), [("broken".into(), 0), ("t".into(), 1)]);
     }
 
     #[tokio::test]

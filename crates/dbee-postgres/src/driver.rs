@@ -5,8 +5,9 @@ use std::future::Future;
 use async_trait::async_trait;
 use dbee_core::TableQuery;
 use dbee_core::{
-    ChangeSet, ConnectionParams, Driver, Error, ExecutionContext, PageRequest, Result, ResultPage,
-    SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary, TlsMode, TransactionState,
+    ChangeSet, ConnectionParams, Driver, Error, ExecutionContext, Metadata, PageRequest, Result,
+    ResultPage, SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary, TlsMode,
+    TransactionState,
 };
 use secrecy::{ExposeSecret, SecretString};
 use tokio::{
@@ -321,6 +322,12 @@ impl SqlDriver for PostgresDriver {
         let client = self.client(context).await?;
         self.supervise(&client, context, schema::list_tables(open(&client)?))
             .await
+    }
+
+    async fn metadata(&self, context: &ExecutionContext) -> Result<Metadata> {
+        let client = self.client(context).await?;
+        let request = schema::metadata(open(&client)?, Metadata::MAX_COLUMNS);
+        self.supervise(&client, context, request).await
     }
 
     async fn describe_table(
@@ -1138,5 +1145,41 @@ mod tests {
         );
         run(&writer, "DROP TABLE locked", page).await;
         run(&writer, "DROP FUNCTION sneak", page).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn reads_autocomplete_metadata() {
+        let driver = session().await;
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        for sql in [
+            "DROP SCHEMA IF EXISTS completion CASCADE",
+            "CREATE SCHEMA completion",
+            "CREATE TABLE completion.empty ()",
+            "CREATE TABLE completion.t (id int, gone text, name varchar(10))",
+            "ALTER TABLE completion.t DROP COLUMN gone",
+        ] {
+            run(&driver, sql, page).await;
+        }
+        let metadata = driver.metadata(&context).await.unwrap();
+        assert!(metadata.schemas.contains(&"completion".into()));
+        let found: Vec<_> = metadata
+            .tables
+            .iter()
+            .filter(|entry| entry.table.schema.as_deref() == Some("completion"))
+            .collect();
+        assert_eq!(found.len(), 2);
+        assert!(found[0].columns.is_empty() && !found[0].unqualified);
+        let columns: Vec<_> = found[1]
+            .columns
+            .iter()
+            .map(|column| (column.name.as_str(), column.type_name.as_str()))
+            .collect();
+        assert_eq!(
+            columns,
+            [("id", "integer"), ("name", "character varying(10)")]
+        );
+        run(&driver, "DROP SCHEMA completion CASCADE", page).await;
     }
 }
