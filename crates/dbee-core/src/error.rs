@@ -1,6 +1,7 @@
 //! The error type shared by all crates.
 
 use serde::Serialize;
+use ts_rs::TS;
 
 /// Result of a dbee operation.
 pub type Result<T> = std::result::Result<T, Error>;
@@ -9,7 +10,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 ///
 /// Serializable so it can reach the interface. Messages must never contain
 /// credentials or connection strings.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Error {
     /// The server or database file could not be reached or opened.

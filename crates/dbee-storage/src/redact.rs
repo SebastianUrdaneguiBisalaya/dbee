@@ -35,7 +35,11 @@ fn carries_credentials(statement: &str) -> bool {
         || (matches!(words.first(), Some(&("hello" | "migrate"))) && (has("auth") || has("auth2")))
         || has("requirepass")
         || has("masterauth")
-        || (has("acl") && has("setuser"));
+        || (has("acl") && has("setuser"))
+        // Such as `tls-key-file-pass` and Sentinel's `auth-pass`.
+        || ((has("config") || has("sentinel")) && has("pass"))
+        // Escapes could spell any of the names above.
+        || (matches!(words.first(), Some(&("config" | "acl"))) && lower.contains("\\x"));
 
     let quoted = lower.contains(['\'', '$']);
     let sql = quoted
@@ -56,6 +60,25 @@ fn carries_credentials(statement: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn redis_commands_with_passwords_are_hidden() {
+        for command in [
+            "AUTH hunter2",
+            r#""AUTH" admin hunter2"#,
+            "HELLO 3 AUTH admin hunter2",
+            "MIGRATE host 6379 k 0 10 AUTH2 admin hunter2",
+            "ACL SETUSER ana on >hunter2",
+            "CONFIG SET requirepass hunter2",
+            r#"config set "masterauth" hunter2"#,
+            "CONFIG SET tls-key-file-pass hunter2",
+            "SENTINEL SET main auth-pass hunter2",
+            r#"CONFIG SET "require\x70ass" hunter2"#,
+        ] {
+            assert!(!super::redact(command).contains("hunter2"), "{command}");
+        }
+        assert_eq!(super::redact("SET user:1 ana"), "SET user:1 ana");
+    }
+
     use super::redact;
 
     #[test]

@@ -11,7 +11,9 @@ mod redact;
 mod store;
 mod url_import;
 
-pub use connections::{Connection, ConnectionDraft, ConnectionId, EnvironmentColor};
+pub use connections::{
+    Connection, ConnectionDraft, ConnectionId, EnvironmentColor, SecretChange, SecretChanges,
+};
 pub use credentials::Credentials;
 pub use history::{HistoryEntry, NewHistoryEntry};
 pub use secrecy::SecretString;

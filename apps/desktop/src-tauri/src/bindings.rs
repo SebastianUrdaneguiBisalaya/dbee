@@ -1,0 +1,81 @@
+//! Generates the TypeScript types of the commands, and fails when the committed
+//! file is out of date. To write it: `UPDATE_BINDINGS=1 cargo test -p dbee-desktop`.
+
+use dbee_core::{ConnectionParams, Error, PageRequest, SshParams, TlsMode};
+use dbee_storage::{Connection, ConnectionDraft, ConnectionId, EnvironmentColor, HistoryEntry};
+use ts_rs::{Config, TS};
+
+use crate::commands::{SavedSecrets, SecretInput};
+
+const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/ipc/bindings.ts");
+
+fn generate() -> String {
+    // They travel as JSON numbers.
+    let config = Config::new().with_large_int("number");
+    let declarations = [
+        TlsMode::decl(&config),
+        SshParams::decl(&config),
+        ConnectionParams::decl(&config),
+        EnvironmentColor::decl(&config),
+        ConnectionId::decl(&config),
+        ConnectionDraft::decl(&config),
+        Connection::decl(&config),
+        SecretInput::decl(&config),
+        SavedSecrets::decl(&config),
+        PageRequest::decl(&config),
+        HistoryEntry::decl(&config),
+        Error::decl(&config),
+    ];
+    let mut file = String::from("// Generated from Rust by `bindings.rs`. Do not edit.\n");
+    for declaration in declarations {
+        file.push_str("\nexport ");
+        file.push_str(&declaration);
+        file.push('\n');
+    }
+    file
+}
+
+#[test]
+fn bindings_are_up_to_date() {
+    let generated = generate();
+    if std::env::var_os("UPDATE_BINDINGS").is_some() {
+        std::fs::write(PATH, &generated).unwrap();
+    }
+    // Windows checkouts may use other line endings.
+    let committed = std::fs::read_to_string(PATH).unwrap().replace("\r\n", "\n");
+    assert!(
+        committed == generated,
+        "run UPDATE_BINDINGS=1 cargo test -p dbee-desktop"
+    );
+}
+
+// The generated types describe what `serde` really sends.
+#[test]
+fn json_has_the_declared_shape() {
+    let connection = Connection {
+        id: ConnectionId("1".into()),
+        settings: ConnectionDraft {
+            name: "n".into(),
+            color: None,
+            read_only: true,
+            params: ConnectionParams::Redis {
+                host: "h".into(),
+                port: 1,
+                database: 0,
+                user: None,
+                tls: false,
+                root_certificate: None,
+            },
+            ssh: None,
+            query_timeout_seconds: Some(30),
+        },
+    };
+    assert_eq!(
+        serde_json::to_string(&connection).unwrap(),
+        r#"{"id":"1","name":"n","color":null,"readOnly":true,"params":{"kind":"redis","host":"h","port":1,"database":0,"user":null,"tls":false,"rootCertificate":null},"ssh":null,"queryTimeoutSeconds":30}"#
+    );
+    let set = serde_json::from_str::<SecretInput>(r#"{"action":"set","value":"s"}"#);
+    assert!(matches!(set, Ok(SecretInput::Set(secret)) if secret == "s"));
+    let page = serde_json::from_str::<PageRequest>(r#"{"offset":0,"limit":10}"#);
+    assert_eq!(page.unwrap(), PageRequest::new(0, 10));
+}

@@ -1,10 +1,36 @@
 //! Tauri shell of dbee: commands, state and wiring. Business logic lives in `crates/`.
 
+mod commands;
+mod connect;
+mod state;
+
+#[cfg(test)]
+mod bindings;
+
+use tauri::Manager;
+
 /// Builds and runs the desktop application until it exits.
 ///
 /// # Errors
 ///
 /// Returns an error if Tauri cannot start the application.
 pub fn run() -> tauri::Result<()> {
-    tauri::Builder::default().run(tauri::generate_context!())
+    tauri::Builder::default()
+        .setup(|app| {
+            let directory = app.path().app_data_dir()?;
+            app.manage(state::AppState::open(&directory)?);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::list_connections,
+            commands::save_connection,
+            commands::delete_connection,
+            commands::import_connection,
+            commands::saved_secrets,
+            commands::test_connection,
+            commands::cancel_operation,
+            commands::list_history,
+            commands::clear_history,
+        ])
+        .run(tauri::generate_context!())
 }
