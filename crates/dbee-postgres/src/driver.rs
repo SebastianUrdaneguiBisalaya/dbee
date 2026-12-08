@@ -5,7 +5,7 @@ use std::future::Future;
 use async_trait::async_trait;
 use dbee_core::{
     ConnectionParams, Driver, Error, ExecutionContext, PageRequest, Result, ResultPage, SqlDriver,
-    TableRef, TableStructure, TableSummary, TlsMode,
+    TableRef, TableStructure, TableSummary, TlsMode, TransactionState,
 };
 use secrecy::{ExposeSecret, SecretString};
 use tokio::{
@@ -216,6 +216,12 @@ impl SqlDriver for PostgresDriver {
         })
     }
 
+    async fn transaction_state(&self, context: &ExecutionContext) -> Result<TransactionState> {
+        let client = self.client(context).await?;
+        self.supervise(&client, context, execute::transaction_state(open(&client)?))
+            .await
+    }
+
     async fn execute(
         &self,
         sql: &str,
@@ -276,7 +282,7 @@ impl SqlDriver for PostgresDriver {
 mod tests {
     use dbee_core::{
         ConnectionParams, Driver, Error, ExecutionContext, PageRequest, ResultPage, SqlDriver,
-        TableKind, TableRef, TlsMode, Value,
+        TableKind, TableRef, TlsMode, TransactionState, Value,
     };
     use secrecy::SecretString;
 
@@ -686,5 +692,56 @@ mod tests {
             assert_eq!(outcome, Err(Error::Cancelled), "{sql}");
             assert_eq!(int(&run(&driver, "SELECT 1", page).await), 1);
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn each_tab_has_its_own_transaction_and_closing_ends_it() {
+        let (first, second) = (session().await, session().await);
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        let count = "SELECT count(*) FROM tabs";
+        run(&second, "DROP TABLE IF EXISTS tabs", page).await;
+        run(&second, "CREATE TABLE tabs (n int)", page).await;
+
+        assert!(first.commit(&context).await.is_err());
+        first.begin(&context).await.unwrap();
+        assert!(first.begin(&context).await.is_err());
+        run(&first, "INSERT INTO tabs VALUES (1)", page).await;
+        assert_eq!(
+            second.transaction_state(&context).await.unwrap(),
+            TransactionState::Idle
+        );
+        assert_eq!(int(&run(&second, count, page).await), 0);
+        first.commit(&context).await.unwrap();
+        assert_eq!(int(&run(&second, count, page).await), 1);
+
+        // A failed transaction must not look committed.
+        first.begin(&context).await.unwrap();
+        run(&first, "DELETE FROM tabs", page).await;
+        let broken = first
+            .execute("INSERT INTO nowhere VALUES (1)", page, &context)
+            .await;
+        assert!(broken.is_err());
+        assert_eq!(
+            first.transaction_state(&context).await.unwrap(),
+            TransactionState::Failed
+        );
+        assert!(matches!(
+            first.commit(&context).await,
+            Err(Error::InvalidInput { .. })
+        ));
+        first.rollback(&context).await.unwrap();
+        assert_eq!(int(&run(&first, count, page).await), 1);
+
+        // Typed by hand, then the tab is closed.
+        run(&first, "BEGIN", page).await;
+        run(&first, "DELETE FROM tabs", page).await;
+        first.close().await.unwrap();
+        // Waits for the row locks, so it answers only once they are released.
+        run(&second, "UPDATE tabs SET n = n + 1", page).await;
+        assert_eq!(int(&run(&second, "SELECT n FROM tabs", page).await), 2);
+        run(&second, "DROP TABLE tabs", page).await;
+        second.close().await.unwrap();
     }
 }
