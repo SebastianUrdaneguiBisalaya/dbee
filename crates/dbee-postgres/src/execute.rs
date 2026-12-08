@@ -138,6 +138,38 @@ pub(crate) async fn fetch(
     Ok(Some(result))
 }
 
+/// Rows of an export held in memory at once.
+const BATCH: u32 = 1_000;
+
+/// Opens the cursor an export reads from.
+pub(crate) async fn declare(client: &Client, plan: &PlannedStatement) -> Result<(), Error> {
+    let declare = format!("DECLARE {CURSOR} NO SCROLL CURSOR FOR {}", plan.sql);
+    changes::execute_text(client, &declare, &plan.params).await?;
+    Ok(())
+}
+
+/// The next rows of the cursor, and whether there may be more.
+pub(crate) async fn next_batch(
+    client: &Client,
+    statement: &Statement,
+) -> Result<(Vec<Vec<Value>>, bool), Error> {
+    let fetch = format!("FETCH FORWARD {BATCH} FROM {CURSOR}");
+    let (result, _) = read(client, &fetch, statement, BATCH).await?;
+    let more = result.rows.len() == BATCH as usize;
+    Ok((result.rows, more))
+}
+
+pub(crate) fn columns(statement: &Statement) -> Vec<Column> {
+    statement
+        .columns()
+        .iter()
+        .map(|column| Column {
+            name: column.name().to_owned(),
+            type_name: value::type_name(column.type_()),
+        })
+        .collect()
+}
+
 /// Reads a generated query that asks for one row more than `page` holds. A
 /// cursor lets its parameters be bound while the rows still arrive as text.
 pub(crate) async fn select(
@@ -183,14 +215,7 @@ async fn read(
 ) -> Result<(ResultPage, u64), Error> {
     let types: Vec<&Type> = statement.columns().iter().map(|c| c.type_()).collect();
     let mut result = ResultPage {
-        columns: statement
-            .columns()
-            .iter()
-            .map(|column| Column {
-                name: column.name().to_owned(),
-                type_name: value::type_name(column.type_()),
-            })
-            .collect(),
+        columns: columns(statement),
         ..ResultPage::default()
     };
     let mut affected = 0;

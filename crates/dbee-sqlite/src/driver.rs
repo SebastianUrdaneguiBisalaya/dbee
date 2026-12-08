@@ -3,11 +3,11 @@
 use std::path::Path;
 
 use async_trait::async_trait;
-use dbee_core::TableQuery;
 use dbee_core::{
     ChangeSet, Driver, Error, ExecutionContext, Metadata, PageRequest, Result, ResultPage,
     SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary, TransactionState,
 };
+use dbee_core::{ExportFormat, ExportSource, PlannedStatement, TableQuery};
 use rusqlite::{Connection, OpenFlags};
 
 use crate::{changes, execute, schema, worker::Worker};
@@ -82,6 +82,34 @@ impl SqlDriver for SqliteDriver {
                 execute::select(connection, &plan, page)
             })
             .await
+    }
+
+    async fn export(
+        &self,
+        source: &ExportSource,
+        format: ExportFormat,
+        path: &Path,
+        context: &ExecutionContext,
+    ) -> Result<u64> {
+        let plan = match source {
+            ExportSource::Query { sql } => PlannedStatement {
+                sql: sql.clone(),
+                params: Vec::new(),
+                targets_one_row: false,
+                preview: String::new(),
+            },
+            ExportSource::Table { query } => {
+                let structure = self.describe_table(&query.table, context).await?;
+                query.plan_all(&structure, self.dialect())?
+            }
+        };
+        let path = path.to_owned();
+        let cancellation = context.cancellation.clone();
+        self.worker
+            .run(context, move |connection| {
+                execute::export(connection, &plan, format, &path, &cancellation)
+            })
+            .await?
     }
 
     async fn apply_changes(&self, changes: &ChangeSet, context: &ExecutionContext) -> Result<u64> {
@@ -319,6 +347,50 @@ mod tests {
             .unwrap();
         assert!(cut.truncated);
         assert_eq!(names(&cut), [("broken".into(), 0), ("t".into(), 1)]);
+    }
+
+    #[tokio::test]
+    async fn exports_every_row_of_queries_and_tables() {
+        use dbee_core::{ExportFormat, ExportSource, Filter, TableQuery};
+
+        let driver = driver(
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT);
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n LIMIT 20000)
+             INSERT INTO t SELECT i, NULL FROM n",
+        );
+        let context = ExecutionContext::with_timeout(None);
+        let path = std::env::temp_dir().join(format!("dbee-rows-{}.csv", std::process::id()));
+        let export = async |source| {
+            driver
+                .export(&source, ExportFormat::Csv, &path, &context)
+                .await
+        };
+        let query = |sql: &str| ExportSource::Query { sql: sql.into() };
+
+        assert_eq!(export(query("SELECT * FROM t")).await, Ok(20_000));
+        let table = ExportSource::Table {
+            query: TableQuery {
+                table: table("t"),
+                filters: vec![Filter {
+                    column: "id".into(),
+                    condition: dbee_core::Condition::LessOrEqual(Value::Int(2)),
+                }],
+                mode: Default::default(),
+                sort: Vec::new(),
+            },
+        };
+        assert_eq!(export(table).await, Ok(2));
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(written, "id,name\r\n1,\r\n2,\r\n");
+
+        for sql in ["DELETE FROM t", "DELETE FROM t RETURNING id", "BEGIN"] {
+            let refused = export(query(sql)).await;
+            assert!(matches!(refused, Err(Error::InvalidInput { .. })), "{sql}");
+        }
+        let failing = "SELECT CASE WHEN id < 100 THEN id ELSE abs(-9223372036854775808) END FROM t";
+        assert!(export(query(failing)).await.is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), written);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[tokio::test]

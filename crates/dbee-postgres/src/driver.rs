@@ -1,20 +1,20 @@
 //! Server settings and the sessions opened from them.
 
-use std::future::Future;
+use std::{future::Future, path::Path};
 
 use async_trait::async_trait;
-use dbee_core::TableQuery;
 use dbee_core::{
-    ChangeSet, ConnectionParams, Driver, Error, ExecutionContext, Metadata, PageRequest, Result,
-    ResultPage, SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary, TlsMode,
+    ChangeSet, Column, ConnectionParams, Driver, Error, ExecutionContext, Metadata, PageRequest,
+    Result, ResultPage, SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary, TlsMode,
     TransactionState,
 };
+use dbee_core::{ExportFile, ExportFormat, ExportSource, PlannedStatement, TableQuery};
 use secrecy::{ExposeSecret, SecretString};
 use tokio::{
     sync::{Mutex, MutexGuard},
     task::JoinHandle,
 };
-use tokio_postgres::{Client, Config, config::SslMode};
+use tokio_postgres::{Client, Config, Statement, config::SslMode};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::{
@@ -224,6 +224,44 @@ impl PostgresDriver {
     }
 }
 
+// Copies the rows of `plan` into a file, still to be finished.
+async fn stream(
+    client: &Client,
+    plan: &PlannedStatement,
+    statement: &Statement,
+    columns: &[Column],
+    format: ExportFormat,
+    path: &Path,
+) -> Result<ExportFile> {
+    execute::declare(client, plan).await.map_err(query_error)?;
+    let (path, columns) = (path.to_owned(), columns.to_vec());
+    let mut file = blocking(move || ExportFile::create(&path, format, &columns)).await?;
+    loop {
+        let (rows, more) = execute::next_batch(client, statement)
+            .await
+            .map_err(query_error)?;
+        file = blocking(move || {
+            rows.iter().try_for_each(|row| file.row(row))?;
+            Ok(file)
+        })
+        .await?;
+        if !more {
+            return Ok(file);
+        }
+    }
+}
+
+// Keeps file writes off the async threads.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| Error::Storage {
+            message: error.to_string(),
+        })?
+}
+
 fn open(client: &Option<Client>) -> Result<&Client> {
     client.as_ref().ok_or_else(|| Error::Connection {
         message: "the connection is closed".into(),
@@ -290,6 +328,74 @@ impl SqlDriver for PostgresDriver {
         let result = outcome?;
         ended.map_err(query_error)?;
         Ok(result)
+    }
+
+    async fn export(
+        &self,
+        source: &ExportSource,
+        format: ExportFormat,
+        path: &Path,
+        context: &ExecutionContext,
+    ) -> Result<u64> {
+        let plan = match source {
+            // Only what a cursor can serve, so no write is run again.
+            ExportSource::Query { sql } if execute::may_use_cursor(sql) => PlannedStatement {
+                sql: sql.clone(),
+                params: Vec::new(),
+                targets_one_row: false,
+                preview: String::new(),
+            },
+            ExportSource::Query { .. } => {
+                return Err(Error::InvalidInput {
+                    message: "only queries can be exported".into(),
+                });
+            }
+            ExportSource::Table { query } => {
+                let structure = self.describe_table(&query.table, context).await?;
+                query.plan_all(&structure, self.dialect())?
+            }
+        };
+        let guard = self.client(context).await?;
+        let client = open(&guard)?;
+        // Also rejects several statements, which `DECLARE` would run.
+        let statement = self
+            .supervise(&guard, context, client.prepare(&plan.sql))
+            .await?;
+        if statement.params().len() != plan.params.len() {
+            return Err(Error::InvalidInput {
+                message: "statements with parameters are not supported".into(),
+            });
+        }
+        // Not cancellable: stopping halfway could leave a transaction open.
+        let setup = ExecutionContext::default();
+        let scope = self
+            .supervise(&guard, &setup, execute::begin(client))
+            .await?;
+        let mut outcome = Ok(());
+        if self.read_only {
+            let lock = execute::lock_read_only(client);
+            outcome = self.supervise(&guard, &setup, lock).await;
+        }
+        let outcome = match outcome {
+            Ok(()) => {
+                let columns = execute::columns(&statement);
+                let rows = stream(client, &plan, &statement, &columns, format, path);
+                let outcome = context.run(rows).await;
+                if matches!(outcome, Err(Error::Cancelled | Error::Timeout)) {
+                    let _ = client.cancel_token().cancel_query(self.tls.clone()).await;
+                }
+                outcome
+            }
+            Err(error) => Err(error),
+        };
+        let mut ended = execute::end(client, scope, outcome.is_ok()).await;
+        // A late cancellation can hit the clean-up instead of the query.
+        if ended.is_err() && outcome.is_err() {
+            ended = execute::end(client, scope, false).await;
+        }
+        let file = outcome?;
+        ended.map_err(query_error)?;
+        blocking(move || file.finish()).await
     }
 
     async fn apply_changes(&self, changes: &ChangeSet, context: &ExecutionContext) -> Result<u64> {
@@ -1202,5 +1308,39 @@ mod tests {
         let fresh = cache.refresh(&driver, &context).await.unwrap();
         assert!(functions(&fresh).is_empty());
         run(&driver, "DROP SCHEMA completion CASCADE", page).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn exports_large_results_in_batches() {
+        use dbee_core::{ExportFormat, ExportSource};
+
+        let driver = open_session("localhost", TlsMode::Prefer, None, "dbee", true)
+            .await
+            .unwrap();
+        let context = ExecutionContext::with_timeout(None);
+        let path = std::env::temp_dir().join(format!("dbee-pg-{}.json", std::process::id()));
+        let export = async |sql: &str| {
+            let source = ExportSource::Query { sql: sql.into() };
+            driver
+                .export(&source, ExportFormat::Json, &path, &context)
+                .await
+        };
+        let many = "SELECT n, NULL::text AS empty FROM generate_series(1, 2500) AS n";
+        assert_eq!(export(many).await, Ok(2500));
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(written.ends_with("{\"n\":2500,\"empty\":null}\n]\n"));
+
+        // A failure after the first batch keeps the previous file.
+        let late = "SELECT 1 / (2000 - n) FROM generate_series(1, 2500) AS n";
+        assert!(export(late).await.is_err());
+        assert!(export("DELETE FROM nowhere").await.is_err());
+        assert!(export("SELECT 1; SELECT 2").await.is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), written);
+        assert_eq!(
+            driver.transaction_state(&context).await.unwrap(),
+            TransactionState::Idle
+        );
+        std::fs::remove_file(path).unwrap();
     }
 }

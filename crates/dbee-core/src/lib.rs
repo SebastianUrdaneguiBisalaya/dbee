@@ -3,7 +3,7 @@
 //! # Crate boundaries
 //!
 //! - `dbee-core` (this crate): contracts shared by every other crate. It does no
-//!   I/O and depends on no database driver and not on Tauri.
+//!   database or network I/O, only writes export files, and depends on no database driver and not on Tauri.
 //! - `dbee-postgres`, `dbee-sqlite`, `dbee-redis`: one driver each. They depend
 //!   on this crate and never on each other.
 //! - `dbee-storage`: saved connections, history and credentials.
@@ -17,6 +17,7 @@ mod connection;
 mod context;
 mod driver;
 mod error;
+mod export;
 mod metadata;
 mod page;
 mod result;
@@ -31,6 +32,7 @@ pub use connection::{ConnectionParams, TlsMode};
 pub use context::ExecutionContext;
 pub use driver::{Driver, SqlDriver, TransactionState, test_connection};
 pub use error::{Error, Result};
+pub use export::{ExportFile, ExportFormat, ExportSource};
 pub use metadata::{Metadata, MetadataCache, MetadataColumn, MetadataFunction, MetadataTable};
 pub use page::PageRequest;
 pub use result::{Column, ResultPage};

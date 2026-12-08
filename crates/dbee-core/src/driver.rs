@@ -6,14 +6,15 @@
 //! One driver is one database session. Each query tab owns its own, so its
 //! transaction is independent and ends with it.
 
-use std::future::Future;
+use std::{future::Future, path::Path};
 
 use async_trait::async_trait;
 use serde::Serialize;
 
 use crate::{
-    ChangeSet, Error, ExecutionContext, Metadata, PageRequest, PlannedStatement, Result,
-    ResultPage, SqlDialect, TableQuery, TableRef, TableStructure, TableSummary,
+    ChangeSet, Error, ExecutionContext, ExportFormat, ExportSource, Metadata, PageRequest,
+    PlannedStatement, Result, ResultPage, SqlDialect, TableQuery, TableRef, TableStructure,
+    TableSummary,
 };
 
 /// What every database connection can do.
@@ -86,6 +87,22 @@ pub trait SqlDriver: Driver {
         page: PageRequest,
         context: &ExecutionContext,
     ) -> Result<ResultPage>;
+
+    /// Writes every row of `source` to the file at `path`, streaming them, and
+    /// returns how many. Large exports need a context without a time limit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidInput`] for a statement that writes or returns no
+    /// rows, [`Error::Storage`] if the file cannot be written, and the errors of
+    /// running the query. The destination is left as it was then.
+    async fn export(
+        &self,
+        source: &ExportSource,
+        format: ExportFormat,
+        path: &Path,
+        context: &ExecutionContext,
+    ) -> Result<u64>;
 
     /// Generates the statements of `changes` without running them.
     ///

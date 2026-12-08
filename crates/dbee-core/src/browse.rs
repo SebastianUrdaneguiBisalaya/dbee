@@ -99,6 +99,30 @@ impl TableQuery {
         dialect: SqlDialect,
         page: PageRequest,
     ) -> Result<PlannedStatement> {
+        let mut builder = self.select(structure, dialect)?;
+        // Both are numbers, so they cannot carry SQL.
+        builder.text(&format!(
+            " LIMIT {} OFFSET {}",
+            u64::from(page.limit()) + 1,
+            page.offset().min(i64::MAX as u64)
+        ));
+        Ok(builder.finish(false))
+    }
+
+    /// Generates the query for every matching row, to be read as a stream.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`TableQuery::plan`].
+    pub fn plan_all(
+        &self,
+        structure: &TableStructure,
+        dialect: SqlDialect,
+    ) -> Result<PlannedStatement> {
+        Ok(self.select(structure, dialect)?.finish(false))
+    }
+
+    fn select(&self, structure: &TableStructure, dialect: SqlDialect) -> Result<Builder> {
         let column = |name: &str| {
             let found = structure
                 .columns
@@ -141,13 +165,7 @@ impl TableQuery {
         if !order.is_empty() {
             builder.text(&format!(" ORDER BY {}", order.join(", ")));
         }
-        // Both are numbers, so they cannot carry SQL.
-        builder.text(&format!(
-            " LIMIT {} OFFSET {}",
-            u64::from(page.limit()) + 1,
-            page.offset().min(i64::MAX as u64)
-        ));
-        Ok(builder.finish(false))
+        Ok(builder)
     }
 }
 
