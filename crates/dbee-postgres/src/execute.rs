@@ -1,0 +1,206 @@
+//! Runs one statement and reads one page of its result.
+//!
+//! Reads go through a server-side cursor, so a page of a huge table costs only
+//! that page. Everything else runs directly and is read to the end, so a write
+//! always completes.
+
+use std::pin::pin;
+
+use dbee_core::{Column, PageRequest, ResultPage, Value};
+use futures_util::StreamExt;
+use tokio_postgres::{Client, Error, SimpleQueryMessage, Statement, error::SqlState, types::Type};
+
+use crate::value;
+
+const CURSOR: &str = "dbee_page";
+
+/// First keyword of `sql` in lowercase, skipping comments and parentheses.
+pub(crate) fn first_keyword(sql: &str) -> String {
+    let mut rest = sql;
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '(');
+        if let Some(comment) = rest.strip_prefix("--") {
+            rest = comment.split_once('\n').map_or("", |(_, after)| after);
+        } else if rest.starts_with("/*") {
+            rest = after_block_comment(rest);
+        } else {
+            break;
+        }
+    }
+    rest.chars()
+        .take_while(char::is_ascii_alphabetic)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+// PostgreSQL block comments nest.
+fn after_block_comment(sql: &str) -> &str {
+    let bytes = sql.as_bytes();
+    let (mut depth, mut index) = (0_usize, 0);
+    while index + 1 < bytes.len() {
+        match &bytes[index..index + 2] {
+            b"/*" => depth += 1,
+            b"*/" => depth -= 1,
+            _ => {
+                index += 1;
+                continue;
+            }
+        }
+        index += 2;
+        if depth == 0 {
+            return &sql[index..];
+        }
+    }
+    ""
+}
+
+/// Whether `sql` looks like a read that a cursor can serve.
+pub(crate) fn may_use_cursor(sql: &str) -> bool {
+    matches!(
+        first_keyword(sql).as_str(),
+        "select" | "values" | "table" | "with"
+    )
+}
+
+/// The transaction that holds a cursor.
+#[derive(Clone, Copy)]
+pub(crate) enum Scope {
+    /// Opened here, so it is ended here.
+    Transaction,
+    /// A savepoint inside the user's transaction, which must stay open.
+    Savepoint,
+}
+
+pub(crate) async fn begin(client: &Client) -> Result<Scope, Error> {
+    // Both timestamps match unless an earlier statement opened a transaction.
+    let messages = client
+        .simple_query("SELECT transaction_timestamp() <> statement_timestamp()")
+        .await?;
+    let inside = messages
+        .iter()
+        .any(|message| matches!(message, SimpleQueryMessage::Row(row) if row.get(0) == Some("t")));
+    let (command, scope) = if inside {
+        ("SAVEPOINT dbee_page", Scope::Savepoint)
+    } else {
+        ("BEGIN", Scope::Transaction)
+    };
+    client.batch_execute(command).await?;
+    Ok(scope)
+}
+
+pub(crate) async fn end(client: &Client, scope: Scope, succeeded: bool) -> Result<(), Error> {
+    let command = match (scope, succeeded) {
+        (Scope::Transaction, true) => "COMMIT",
+        (Scope::Transaction, false) => "ROLLBACK",
+        (Scope::Savepoint, true) => "CLOSE dbee_page; RELEASE SAVEPOINT dbee_page",
+        (Scope::Savepoint, false) => "ROLLBACK TO SAVEPOINT dbee_page; RELEASE SAVEPOINT dbee_page",
+    };
+    client.batch_execute(command).await
+}
+
+/// Reads a page through a cursor. `None` means the server cannot make a cursor
+/// for this statement, such as a `WITH` that writes; nothing has run then.
+///
+/// `sql` must already have been prepared, which proves it is one statement.
+pub(crate) async fn fetch(
+    client: &Client,
+    sql: &str,
+    statement: &Statement,
+    page: PageRequest,
+) -> Result<Option<ResultPage>, Error> {
+    let declare = format!("DECLARE {CURSOR} NO SCROLL CURSOR FOR {sql}");
+    if let Err(error) = client.batch_execute(&declare).await {
+        return match error.code() {
+            Some(code) if *code != SqlState::QUERY_CANCELED => Ok(None),
+            _ => Err(error),
+        };
+    }
+    if page.offset() > 0 {
+        // MOVE takes a signed 64-bit count.
+        let offset = page.offset().min(i64::MAX as u64);
+        client
+            .batch_execute(&format!("MOVE FORWARD {offset} IN {CURSOR}"))
+            .await?;
+    }
+    // One extra row tells whether another page exists.
+    let wanted = u64::from(page.limit()) + 1;
+    let (mut result, _) = read(
+        client,
+        &format!("FETCH FORWARD {wanted} FROM {CURSOR}"),
+        statement,
+        page.limit(),
+    )
+    .await?;
+    result.has_more = result.rows.len() > page.limit() as usize;
+    result.rows.truncate(page.limit() as usize);
+    Ok(Some(result))
+}
+
+/// Runs `sql` as it is. Keeps the first rows and never reports more pages,
+/// because asking for them would run the statement again.
+pub(crate) async fn run(
+    client: &Client,
+    sql: &str,
+    statement: &Statement,
+    page: PageRequest,
+) -> Result<ResultPage, Error> {
+    let (mut result, affected) = read(client, sql, statement, page.limit() - 1).await?;
+    result.rows.truncate(page.limit() as usize);
+    let writes = result.columns.is_empty()
+        || matches!(
+            first_keyword(sql).as_str(),
+            "insert" | "update" | "delete" | "merge" | "with"
+        );
+    result.rows_affected = writes.then_some(affected);
+    Ok(result)
+}
+
+// Reads every message, keeping at most `limit + 1` rows.
+async fn read(
+    client: &Client,
+    sql: &str,
+    statement: &Statement,
+    limit: u32,
+) -> Result<(ResultPage, u64), Error> {
+    let types: Vec<&Type> = statement.columns().iter().map(|c| c.type_()).collect();
+    let mut result = ResultPage {
+        columns: statement
+            .columns()
+            .iter()
+            .map(|column| Column {
+                name: column.name().to_owned(),
+                type_name: value::type_name(column.type_()),
+            })
+            .collect(),
+        ..ResultPage::default()
+    };
+    let mut affected = 0;
+    let mut messages = pin!(client.simple_query_raw(sql).await?);
+    while let Some(message) = messages.next().await {
+        match message? {
+            SimpleQueryMessage::Row(row) if result.rows.len() <= limit as usize => {
+                let values = types
+                    .iter()
+                    .enumerate()
+                    .map(|(index, kind)| Ok(value::decode(kind, row.try_get(index)?)))
+                    .collect::<Result<Vec<Value>, Error>>()?;
+                result.rows.push(values);
+            }
+            SimpleQueryMessage::CommandComplete(count) => affected = count,
+            _ => {}
+        }
+    }
+    Ok((result, affected))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_keyword;
+
+    #[test]
+    fn keyword_is_found_behind_comments() {
+        let sql = "  -- note\n /* a /* nested */ b */ ((SeLeCt 1))";
+        assert_eq!(first_keyword(sql), "select");
+        assert_eq!(first_keyword("/* open"), "");
+    }
+}
