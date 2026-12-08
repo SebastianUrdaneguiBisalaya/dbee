@@ -47,6 +47,22 @@ impl SqlDialect {
         }
     }
 
+    pub(crate) fn false_literal(self) -> &'static str {
+        match self {
+            Self::Postgres => "FALSE",
+            Self::Sqlite => "0",
+        }
+    }
+
+    // The left side of a case-insensitive pattern match on a column's text.
+    // SQLite's `LIKE` ignores case for ASCII letters only.
+    pub(crate) fn text_match(self, column: &str) -> String {
+        match self {
+            Self::Postgres => format!("{column}::text ILIKE "),
+            Self::Sqlite => format!("{column} LIKE "),
+        }
+    }
+
     // The left side of a test that a column still holds a value, `NULL` included.
     pub(crate) fn unchanged(self, column: &str, type_name: &str) -> String {
         // These have no equality, or one that compares something else.

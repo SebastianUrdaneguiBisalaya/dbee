@@ -3,6 +3,7 @@
 use std::future::Future;
 
 use async_trait::async_trait;
+use dbee_core::TableQuery;
 use dbee_core::{
     ChangeSet, ConnectionParams, Driver, Error, ExecutionContext, PageRequest, Result, ResultPage,
     SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary, TlsMode, TransactionState,
@@ -196,6 +197,41 @@ impl Driver for PostgresDriver {
 impl SqlDriver for PostgresDriver {
     fn dialect(&self) -> SqlDialect {
         SqlDialect::Postgres
+    }
+
+    async fn query_table(
+        &self,
+        query: &TableQuery,
+        page: PageRequest,
+        context: &ExecutionContext,
+    ) -> Result<ResultPage> {
+        let structure = self.describe_table(&query.table, context).await?;
+        let plan = query.plan(&structure, self.dialect(), page)?;
+        let guard = self.client(context).await?;
+        let client = open(&guard)?;
+        // Describes the columns of the result.
+        let statement = self
+            .supervise(&guard, context, client.prepare(&plan.sql))
+            .await?;
+        let setup = ExecutionContext::default();
+        let scope = self
+            .supervise(&guard, &setup, execute::begin(client))
+            .await?;
+        let outcome = self
+            .supervise(
+                &guard,
+                context,
+                execute::select(client, &plan, &statement, page),
+            )
+            .await;
+        let mut ended = execute::end(client, scope, outcome.is_ok()).await;
+        // A late cancellation can hit the clean-up instead of the query.
+        if ended.is_err() && outcome.is_err() {
+            ended = execute::end(client, scope, false).await;
+        }
+        let result = outcome?;
+        ended.map_err(query_error)?;
+        Ok(result)
     }
 
     async fn apply_changes(&self, changes: &ChangeSet, context: &ExecutionContext) -> Result<u64> {
@@ -874,5 +910,79 @@ mod tests {
         );
         run(&driver, "DROP TABLE edits", page).await;
         run(&driver, "DROP TYPE size", page).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn filters_and_sorts_a_table() {
+        use dbee_core::{Condition, Filter, Sort, TableQuery};
+
+        let driver = session().await;
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        for sql in [
+            "CREATE TEMP TABLE t (id int PRIMARY KEY, name text, n numeric, at date, ok boolean)",
+            "INSERT INTO t VALUES (1, 'Ana', 5, '2026-01-01', true),
+                (2, 'a%b', 10, '2026-02-01', false), (3, NULL, 10, NULL, NULL)",
+        ] {
+            run(&driver, sql, page).await;
+        }
+        let query = |filters: Vec<(&str, Condition)>| TableQuery {
+            table: TableRef {
+                schema: None,
+                name: "t".into(),
+            },
+            filters: filters
+                .into_iter()
+                .map(|(column, condition)| Filter {
+                    column: column.into(),
+                    condition,
+                })
+                .collect(),
+            sort: vec![Sort {
+                column: "n".into(),
+                descending: true,
+            }],
+        };
+        let text = |value: &str| Value::Text(value.into());
+        for (filters, expected) in [
+            (vec![], vec![2, 3, 1]),
+            (vec![("n", Condition::Equals(text("10")))], vec![2, 3]),
+            (
+                vec![("name", Condition::NotEquals(text("Ana")))],
+                vec![2, 3],
+            ),
+            (vec![("name", Condition::Contains("a%".into()))], vec![2]),
+            (vec![("name", Condition::StartsWith("an".into()))], vec![1]),
+            (vec![("n", Condition::EndsWith("0".into()))], vec![2, 3]),
+            (
+                vec![("at", Condition::GreaterThan(text("2026-01-15")))],
+                vec![2],
+            ),
+            (vec![("ok", Condition::Equals(Value::Bool(true)))], vec![1]),
+            (
+                vec![("id", Condition::In(vec![Value::Int(1), Value::Int(3)]))],
+                vec![3, 1],
+            ),
+        ] {
+            let query = query(filters);
+            let result = driver.query_table(&query, page, &context).await.unwrap();
+            let ids: Vec<_> = result.rows.iter().map(|row| row[0].clone()).collect();
+            let expected: Vec<_> = expected.into_iter().map(Value::Int).collect();
+            assert_eq!(ids, expected, "{query:?}");
+        }
+        let first = driver
+            .query_table(&query(vec![]), PageRequest::new(0, 2), &context)
+            .await
+            .unwrap();
+        assert_eq!((first.rows.len(), first.has_more), (2, true));
+
+        // A value the column cannot hold is reported and the session survives.
+        let bad = query(vec![("id", Condition::Equals(text("abc")))]);
+        assert!(driver.query_table(&bad, page, &context).await.is_err());
+        assert_eq!(
+            driver.transaction_state(&context).await.unwrap(),
+            TransactionState::Idle
+        );
     }
 }

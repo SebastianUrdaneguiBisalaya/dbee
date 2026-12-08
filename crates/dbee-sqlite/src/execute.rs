@@ -1,7 +1,9 @@
 //! Runs one statement and decodes its result.
 
-use dbee_core::{Column, PageRequest, ResultPage, Value};
-use rusqlite::{Connection, Row, types::ValueRef};
+use dbee_core::{Column, PageRequest, PlannedStatement, ResultPage, Value};
+use rusqlite::{Connection, Row, Statement, params_from_iter, types::ValueRef};
+
+use crate::changes::bind;
 
 /// Executes `sql`, which must hold a single statement without parameters.
 ///
@@ -20,14 +22,7 @@ pub(crate) fn execute(
             statement.parameter_count(),
         ));
     }
-    let columns: Vec<Column> = statement
-        .columns()
-        .map(|column| Column {
-            name: column.name().to_owned(),
-            // Expressions have no declared type.
-            type_name: column.decl_type().unwrap_or_default().to_owned(),
-        })
-        .collect();
+    let columns = columns(&statement);
     let writes = !statement.readonly();
     // `changes()` keeps its old value after DDL; the total tells them apart.
     let before = connection.total_changes();
@@ -63,6 +58,40 @@ pub(crate) fn execute(
         });
     }
     Ok(result)
+}
+
+/// Runs a generated query that asks for one row more than `page` holds.
+pub(crate) fn select(
+    connection: &Connection,
+    plan: &PlannedStatement,
+    page: PageRequest,
+) -> rusqlite::Result<ResultPage> {
+    let mut statement = connection.prepare(&plan.sql)?;
+    let mut result = ResultPage {
+        columns: columns(&statement),
+        ..ResultPage::default()
+    };
+    let width = result.columns.len();
+    let mut rows = statement.query(params_from_iter(plan.params.iter().map(bind)))?;
+    while let Some(row) = rows.next()? {
+        if result.rows.len() < page.limit() as usize {
+            result.rows.push(decode(row, width)?);
+        } else {
+            result.has_more = true;
+        }
+    }
+    Ok(result)
+}
+
+fn columns(statement: &Statement<'_>) -> Vec<Column> {
+    statement
+        .columns()
+        .map(|column| Column {
+            name: column.name().to_owned(),
+            // Expressions have no declared type.
+            type_name: column.decl_type().unwrap_or_default().to_owned(),
+        })
+        .collect()
 }
 
 fn decode(row: &Row<'_>, width: usize) -> rusqlite::Result<Vec<Value>> {
