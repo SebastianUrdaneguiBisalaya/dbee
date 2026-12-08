@@ -8,11 +8,22 @@ use std::{
 use dbee_core::{Error, Result};
 
 // One entry per schema version. Append only: released entries never change.
-const MIGRATIONS: &[&str] = &["CREATE TABLE connections (
+const MIGRATIONS: &[&str] = &[
+    "CREATE TABLE connections (
     id   TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     data TEXT NOT NULL
-);"];
+);",
+    "CREATE TABLE history (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    connection_id TEXT NOT NULL,
+    statement     TEXT NOT NULL,
+    executed_at   INTEGER NOT NULL,
+    duration_ms   INTEGER NOT NULL,
+    succeeded     INTEGER NOT NULL
+);
+CREATE INDEX history_by_connection ON history (connection_id, id);",
+];
 
 /// Handle to the local data of dbee.
 pub struct Store {
