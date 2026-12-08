@@ -1,4 +1,4 @@
-.PHONY: dev build check
+.PHONY: dev build check test-db db-up db-down db-clean
 
 dev:
 	bun run dev
@@ -11,3 +11,17 @@ check:
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo test --workspace
 	bun run typecheck
+
+db-up:
+	docker compose up -d --wait
+
+db-down:
+	docker compose down
+
+# Also removes the downloaded images.
+db-clean:
+	docker compose down --volumes --rmi all
+
+# Tests that need the servers from `make db-up`.
+test-db:
+	cargo test --workspace -- --ignored

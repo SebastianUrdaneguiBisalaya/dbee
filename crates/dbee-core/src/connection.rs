@@ -40,6 +40,10 @@ pub enum ConnectionParams {
         user: String,
         /// TLS behavior.
         tls: TlsMode,
+        /// PEM file with the authorities to trust instead of the system's, for
+        /// [`TlsMode::VerifyFull`]. Needed for private ones, such as Amazon RDS.
+        #[serde(default, rename = "rootCertificate")]
+        root_certificate: Option<PathBuf>,
     },
     /// A SQLite database file.
     Sqlite {
@@ -66,8 +70,21 @@ impl ConnectionParams {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidInput`] for an empty host or path, or port zero.
+    /// Returns [`Error::InvalidInput`] for an empty host or path, port zero, or a
+    /// root certificate that would not be used.
     pub fn validate(&self) -> Result<()> {
+        // Ignoring the certificate would look secure while verifying nothing.
+        if let Self::Postgres {
+            tls,
+            root_certificate: Some(_),
+            ..
+        } = self
+            && *tls != TlsMode::VerifyFull
+        {
+            return Err(Error::InvalidInput {
+                message: "a root certificate requires the verify-full TLS mode".into(),
+            });
+        }
         let problem = match self {
             Self::Postgres { host, port, .. } | Self::Redis { host, port, .. } => {
                 if host.trim().is_empty() {
