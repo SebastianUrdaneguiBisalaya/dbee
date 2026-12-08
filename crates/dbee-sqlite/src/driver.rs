@@ -401,15 +401,17 @@ mod tests {
             table: table("t"),
             changes,
         };
-        let update = |id, n| RowChange::Update {
+        let update_from = |id, old, n| RowChange::Update {
             key: vec![int("id", id)],
+            original: vec![int("n", old)],
             values: vec![int("n", n)],
         };
 
         let good = set(vec![
-            update(1, 11),
+            update_from(1, 10, 11),
             RowChange::Delete {
                 key: vec![int("id", 2)],
+                original: vec![int("n", 20)],
             },
             RowChange::Insert {
                 values: vec![int("n", 5)],
@@ -420,12 +422,21 @@ mod tests {
         assert_eq!(driver.apply_changes(&good, &context).await.unwrap(), 3);
         assert_eq!(run(&driver, total, page).await.rows[0], [Value::Int(16)]);
 
-        let gone = set(vec![update(1, 99), update(404, 1)]);
+        let gone = set(vec![update_from(1, 11, 99), update_from(404, 0, 1)]);
         assert_eq!(
             driver.apply_changes(&gone, &context).await,
             Err(Error::RowMismatch)
         );
-        let broken = set(vec![update(1, 99), RowChange::Insert { values: vec![] }]);
+        // Someone else changed the row since it was loaded.
+        let stale = set(vec![update_from(1, 10, 99)]);
+        assert_eq!(
+            driver.apply_changes(&stale, &context).await,
+            Err(Error::RowMismatch)
+        );
+        let broken = set(vec![
+            update_from(1, 11, 99),
+            RowChange::Insert { values: vec![] },
+        ]);
         assert!(driver.apply_changes(&broken, &context).await.is_err());
         assert_eq!(run(&driver, total, page).await.rows[0], [Value::Int(16)]);
         assert_eq!(
@@ -436,7 +447,7 @@ mod tests {
         // Inside a transaction the user still decides.
         driver.begin(&context).await.unwrap();
         driver
-            .apply_changes(&set(vec![update(1, 100)]), &context)
+            .apply_changes(&set(vec![update_from(1, 11, 100)]), &context)
             .await
             .unwrap();
         driver.rollback(&context).await.unwrap();

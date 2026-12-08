@@ -57,6 +57,8 @@ pub struct IndexInfo {
     pub unique: bool,
     /// Whether it backs the primary key.
     pub primary: bool,
+    /// Whether it only covers the rows matching a condition.
+    pub partial: bool,
 }
 
 /// A foreign key relation.

@@ -1,7 +1,8 @@
 //! Pending edits to the rows of a table and the SQL that applies them.
 //!
-//! A row is only changed or deleted when its whole primary key identifies it.
-//! Values always travel as parameters.
+//! A row is only changed or deleted when its primary key, or a unique index on
+//! `NOT NULL` columns, identifies it, and while it still holds the values that
+//! were loaded. Values always travel as parameters.
 
 use serde::{Deserialize, Serialize};
 
@@ -27,15 +28,19 @@ pub enum RowChange {
     },
     /// Changes one row.
     Update {
-        /// Primary key of the row as it was loaded.
+        /// Primary key or unique index of the row, as it was loaded.
         key: Vec<Field>,
+        /// Loaded values of at least every column in `values`.
+        original: Vec<Field>,
         /// New values.
         values: Vec<Field>,
     },
     /// Removes one row.
     Delete {
-        /// Primary key of the row.
+        /// Primary key or unique index of the row.
         key: Vec<Field>,
+        /// Loaded values of every column outside the key.
+        original: Vec<Field>,
     },
 }
 
@@ -94,6 +99,30 @@ impl Builder {
         }
         Ok(())
     }
+
+    // Adds a condition per loaded value outside the key.
+    fn unchanged(
+        &mut self,
+        structure: &TableStructure,
+        key: &[Field],
+        original: &[Field],
+    ) -> Result<()> {
+        for field in original {
+            if key.iter().any(|k| k.column == field.column) {
+                continue;
+            }
+            let type_name = structure
+                .columns
+                .iter()
+                .find(|column| column.name == field.column)
+                .map_or("", |column| column.type_name.as_str());
+            let column = self.dialect.quote_identifier(&field.column)?;
+            self.text(" AND ");
+            self.text(&self.dialect.unchanged(&column, type_name));
+            self.value(&field.value);
+        }
+        Ok(())
+    }
 }
 
 impl ChangeSet {
@@ -102,7 +131,8 @@ impl ChangeSet {
     /// # Errors
     ///
     /// Returns [`Error::InvalidInput`] for unknown or repeated columns, an
-    /// update without values, or a key that is not the complete primary key.
+    /// update without values, missing original values, or a key that is neither
+    /// the primary key nor a usable unique index.
     pub fn plan(
         &self,
         structure: &TableStructure,
@@ -123,9 +153,14 @@ impl ChangeSet {
                         check_columns(structure, values)?;
                         insert(&mut builder, &table, values)?;
                     }
-                    RowChange::Update { key, values } => {
+                    RowChange::Update {
+                        key,
+                        original,
+                        values,
+                    } => {
                         check_columns(structure, values)?;
                         check_key(structure, key)?;
+                        check_original(structure, original, values.iter().map(|f| &f.column))?;
                         if values.is_empty() {
                             return Err(invalid("an update needs at least one value"));
                         }
@@ -133,11 +168,19 @@ impl ChangeSet {
                         builder.assignments(values, ", ")?;
                         builder.text(" WHERE ");
                         builder.assignments(key, " AND ")?;
+                        builder.unchanged(structure, key, original)?;
                     }
-                    RowChange::Delete { key } => {
+                    RowChange::Delete { key, original } => {
                         check_key(structure, key)?;
+                        let others = structure
+                            .columns
+                            .iter()
+                            .map(|column| &column.name)
+                            .filter(|name| !key.iter().any(|f| &f.column == *name));
+                        check_original(structure, original, others)?;
                         builder.text(&format!("DELETE FROM {table} WHERE "));
                         builder.assignments(key, " AND ")?;
+                        builder.unchanged(structure, key, original)?;
                     }
                 }
                 Ok(PlannedStatement {
@@ -187,27 +230,63 @@ fn check_columns(structure: &TableStructure, fields: &[Field]) -> Result<()> {
     Ok(())
 }
 
-fn check_key(structure: &TableStructure, key: &[Field]) -> Result<()> {
-    check_columns(structure, key)?;
+fn check_original<'a>(
+    structure: &TableStructure,
+    original: &[Field],
+    mut required: impl Iterator<Item = &'a String>,
+) -> Result<()> {
+    check_columns(structure, original)?;
+    if required.all(|name| original.iter().any(|f| &f.column == name)) {
+        Ok(())
+    } else {
+        Err(invalid("the original values of the row are incomplete"))
+    }
+}
+
+// Column sets that identify one row: the primary key and the unique indexes
+// that cover every row and cannot hold NULL, which would repeat.
+fn row_keys(structure: &TableStructure) -> Vec<Vec<&str>> {
     let primary: Vec<&str> = structure
         .columns
         .iter()
         .filter(|column| column.primary_key_position.is_some())
         .map(|column| column.name.as_str())
         .collect();
-    if primary.is_empty() {
+    let required = |name: &String| {
+        structure
+            .columns
+            .iter()
+            .any(|column| &column.name == name && !column.nullable)
+    };
+    let unique = structure
+        .indexes
+        .iter()
+        .filter(|index| index.unique && !index.partial && index.columns.iter().all(required))
+        .map(|index| index.columns.iter().map(String::as_str).collect());
+    std::iter::once(primary)
+        .chain(unique)
+        .filter(|key: &Vec<&str>| !key.is_empty())
+        .collect()
+}
+
+fn check_key(structure: &TableStructure, key: &[Field]) -> Result<()> {
+    check_columns(structure, key)?;
+    let keys = row_keys(structure);
+    if keys.is_empty() {
         return Err(invalid(
-            "the table has no primary key, so a row cannot be identified",
+            "the table has no primary key or unique index, so a row cannot be identified",
         ));
     }
-    let complete = key.len() == primary.len()
-        && key
-            .iter()
-            .all(|field| primary.contains(&field.column.as_str()) && field.value != Value::Null);
+    let complete = key.iter().all(|field| field.value != Value::Null)
+        && keys.iter().any(|columns| {
+            key.len() == columns.len() && key.iter().all(|f| columns.contains(&f.column.as_str()))
+        });
     if complete {
         Ok(())
     } else {
-        Err(invalid("the key must be the whole primary key"))
+        Err(invalid(
+            "the key must be a whole primary key or unique index",
+        ))
     }
 }
 
@@ -220,7 +299,7 @@ fn invalid(message: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ColumnInfo;
+    use crate::{ColumnInfo, IndexInfo};
 
     fn structure(columns: &[(&str, Option<u32>)]) -> TableStructure {
         TableStructure {
@@ -261,13 +340,14 @@ mod tests {
         let table = structure(&[("a", Some(1)), ("b\"; --", None)]);
         let plan = set(RowChange::Update {
             key: vec![field("a", "1")],
+            original: vec![field("b\"; --", "old")],
             values: vec![field("b\"; --", "x'); DROP TABLE t; --")],
         })
         .plan(&table, SqlDialect::Postgres)
         .unwrap();
         assert_eq!(
             plan[0].sql,
-            r#"UPDATE "s"."odd""name" SET "b""; --" = $1 WHERE "a" = $2"#
+            r#"UPDATE "s"."odd""name" SET "b""; --" = $1 WHERE "a" = $2 AND "b""; --" IS NOT DISTINCT FROM $3"#
         );
         assert!(plan[0].preview.contains("'x''); DROP TABLE t; --'"));
         assert!(plan[0].targets_one_row);
@@ -289,8 +369,50 @@ mod tests {
             (&single, null_key),
             (&single, vec![field("nope", "1")]),
         ] {
-            let outcome = set(RowChange::Delete { key }).plan(table, SqlDialect::Sqlite);
+            let original = Vec::new();
+            let outcome = set(RowChange::Delete { key, original }).plan(table, SqlDialect::Sqlite);
             assert!(outcome.is_err());
         }
+    }
+
+    #[test]
+    fn only_a_complete_unique_index_on_required_columns_is_a_key() {
+        let mut table = structure(&[("a", None), ("b", None)]);
+        table.columns[0].nullable = false;
+        table.indexes = vec![IndexInfo {
+            name: "u".into(),
+            columns: vec!["a".into()],
+            unique: true,
+            primary: false,
+            partial: false,
+        }];
+        let delete = set(RowChange::Delete {
+            key: vec![field("a", "1")],
+            original: vec![field("b", "2")],
+        });
+        assert!(delete.plan(&table, SqlDialect::Sqlite).is_ok());
+
+        let spoil: [fn(&mut TableStructure); 3] = [
+            |t| t.indexes[0].partial = true,
+            |t| t.indexes[0].unique = false,
+            |t| t.columns[0].nullable = true,
+        ];
+        for change in spoil {
+            let mut spoiled = table.clone();
+            change(&mut spoiled);
+            assert!(delete.plan(&spoiled, SqlDialect::Sqlite).is_err());
+        }
+
+        let unchecked = set(RowChange::Delete {
+            key: vec![field("a", "1")],
+            original: Vec::new(),
+        });
+        assert!(unchecked.plan(&table, SqlDialect::Sqlite).is_err());
+    }
+
+    #[test]
+    fn types_without_equality_are_compared_as_text() {
+        let json = SqlDialect::Postgres.unchanged("\"c\"", "json");
+        assert_eq!(json, "\"c\"::text IS NOT DISTINCT FROM ");
     }
 }
