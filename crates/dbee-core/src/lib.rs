@@ -23,7 +23,7 @@ mod schema;
 mod sql;
 mod value;
 
-pub use browse::{Condition, Filter, Sort, TableQuery};
+pub use browse::{Condition, Filter, MatchMode, Sort, TableQuery};
 pub use changes::{ChangeSet, Field, PlannedStatement, RowChange};
 pub use connection::{ConnectionParams, TlsMode};
 pub use context::ExecutionContext;

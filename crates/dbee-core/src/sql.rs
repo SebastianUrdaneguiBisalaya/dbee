@@ -54,12 +54,23 @@ impl SqlDialect {
         }
     }
 
+    /// Function the SQLite driver registers to lowercase any letter, because the
+    /// built-in `LIKE` and `lower` only know ASCII.
+    pub const SQLITE_LOWER: &'static str = "dbee_lower";
+
+    // A search pattern prepared for `text_match`.
+    pub(crate) fn pattern(self, pattern: String) -> String {
+        match self {
+            Self::Postgres => pattern,
+            Self::Sqlite => pattern.to_lowercase(),
+        }
+    }
+
     // The left side of a case-insensitive pattern match on a column's text.
-    // SQLite's `LIKE` ignores case for ASCII letters only.
     pub(crate) fn text_match(self, column: &str) -> String {
         match self {
             Self::Postgres => format!("{column}::text ILIKE "),
-            Self::Sqlite => format!("{column} LIKE "),
+            Self::Sqlite => format!("{}(CAST({column} AS TEXT)) LIKE ", Self::SQLITE_LOWER),
         }
     }
 
