@@ -2,9 +2,9 @@
 
 use std::{path::Path, sync::Arc};
 
-use dbee_core::{ConnectionParams, Error, ExecutionContext, Result, SqlDriver};
+use dbee_core::{ConnectionParams, Driver, Error, ExecutionContext, Result, SqlDriver};
 use dbee_postgres::{PostgresConnector, PostgresDriver};
-use dbee_redis::RedisConnector;
+use dbee_redis::{RedisConnector, RedisDriver};
 use dbee_sqlite::SqliteDriver;
 use dbee_ssh::SshTunnel;
 use dbee_storage::{ConnectionDraft, SecretString};
@@ -16,40 +16,73 @@ pub(crate) struct Secrets {
     pub(crate) ssh: Option<SecretString>,
 }
 
-/// An open SQL session.
-pub(crate) enum SqlSession {
+/// An open session of any kind of database.
+pub(crate) enum Database {
     Postgres(Box<PostgresDriver>),
     Sqlite(SqliteDriver),
+    Redis(RedisDriver),
 }
 
-impl SqlSession {
-    pub(crate) fn driver(&self) -> &dyn SqlDriver {
+impl Database {
+    pub(crate) fn driver(&self) -> &dyn Driver {
         match self {
             Self::Postgres(driver) => driver.as_ref(),
             Self::Sqlite(driver) => driver,
+            Self::Redis(driver) => driver,
+        }
+    }
+
+    pub(crate) fn sql(&self) -> Result<&dyn SqlDriver> {
+        match self {
+            Self::Postgres(driver) => Ok(driver.as_ref()),
+            Self::Sqlite(driver) => Ok(driver),
+            Self::Redis(_) => Err(Error::InvalidInput {
+                message: "Redis does not speak SQL".into(),
+            }),
+        }
+    }
+
+    pub(crate) fn redis(&self) -> Result<&RedisDriver> {
+        match self {
+            Self::Redis(driver) => Ok(driver),
+            _ => Err(Error::InvalidInput {
+                message: "not a Redis session".into(),
+            }),
         }
     }
 }
 
-/// Opens a PostgreSQL or SQLite session.
-pub(crate) async fn open_sql(
+/// Opens a session. `database` selects another logical database of Redis.
+pub(crate) async fn open(
     draft: &ConnectionDraft,
+    database: Option<u8>,
     read_only: bool,
     secrets: &Secrets,
     known_hosts: &Path,
     approved: Option<&str>,
     context: &ExecutionContext,
-) -> Result<SqlSession> {
+) -> Result<Database> {
+    let password = secrets.password.as_ref();
     match &draft.params {
         ConnectionParams::Postgres { .. } => {
             let tunnel = tunnel(draft, secrets, known_hosts, approved, context).await?;
-            let password = secrets.password.as_ref();
             let mut connector = PostgresConnector::new(&draft.params, password, read_only)?;
             if let Some(tunnel) = tunnel {
                 connector = connector.through(tunnel);
             }
             let driver = connector.connect(context).await?;
-            Ok(SqlSession::Postgres(Box::new(driver)))
+            Ok(Database::Postgres(Box::new(driver)))
+        }
+        ConnectionParams::Redis { .. } => {
+            let tunnel = tunnel(draft, secrets, known_hosts, approved, context).await?;
+            let mut connector = RedisConnector::new(&draft.params, password, read_only)?;
+            if let Some(database) = database {
+                connector = connector.database(database);
+            }
+            if let Some(tunnel) = tunnel {
+                connector = connector.through(tunnel);
+            }
+            connector.connect(context).await.map(Database::Redis)
         }
         ConnectionParams::Sqlite { path } => {
             let path = path.clone();
@@ -62,11 +95,8 @@ pub(crate) async fn open_sql(
                         })?
                 })
                 .await
-                .map(SqlSession::Sqlite)
+                .map(Database::Sqlite)
         }
-        ConnectionParams::Redis { .. } => Err(Error::InvalidInput {
-            message: "Redis does not speak SQL".into(),
-        }),
     }
 }
 
@@ -78,19 +108,10 @@ pub(crate) async fn test(
     approved: Option<&str>,
     context: &ExecutionContext,
 ) -> Result<()> {
-    if let ConnectionParams::Redis { .. } = draft.params {
-        let tunnel = tunnel(draft, secrets, known_hosts, approved, context).await?;
-        let password = secrets.password.as_ref();
-        let mut connector = RedisConnector::new(&draft.params, password, true)?;
-        if let Some(tunnel) = tunnel {
-            connector = connector.through(tunnel);
-        }
-        return dbee_core::test_connection(connector.connect(context), context).await;
-    }
-    let session = open_sql(draft, true, secrets, known_hosts, approved, context).await?;
-    let outcome = context.run(session.driver().ping(context)).await;
+    let database = open(draft, None, true, secrets, known_hosts, approved, context).await?;
+    let outcome = context.run(database.driver().ping(context)).await;
     // The ping decides the result; a failing close would only hide it.
-    let _ = context.run(session.driver().close()).await;
+    let _ = context.run(database.driver().close()).await;
     outcome
 }
 

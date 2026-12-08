@@ -1,33 +1,25 @@
-//! Commands of the PostgreSQL and SQLite sessions, one session per query tab.
+//! Commands of the PostgreSQL and SQLite sessions.
 
 use std::{path::PathBuf, time::Instant};
 
 use dbee_core::{
     ChangeSet, Column, CsvImport, Error, ExecutionContext, ExportFormat, ExportSource, Metadata,
-    MetadataCache, PageRequest, PlannedStatement, Result, ResultPage, TableQuery, TableRef,
-    TableStructure, TableSummary, TransactionState, Value,
+    PageRequest, PlannedStatement, Result, ResultPage, TableQuery, TableRef, TableStructure,
+    TableSummary, TransactionState, Value,
 };
-use dbee_storage::{ConnectionDraft, ConnectionId, NewHistoryEntry};
 use serde::Serialize;
 use tauri::{State, ipc::Channel};
 use ts_rs::TS;
 
 use crate::{
-    commands::{blocking, with_store},
-    connect::{self, Secrets, SqlSession},
+    commands::blocking,
+    connect::Database,
+    session::{Session, record},
     state::AppState,
 };
 
 // Rows per channel message, so a large page does not freeze the interface.
 const CHUNK: usize = 500;
-
-/// A database session and the connection it was opened from.
-pub(crate) struct Session {
-    connection: ConnectionId,
-    settings: ConnectionDraft,
-    database: SqlSession,
-    metadata: MetadataCache,
-}
 
 impl Session {
     // Refuses a destructive statement that the user has not confirmed.
@@ -38,7 +30,7 @@ impl Session {
         confirmed: bool,
         context: &ExecutionContext,
     ) -> Result<ResultPage> {
-        let driver = self.database.driver();
+        let driver = self.database.sql()?;
         match driver.dialect().destructive(sql) {
             Some(reason) if !confirmed => Err(Error::Unconfirmed { reason }),
             _ => driver.execute(sql, page, context).await,
@@ -91,66 +83,6 @@ fn send(channel: &Channel<ResultEvent>, page: ResultPage) -> Result<()> {
 }
 
 #[tauri::command]
-pub(crate) async fn open_session(
-    state: State<'_, AppState>,
-    operation: String,
-    session: String,
-    id: ConnectionId,
-    approved_fingerprint: Option<String>,
-) -> Result<()> {
-    let credentials = state.credentials();
-    let connection = id.clone();
-    let (settings, secrets) = with_store(&state, move |store| {
-        let saved = store
-            .connection(&connection)?
-            .ok_or_else(|| Error::InvalidInput {
-                message: "the connection does not exist".into(),
-            })?;
-        // Without a credential store there is nothing saved to read.
-        let secrets = match credentials {
-            Ok(credentials) => Secrets {
-                password: credentials.password(&connection)?,
-                ssh: credentials.ssh_secret(&connection)?,
-            },
-            Err(_) => Secrets::default(),
-        };
-        Ok((saved.settings, secrets))
-    })
-    .await?;
-    let running = state.begin(&operation, ExecutionContext::default());
-    let (context, known_hosts) = (running.context.clone(), state.known_hosts.clone());
-    // See `test_connection`: this future cannot be proven `Send`.
-    let opened = blocking(move || {
-        let database = tauri::async_runtime::block_on(connect::open_sql(
-            &settings,
-            settings.read_only,
-            &secrets,
-            &known_hosts,
-            approved_fingerprint.as_deref(),
-            &context,
-        ))?;
-        Ok(Session {
-            connection: id,
-            settings,
-            database,
-            metadata: MetadataCache::default(),
-        })
-    })
-    .await?;
-    state.add_session(session, opened);
-    Ok(())
-}
-
-#[tauri::command]
-pub(crate) async fn close_session(state: State<'_, AppState>, session: String) -> Result<()> {
-    let Some(session) = state.remove_session(&session) else {
-        return Ok(());
-    };
-    let context = ExecutionContext::default();
-    context.run(session.database.driver().close()).await
-}
-
-#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn execute(
     state: State<'_, AppState>,
@@ -170,18 +102,7 @@ pub(crate) async fn execute(
     // Later pages repeat a statement already recorded, and an unconfirmed one
     // never ran.
     if page.offset() == 0 && !matches!(outcome, Err(Error::Unconfirmed { .. })) {
-        let (duration, succeeded) = (started.elapsed(), outcome.is_ok());
-        let connection = session.connection.clone();
-        // Losing a history entry must not hide the result of the statement.
-        let _ = with_store(&state, move |store| {
-            store.record_history(NewHistoryEntry {
-                connection: &connection,
-                statement: &sql,
-                duration,
-                succeeded,
-            })
-        })
-        .await;
+        record(&state, &session, sql, started, outcome.is_ok()).await;
     }
     send(&on_result, outcome?)
 }
@@ -197,7 +118,7 @@ pub(crate) async fn query_table(
 ) -> Result<()> {
     let session = state.session(&session)?;
     let running = state.begin(&operation, session.settings.query_context());
-    let driver = session.database.driver();
+    let driver = session.database.sql()?;
     send(
         &on_result,
         driver.query_table(&query, page, &running.context).await?,
@@ -216,7 +137,7 @@ pub(crate) async fn export_rows(
 ) -> Result<u64> {
     let session = state.session(&session)?;
     let running = state.begin(&operation, ExecutionContext::with_timeout(None));
-    let driver = session.database.driver();
+    let driver = session.database.sql()?;
     driver
         .export(&source, format, &path, &running.context)
         .await
@@ -232,7 +153,7 @@ pub(crate) async fn import_csv(
 ) -> Result<u64> {
     let session = state.session(&session)?;
     let running = state.begin(&operation, ExecutionContext::with_timeout(None));
-    let driver = session.database.driver();
+    let driver = session.database.sql()?;
     driver.import_csv(&import, &path, &running.context).await
 }
 
@@ -250,7 +171,7 @@ pub(crate) async fn plan_changes(
 ) -> Result<Vec<PlannedStatement>> {
     let session = state.session(&session)?;
     let running = state.begin(&operation, ExecutionContext::default());
-    let driver = session.database.driver();
+    let driver = session.database.sql()?;
     driver.plan_changes(&changes, &running.context).await
 }
 
@@ -263,7 +184,7 @@ pub(crate) async fn apply_changes(
 ) -> Result<u64> {
     let session = state.session(&session)?;
     let running = state.begin(&operation, session.settings.query_context());
-    let driver = session.database.driver();
+    let driver = session.database.sql()?;
     driver.apply_changes(&changes, &running.context).await
 }
 
@@ -277,8 +198,11 @@ pub(crate) async fn list_databases(
     let session = state.session(&session)?;
     let running = state.begin(&operation, ExecutionContext::default());
     match &session.database {
-        SqlSession::Postgres(driver) => driver.list_databases(&running.context).await,
-        SqlSession::Sqlite(_) => Ok(Vec::new()),
+        Database::Postgres(driver) => driver.list_databases(&running.context).await,
+        Database::Sqlite(_) => Ok(Vec::new()),
+        Database::Redis(_) => Err(Error::InvalidInput {
+            message: "Redis does not speak SQL".into(),
+        }),
     }
 }
 
@@ -292,8 +216,11 @@ pub(crate) async fn list_schemas(
     let session = state.session(&session)?;
     let running = state.begin(&operation, ExecutionContext::default());
     match &session.database {
-        SqlSession::Postgres(driver) => driver.list_schemas(&running.context).await,
-        SqlSession::Sqlite(_) => Ok(Vec::new()),
+        Database::Postgres(driver) => driver.list_schemas(&running.context).await,
+        Database::Sqlite(_) => Ok(Vec::new()),
+        Database::Redis(_) => Err(Error::InvalidInput {
+            message: "Redis does not speak SQL".into(),
+        }),
     }
 }
 
@@ -305,11 +232,7 @@ pub(crate) async fn list_tables(
 ) -> Result<Vec<TableSummary>> {
     let session = state.session(&session)?;
     let running = state.begin(&operation, ExecutionContext::default());
-    session
-        .database
-        .driver()
-        .list_tables(&running.context)
-        .await
+    session.database.sql()?.list_tables(&running.context).await
 }
 
 #[tauri::command]
@@ -321,7 +244,7 @@ pub(crate) async fn describe_table(
 ) -> Result<TableStructure> {
     let session = state.session(&session)?;
     let running = state.begin(&operation, ExecutionContext::default());
-    let driver = session.database.driver();
+    let driver = session.database.sql()?;
     driver.describe_table(&table, &running.context).await
 }
 
@@ -334,7 +257,7 @@ pub(crate) async fn metadata(
 ) -> Result<Metadata> {
     let session = state.session(&session)?;
     let running = state.begin(&operation, ExecutionContext::default());
-    let (cache, driver) = (&session.metadata, session.database.driver());
+    let (cache, driver) = (&session.metadata, session.database.sql()?);
     let metadata = if refresh {
         cache.refresh(driver, &running.context).await
     } else {
@@ -351,7 +274,7 @@ pub(crate) async fn transaction_state(
 ) -> Result<TransactionState> {
     let session = state.session(&session)?;
     let running = state.begin(&operation, ExecutionContext::default());
-    let driver = session.database.driver();
+    let driver = session.database.sql()?;
     driver.transaction_state(&running.context).await
 }
 
@@ -363,7 +286,7 @@ pub(crate) async fn begin_transaction(
 ) -> Result<()> {
     let session = state.session(&session)?;
     let running = state.begin(&operation, session.settings.query_context());
-    session.database.driver().begin(&running.context).await
+    session.database.sql()?.begin(&running.context).await
 }
 
 #[tauri::command]
@@ -374,7 +297,7 @@ pub(crate) async fn commit_transaction(
 ) -> Result<()> {
     let session = state.session(&session)?;
     let running = state.begin(&operation, session.settings.query_context());
-    session.database.driver().commit(&running.context).await
+    session.database.sql()?.commit(&running.context).await
 }
 
 #[tauri::command]
@@ -385,7 +308,7 @@ pub(crate) async fn rollback_transaction(
 ) -> Result<()> {
     let session = state.session(&session)?;
     let running = state.begin(&operation, session.settings.query_context());
-    session.database.driver().rollback(&running.context).await
+    session.database.sql()?.rollback(&running.context).await
 }
 
 #[cfg(test)]
@@ -412,10 +335,17 @@ mod tests {
             query_timeout_seconds: None,
         };
         let context = ExecutionContext::default();
-        let database =
-            connect::open_sql(&settings, false, &Secrets::default(), &path, None, &context)
-                .await
-                .unwrap();
+        let database = connect::open(
+            &settings,
+            None,
+            false,
+            &Secrets::default(),
+            &path,
+            None,
+            &context,
+        )
+        .await
+        .unwrap();
         let session = Session {
             connection: ConnectionId("1".into()),
             settings,

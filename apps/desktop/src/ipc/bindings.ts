@@ -529,3 +529,180 @@ export type Destructive = "delete" | "drop" | "truncate" | "updateAll" | "alterD
 export type TransactionState = "idle" | "active" | "failed";
 
 export type ResultEvent = { "type": "columns", columns: Array<Column>, } | { "type": "rows", rows: Array<Array<Value>>, } | { "type": "done", hasMore: boolean, rowsAffected: number | null, };
+
+export type KeyKind = "string" | "list" | "set" | "sortedSet" | "hash" | "stream" | "other";
+
+export type KeyEntry = { 
+/**
+ * [`Value::Text`], or [`Value::Bytes`] for a name that is not UTF-8.
+ */
+name: Value, 
+/**
+ * Its data type.
+ */
+kind: KeyKind, };
+
+export type KeyPage = { 
+/**
+ * Keys in no particular order. A page can be empty before the last one,
+ * and a key can appear again on a later page if the database changes.
+ */
+keys: Array<KeyEntry>, 
+/**
+ * Pass it to get the next page. `None` when there are no more keys. It is
+ * text so the interface keeps all its digits.
+ */
+cursor: string | null, };
+
+export type HashEntry = { 
+/**
+ * Field name.
+ */
+field: Value, 
+/**
+ * Its value.
+ */
+value: Value, };
+
+export type ScoredMember = { 
+/**
+ * The member.
+ */
+member: Value, 
+/**
+ * Its score, a [`Value::Float`].
+ */
+score: Value, };
+
+export type Content = { "type": "string", 
+/**
+ * This piece.
+ */
+value: Value, } | { "type": "hash", 
+/**
+ * This page.
+ */
+entries: Array<HashEntry>, } | { "type": "list", 
+/**
+ * This page.
+ */
+items: Array<Value>, } | { "type": "set", 
+/**
+ * This page.
+ */
+members: Array<Value>, } | { "type": "sortedSet", 
+/**
+ * This page.
+ */
+members: Array<ScoredMember>, };
+
+export type ValuePage = { 
+/**
+ * The data of this page.
+ */
+content: Content, 
+/**
+ * Length of the whole value: bytes of a string, otherwise elements.
+ */
+length: number, 
+/**
+ * Pass it to get the next page. `None` on the last one. As with `SCAN`,
+ * hashes and sets may repeat elements or return empty pages.
+ */
+cursor: string | null, };
+
+export type ValueEdit = { "type": "setString", 
+/**
+ * The whole string as loaded.
+ */
+expected: Value | null, 
+/**
+ * The new string.
+ */
+value: Value, } | { "type": "setField", 
+/**
+ * Field name.
+ */
+field: Value, 
+/**
+ * Its value as loaded.
+ */
+expected: Value | null, 
+/**
+ * The new value.
+ */
+value: Value, } | { "type": "removeField", 
+/**
+ * Field name.
+ */
+field: Value, 
+/**
+ * Its value as loaded.
+ */
+expected: Value, } | { "type": "pushItem", 
+/**
+ * The element.
+ */
+value: Value, 
+/**
+ * At the start instead of the end.
+ */
+front: boolean, } | { "type": "setItem", 
+/**
+ * Position, starting at 0.
+ */
+index: number, 
+/**
+ * The element as loaded.
+ */
+expected: Value, 
+/**
+ * The new element.
+ */
+value: Value, } | { "type": "removeItem", 
+/**
+ * Position, starting at 0.
+ */
+index: number, 
+/**
+ * The element as loaded.
+ */
+expected: Value, } | { "type": "addMember", 
+/**
+ * The member.
+ */
+member: Value, } | { "type": "removeMember", 
+/**
+ * The member.
+ */
+member: Value, } | { "type": "setScore", 
+/**
+ * The member.
+ */
+member: Value, 
+/**
+ * Its score as loaded.
+ */
+expected: Value | null, 
+/**
+ * The new score, a [`Value::Float`].
+ */
+score: Value, } | { "type": "removeScored", 
+/**
+ * The member.
+ */
+member: Value, };
+
+export type Ttl = { "type": "persistent" } | { "type": "expiresIn", "milliseconds": number };
+
+export type Reply = { "type": "value", "value": Value } | { "type": "status", "value": string } | { "type": "list", "value": Array<Reply> } | { "type": "map", "value": Array<[Reply, Reply]> } | { "type": "error", "value": string };
+
+export type CommandReply = { 
+/**
+ * The reply.
+ */
+reply: Reply, 
+/**
+ * Whether elements were left out for being too many.
+ */
+truncated: boolean, };

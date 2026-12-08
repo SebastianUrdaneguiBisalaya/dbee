@@ -2,6 +2,8 @@
 
 mod commands;
 mod connect;
+mod redis;
+mod session;
 mod sql;
 mod state;
 
@@ -32,8 +34,8 @@ pub fn run() -> tauri::Result<()> {
             commands::cancel_operation,
             commands::list_history,
             commands::clear_history,
-            sql::open_session,
-            sql::close_session,
+            session::open_session,
+            session::close_session,
             sql::execute,
             sql::query_table,
             sql::export_rows,
@@ -50,6 +52,12 @@ pub fn run() -> tauri::Result<()> {
             sql::begin_transaction,
             sql::commit_transaction,
             sql::rollback_transaction,
+            redis::scan_keys,
+            redis::read_value,
+            redis::edit_value,
+            redis::key_ttl,
+            redis::set_ttl,
+            redis::run_command,
         ])
         .run(tauri::generate_context!())
 }

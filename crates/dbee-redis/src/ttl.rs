@@ -3,11 +3,12 @@
 use dbee_core::{Error, ExecutionContext, Result, Value};
 use redis::{Cmd, FromRedisValue};
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::{RedisDriver, driver::connection_error, values::bytes};
 
 /// When a key expires.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "type", content = "milliseconds", rename_all = "camelCase")]
 pub enum Ttl {
     /// Never.

@@ -4,6 +4,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 
 import type {
   ChangeSet,
+  CommandReply,
   Connection,
   ConnectionDraft,
   ConnectionId,
@@ -11,6 +12,7 @@ import type {
   ExportFormat,
   ExportSource,
   HistoryEntry,
+  KeyPage,
   Metadata,
   PageRequest,
   PlannedStatement,
@@ -22,6 +24,10 @@ import type {
   TableStructure,
   TableSummary,
   TransactionState,
+  Ttl,
+  Value,
+  ValueEdit,
+  ValuePage,
 } from "./bindings";
 
 export type * from "./bindings";
@@ -65,9 +71,15 @@ export const clearHistory = (id: ConnectionId | null) => invoke<void>("clear_his
 /** A running call, which `cancelOperation` stops by its `operation`. */
 type Call = { operation: string; session: string };
 
-/** Opens a PostgreSQL or SQLite session under an ID chosen by the caller, one per tab. */
-export const openSession = (args: Call & { id: ConnectionId; approvedFingerprint: string | null }) =>
-  invoke<void>("open_session", args);
+/** Opens a session under an ID chosen by the caller, one per tab. */
+export const openSession = (
+  args: Call & {
+    id: ConnectionId;
+    /** Another logical database of Redis, or null for the connection's own. */
+    database: number | null;
+    approvedFingerprint: string | null;
+  },
+) => invoke<void>("open_session", args);
 
 export const closeSession = (session: string) => invoke<void>("close_session", { session });
 
@@ -135,3 +147,25 @@ export const beginTransaction = (args: Call) => invoke<void>("begin_transaction"
 export const commitTransaction = (args: Call) => invoke<void>("commit_transaction", args);
 
 export const rollbackTransaction = (args: Call) => invoke<void>("rollback_transaction", args);
+
+export const scanKeys = (
+  args: Call & { pattern: string | null; cursor: string | null; limit: number },
+) => invoke<KeyPage>("scan_keys", args);
+
+/** Null if the key does not exist. */
+export const readValue = (args: Call & { key: Value; cursor: string | null; limit: number }) =>
+  invoke<ValuePage | null>("read_value", args);
+
+export const editValue = (args: Call & { key: Value; edit: ValueEdit }) =>
+  invoke<void>("edit_value", args);
+
+/** Null if the key does not exist. */
+export const keyTtl = (args: Call & { key: Value }) => invoke<Ttl | null>("key_ttl", args);
+
+/** A null `seconds` makes the key never expire. */
+export const setTtl = (args: Call & { key: Value; seconds: number | null }) =>
+  invoke<void>("set_ttl", args);
+
+/** Rejects with `unconfirmed` until a destructive command is sent as `confirmed`. */
+export const runCommand = (args: Call & { line: string; confirmed: boolean }) =>
+  invoke<CommandReply>("run_command", args);

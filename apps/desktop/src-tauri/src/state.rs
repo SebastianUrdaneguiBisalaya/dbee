@@ -9,7 +9,7 @@ use std::{
 use dbee_core::{CancellationToken, Error, ExecutionContext, Result};
 use dbee_storage::{Credentials, Store};
 
-use crate::sql::Session;
+use crate::session::Session;
 
 /// Local data of the application and the operations that can be cancelled.
 pub(crate) struct AppState {

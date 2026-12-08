@@ -8,6 +8,10 @@ use dbee_core::{
     Sort, SshParams, TableKind, TableQuery, TableRef, TableStructure, TableSummary, TlsMode,
     TransactionState, Value,
 };
+use dbee_redis::{
+    CommandReply, Content, HashEntry, KeyEntry, KeyKind, KeyPage, Reply, ScoredMember, Ttl,
+    ValueEdit, ValuePage,
+};
 use dbee_storage::{Connection, ConnectionDraft, ConnectionId, EnvironmentColor, HistoryEntry};
 use ts_rs::{Config, TS};
 
@@ -62,6 +66,17 @@ fn generate() -> String {
         Destructive::decl(&config),
         TransactionState::decl(&config),
         ResultEvent::decl(&config),
+        KeyKind::decl(&config),
+        KeyEntry::decl(&config),
+        KeyPage::decl(&config),
+        HashEntry::decl(&config),
+        ScoredMember::decl(&config),
+        Content::decl(&config),
+        ValuePage::decl(&config),
+        ValueEdit::decl(&config),
+        Ttl::decl(&config),
+        Reply::decl(&config),
+        CommandReply::decl(&config),
     ];
     let mut file = String::from("// Generated from Rust by `bindings.rs`. Do not edit.\n");
     for declaration in declarations {
