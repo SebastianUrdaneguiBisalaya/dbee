@@ -4,8 +4,8 @@
 //! pooler such as PgBouncer.
 
 use dbee_core::{
-    ColumnInfo, ForeignKey, IndexInfo, Metadata, MetadataColumn, MetadataTable, TableKind,
-    TableRef, TableStructure, TableSummary,
+    ColumnInfo, ForeignKey, IndexInfo, Metadata, MetadataColumn, MetadataFunction, MetadataTable,
+    TableKind, TableRef, TableStructure, TableSummary,
 };
 use tokio_postgres::{Client, Error, Row, types::Type};
 
@@ -115,7 +115,40 @@ pub(crate) async fn metadata(client: &Client, limit: usize) -> Result<Metadata, 
             });
         }
     }
+    let (functions, more) = functions(client, Metadata::MAX_FUNCTIONS).await?;
+    metadata.functions = functions;
+    metadata.truncated |= more;
     Ok(metadata)
+}
+
+// Also reports whether there are more than `limit`.
+async fn functions(client: &Client, limit: usize) -> Result<(Vec<MetadataFunction>, bool), Error> {
+    // Trigger functions cannot be called from a statement.
+    let sql = format!(
+        r"SELECT n.nspname, p.proname, bool_or(pg_catalog.pg_function_is_visible(p.oid))
+          FROM pg_catalog.pg_proc p
+          JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+            AND p.prorettype NOT IN ('pg_catalog.trigger'::pg_catalog.regtype,
+                                     'pg_catalog.event_trigger'::pg_catalog.regtype)
+          GROUP BY n.nspname, p.proname
+          ORDER BY n.nspname, p.proname
+          LIMIT {}",
+        limit.saturating_add(1)
+    );
+    let rows = client.query_typed(&sql, &[]).await?;
+    let functions = rows
+        .iter()
+        .take(limit)
+        .map(|row| {
+            Ok(MetadataFunction {
+                schema: row.try_get(0)?,
+                name: row.try_get(1)?,
+                unqualified: row.try_get(2)?,
+            })
+        })
+        .collect::<Result<_, Error>>()?;
+    Ok((functions, rows.len() > limit))
 }
 
 /// Returns `None` if the table does not exist. Without a schema, the name is
