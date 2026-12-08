@@ -1,0 +1,41 @@
+//! The error type shared by all crates.
+
+use serde::Serialize;
+
+/// Result of a dbee operation.
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Why an operation failed.
+///
+/// Serializable so it can reach the interface. Messages must never contain
+/// credentials or connection strings.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Error {
+    /// The server or database file could not be reached or opened.
+    #[error("connection failed: {message}")]
+    Connection {
+        /// Description safe to show to the user.
+        message: String,
+    },
+    /// The database rejected a statement.
+    #[error("query failed: {message}")]
+    Query {
+        /// Message reported by the database.
+        message: String,
+        /// Database error code, such as a PostgreSQL SQLSTATE.
+        code: Option<String>,
+    },
+    /// The caller passed a value that cannot be used.
+    #[error("invalid input: {message}")]
+    InvalidInput {
+        /// What is wrong with the input.
+        message: String,
+    },
+    /// The user cancelled the operation.
+    #[error("operation cancelled")]
+    Cancelled,
+    /// The operation exceeded its time limit.
+    #[error("operation timed out")]
+    Timeout,
+}

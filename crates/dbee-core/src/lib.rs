@@ -1,0 +1,31 @@
+//! Shared types, errors and driver traits of dbee.
+//!
+//! # Crate boundaries
+//!
+//! - `dbee-core` (this crate): contracts shared by every other crate. It does no
+//!   I/O and depends on no database driver and not on Tauri.
+//! - `dbee-postgres`, `dbee-sqlite`, `dbee-redis`: one driver each. They depend
+//!   on this crate and never on each other.
+//! - `dbee-storage`: saved connections, history and credentials.
+//! - `dbee-desktop`: wires the crates together and exposes Tauri commands.
+//!
+//! Redis implements [`Driver`] only; its key-value API lives in its own crate.
+
+mod context;
+mod driver;
+mod error;
+mod page;
+mod result;
+mod schema;
+mod value;
+
+pub use context::ExecutionContext;
+pub use driver::{Driver, SqlDriver};
+pub use error::{Error, Result};
+pub use page::PageRequest;
+pub use result::{Column, ResultPage};
+pub use schema::{
+    ColumnInfo, ForeignKey, IndexInfo, TableKind, TableRef, TableStructure, TableSummary,
+};
+pub use tokio_util::sync::CancellationToken;
+pub use value::Value;
