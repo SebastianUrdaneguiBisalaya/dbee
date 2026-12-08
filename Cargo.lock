@@ -734,6 +734,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dbee-sqlite"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "dbee-core",
+ "rusqlite",
+ "tokio",
+]
+
+[[package]]
 name = "dbee-storage"
 version = "0.1.0"
 dependencies = [

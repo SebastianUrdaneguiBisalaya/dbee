@@ -1,0 +1,142 @@
+//! The thread that owns a SQLite connection.
+//!
+//! SQLite calls block, so they run one at a time on a dedicated thread. A
+//! progress handler stops a statement that is cancelled or out of time, which
+//! affects only that statement and not the ones queued behind it.
+
+use std::{
+    sync::{Mutex, PoisonError, mpsc},
+    thread,
+    time::Instant,
+};
+
+use dbee_core::{Error, ExecutionContext, Result};
+use rusqlite::{Connection, ErrorCode};
+use tokio::sync::oneshot;
+
+// SQLite instructions between two checks for cancellation.
+const CHECK_EVERY: i32 = 1_000;
+
+type Job = Box<dyn FnOnce(&mut Connection) + Send>;
+
+enum Message {
+    Run(Job),
+    Close(oneshot::Sender<()>),
+}
+
+pub(crate) struct Worker {
+    // `None` once closed.
+    queue: Mutex<Option<mpsc::Sender<Message>>>,
+}
+
+impl Worker {
+    /// Moves `connection` to its own thread.
+    pub(crate) fn spawn(mut connection: Connection) -> Result<Self> {
+        let (queue, messages) = mpsc::channel();
+        thread::Builder::new()
+            .name("dbee-sqlite".into())
+            .spawn(move || {
+                // Ends when every sender is gone or on `Close`.
+                for message in messages {
+                    match message {
+                        Message::Run(job) => job(&mut connection),
+                        Message::Close(done) => {
+                            drop(connection);
+                            let _ = done.send(());
+                            return;
+                        }
+                    }
+                }
+            })
+            .map_err(|error| Error::Connection {
+                message: error.to_string(),
+            })?;
+        Ok(Self {
+            queue: Mutex::new(Some(queue)),
+        })
+    }
+
+    /// Runs `operation` on the connection within the limits of `context`.
+    pub(crate) async fn run<T: Send + 'static>(
+        &self,
+        context: &ExecutionContext,
+        operation: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let (reply, outcome) = oneshot::channel();
+        let token = context.cancellation.clone();
+        let deadline = Instant::now().checked_add(context.timeout);
+        let expired = move || deadline.is_some_and(|deadline| Instant::now() >= deadline);
+        let job: Job = Box::new(move |connection| {
+            let stop = {
+                let token = token.clone();
+                move || token.is_cancelled() || expired()
+            };
+            // The caller may have given up while this job was queued.
+            let result = if stop() {
+                Err(stopped(token.is_cancelled()))
+            } else {
+                connection
+                    .progress_handler(CHECK_EVERY, Some(stop))
+                    .and_then(|()| operation(connection))
+                    .map_err(|error| {
+                        if error.sqlite_error_code() == Some(ErrorCode::OperationInterrupted) {
+                            stopped(token.is_cancelled())
+                        } else {
+                            query_error(error)
+                        }
+                    })
+            };
+            let _ = connection.progress_handler(0, None::<fn() -> bool>);
+            let _ = reply.send(result);
+        });
+        self.send(Message::Run(job))?;
+        context
+            .run(async { outcome.await.unwrap_or_else(|_| Err(closed())) })
+            .await
+    }
+
+    /// Closes the connection after the queued work.
+    pub(crate) async fn close(&self) -> Result<()> {
+        let Some(queue) = self.queue().take() else {
+            return Ok(());
+        };
+        let (done, finished) = oneshot::channel();
+        queue.send(Message::Close(done)).map_err(|_| closed())?;
+        finished.await.map_err(|_| closed())
+    }
+
+    fn send(&self, message: Message) -> Result<()> {
+        self.queue()
+            .as_ref()
+            .ok_or_else(closed)?
+            .send(message)
+            .map_err(|_| closed())
+    }
+
+    fn queue(&self) -> std::sync::MutexGuard<'_, Option<mpsc::Sender<Message>>> {
+        self.queue.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn stopped(cancelled: bool) -> Error {
+    if cancelled {
+        Error::Cancelled
+    } else {
+        Error::Timeout
+    }
+}
+
+fn closed() -> Error {
+    Error::Connection {
+        message: "the connection is closed".into(),
+    }
+}
+
+fn query_error(error: rusqlite::Error) -> Error {
+    Error::Query {
+        code: error
+            .sqlite_error()
+            .map(|cause| cause.extended_code.to_string()),
+        message: error.to_string(),
+    }
+}
