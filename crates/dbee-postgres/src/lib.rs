@@ -3,6 +3,7 @@
 //! A [`PostgresConnector`] holds the settings of a server and opens any number
 //! of independent sessions, each a [`PostgresDriver`].
 
+mod changes;
 mod driver;
 mod error;
 mod execute;

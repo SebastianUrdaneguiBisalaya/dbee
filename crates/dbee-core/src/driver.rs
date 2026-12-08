@@ -12,8 +12,8 @@ use async_trait::async_trait;
 use serde::Serialize;
 
 use crate::{
-    Error, ExecutionContext, PageRequest, Result, ResultPage, TableRef, TableStructure,
-    TableSummary,
+    ChangeSet, Error, ExecutionContext, PageRequest, PlannedStatement, Result, ResultPage,
+    SqlDialect, TableRef, TableStructure, TableSummary,
 };
 
 /// What every database connection can do.
@@ -71,6 +71,32 @@ pub enum TransactionState {
 /// A connection to a relational database.
 #[async_trait]
 pub trait SqlDriver: Driver {
+    /// The SQL variant this database speaks.
+    fn dialect(&self) -> SqlDialect;
+
+    /// Generates the statements of `changes` without running them.
+    ///
+    /// # Errors
+    ///
+    /// See [`ChangeSet::plan`]; also fails if the table cannot be described.
+    async fn plan_changes(
+        &self,
+        changes: &ChangeSet,
+        context: &ExecutionContext,
+    ) -> Result<Vec<PlannedStatement>> {
+        let structure = self.describe_table(&changes.table, context).await?;
+        changes.plan(&structure, self.dialect())
+    }
+
+    /// Applies `changes` all together and returns the rows affected. Inside an
+    /// open transaction they become part of it, not yet committed.
+    ///
+    /// # Errors
+    ///
+    /// Nothing is applied if any statement fails, or if an update or delete
+    /// does not affect exactly one row.
+    async fn apply_changes(&self, changes: &ChangeSet, context: &ExecutionContext) -> Result<u64>;
+
     /// Lists tables and views.
     ///
     /// # Errors
