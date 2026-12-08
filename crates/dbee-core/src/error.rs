@@ -38,6 +38,14 @@ pub enum Error {
         /// What went wrong.
         message: String,
     },
+    /// A row of an imported file is invalid, so nothing was imported.
+    #[error("line {line}: {message}")]
+    ImportRow {
+        /// Line of the file where the row starts.
+        line: u64,
+        /// What is wrong with it.
+        message: String,
+    },
     /// A row being edited no longer matches exactly one row.
     #[error("the row was changed or removed, so nothing was applied")]
     RowMismatch,

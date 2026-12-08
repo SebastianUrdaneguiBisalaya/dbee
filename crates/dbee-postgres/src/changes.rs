@@ -7,7 +7,7 @@ use std::error::Error as StdError;
 
 use dbee_core::{PlannedStatement, Value};
 use tokio_postgres::{
-    Client, Error,
+    Client, Error, ToStatement,
     types::{Format, IsNull, ToSql, Type, private::BytesMut, to_sql_checked},
 };
 
@@ -31,9 +31,9 @@ pub(crate) async fn apply(
 }
 
 /// Executes `sql` with `values` as text parameters.
-pub(crate) async fn execute_text(
+pub(crate) async fn execute_text<T: ?Sized + ToStatement>(
     client: &Client,
-    sql: &str,
+    sql: &T,
     values: &[Value],
 ) -> Result<u64, Error> {
     let params: Vec<Text> = values.iter().map(Text::from).collect();

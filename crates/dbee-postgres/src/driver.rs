@@ -8,7 +8,10 @@ use dbee_core::{
     Result, ResultPage, SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary, TlsMode,
     TransactionState,
 };
-use dbee_core::{ExportFile, ExportFormat, ExportSource, PlannedStatement, TableQuery};
+use dbee_core::{
+    CsvImport, ExportFile, ExportFormat, ExportSource, ImportRows, PlannedStatement, TableQuery,
+};
+use futures_util::future::join_all;
 use secrecy::{ExposeSecret, SecretString};
 use tokio::{
     sync::{Mutex, MutexGuard},
@@ -224,6 +227,53 @@ impl PostgresDriver {
     }
 }
 
+// Rows sent without waiting for each answer. Up to this many, `join_all` polls
+// them in order, so they also reach the server in order.
+const PIPELINE: usize = 30;
+
+// Inserts every row inside the open transaction.
+async fn insert_all(client: &Client, mut rows: ImportRows) -> Result<u64> {
+    let statement = client.prepare(&rows.sql).await.map_err(query_error)?;
+    let statement = &statement;
+    let mut count = 0;
+    loop {
+        let (batch, broken, reader) = blocking(move || {
+            let mut batch = Vec::with_capacity(PIPELINE);
+            // Reported after the rows before it, which may fail first.
+            let mut broken = None;
+            while batch.len() < PIPELINE && broken.is_none() {
+                match rows.next_row() {
+                    Ok(Some(row)) => batch.push(row),
+                    Ok(None) => break,
+                    Err(error) => broken = Some(error),
+                }
+            }
+            Ok((batch, broken, rows))
+        })
+        .await?;
+        rows = reader;
+        let last = batch.len() < PIPELINE;
+        let inserts = batch.into_iter().map(|(line, values)| async move {
+            changes::execute_text(client, statement, &values)
+                .await
+                .map_err(|error| match query_error(error) {
+                    Error::Query { message, .. } => Error::ImportRow { line, message },
+                    other => other,
+                })
+        });
+        // The first failure in order is the cause; later ones only follow it.
+        for affected in join_all(inserts).await {
+            count += affected?;
+        }
+        if let Some(error) = broken {
+            return Err(error);
+        }
+        if last {
+            return Ok(count);
+        }
+    }
+}
+
 // Copies the rows of `plan` into a file, still to be finished.
 async fn stream(
     client: &Client,
@@ -396,6 +446,40 @@ impl SqlDriver for PostgresDriver {
         let file = outcome?;
         ended.map_err(query_error)?;
         blocking(move || file.finish()).await
+    }
+
+    async fn import_csv(
+        &self,
+        import: &CsvImport,
+        path: &Path,
+        context: &ExecutionContext,
+    ) -> Result<u64> {
+        if self.read_only {
+            return Err(Error::ReadOnly);
+        }
+        let structure = self.describe_table(&import.table, context).await?;
+        let (import, path, dialect) = (import.clone(), path.to_owned(), self.dialect());
+        let rows = blocking(move || ImportRows::open(&import, &path, &structure, dialect)).await?;
+        let guard = self.client(context).await?;
+        let client = open(&guard)?;
+        // Not cancellable: stopping halfway could leave a transaction open.
+        let setup = ExecutionContext::default();
+        let scope = self
+            .supervise(&guard, &setup, execute::begin(client))
+            .await?;
+        let outcome = context.run(insert_all(client, rows)).await;
+        if matches!(outcome, Err(Error::Cancelled | Error::Timeout)) {
+            let _ = client.cancel_token().cancel_query(self.tls.clone()).await;
+        }
+        let mut ended = changes::end(client, scope, outcome.is_ok()).await;
+        // A late cancellation can hit the clean-up instead of the statement.
+        if ended.is_err() && outcome.is_err() {
+            ended = changes::end(client, scope, false).await;
+        }
+        let count = outcome?;
+        // A deferred constraint is only checked here.
+        ended.map_err(query_error)?;
+        Ok(count)
     }
 
     async fn apply_changes(&self, changes: &ChangeSet, context: &ExecutionContext) -> Result<u64> {
@@ -1337,6 +1421,59 @@ mod tests {
         assert!(export("DELETE FROM nowhere").await.is_err());
         assert!(export("SELECT 1; SELECT 2").await.is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), written);
+        assert_eq!(
+            driver.transaction_state(&context).await.unwrap(),
+            TransactionState::Idle
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn imports_all_rows_or_none() {
+        use dbee_core::CsvImport;
+
+        let driver = session().await;
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        for sql in [
+            "CREATE TEMP TABLE parent (id int PRIMARY KEY)",
+            "INSERT INTO parent VALUES (1)",
+            "CREATE TEMP TABLE t (n int PRIMARY KEY, p int REFERENCES parent,
+                                  name text, raw bytea)",
+        ] {
+            run(&driver, sql, page).await;
+        }
+        let path = std::env::temp_dir().join(format!("dbee-pg-{}.csv", std::process::id()));
+        let import = CsvImport {
+            table: TableRef {
+                schema: None,
+                name: "t".into(),
+            },
+            columns: ["n", "p", "name", "raw"].map(|c| Some(c.into())).into(),
+            header: false,
+        };
+        let load = async |rows: Vec<String>| {
+            std::fs::write(&path, rows.join("\n")).unwrap();
+            driver.import_csv(&import, &path, &context).await
+        };
+        let rows = |from: u32, to: u32| -> Vec<String> {
+            (from..=to).map(|n| format!("{n},1,\"\",\\x00ff")).collect()
+        };
+        assert_eq!(load(rows(1, 100)).await, Ok(100));
+
+        // A type, a duplicate, a foreign key and a short row, past one batch.
+        for bad in ["x,1,,", "150,1,,", "500,2,,", "500,1"] {
+            let mut file = rows(101, 200);
+            file[69] = bad.into();
+            let outcome = load(file).await;
+            assert!(
+                matches!(outcome, Err(Error::ImportRow { line: 70, .. })),
+                "{bad}: {outcome:?}"
+            );
+        }
+        let stored = "SELECT count(*) FROM t WHERE name = '' AND raw = '\\x00ff'";
+        assert_eq!(int(&run(&driver, stored, page).await), 100);
         assert_eq!(
             driver.transaction_state(&context).await.unwrap(),
             TransactionState::Idle

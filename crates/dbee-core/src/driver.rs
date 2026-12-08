@@ -12,9 +12,9 @@ use async_trait::async_trait;
 use serde::Serialize;
 
 use crate::{
-    ChangeSet, Error, ExecutionContext, ExportFormat, ExportSource, Metadata, PageRequest,
-    PlannedStatement, Result, ResultPage, SqlDialect, TableQuery, TableRef, TableStructure,
-    TableSummary,
+    ChangeSet, CsvImport, Error, ExecutionContext, ExportFormat, ExportSource, Metadata,
+    PageRequest, PlannedStatement, Result, ResultPage, SqlDialect, TableQuery, TableRef,
+    TableStructure, TableSummary,
 };
 
 /// What every database connection can do.
@@ -100,6 +100,21 @@ pub trait SqlDriver: Driver {
         &self,
         source: &ExportSource,
         format: ExportFormat,
+        path: &Path,
+        context: &ExecutionContext,
+    ) -> Result<u64>;
+
+    /// Inserts every row of the CSV file at `path`, all or none, and returns
+    /// how many. Inside an open transaction they become part of it. Large files
+    /// need a context without a time limit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ImportRow`] with the line of the first invalid row, and
+    /// [`Error::InvalidInput`] for a mapping that does not match the table.
+    async fn import_csv(
+        &self,
+        import: &CsvImport,
         path: &Path,
         context: &ExecutionContext,
     ) -> Result<u64>;

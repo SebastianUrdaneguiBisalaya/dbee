@@ -7,7 +7,7 @@ use dbee_core::{
     ChangeSet, Driver, Error, ExecutionContext, Metadata, PageRequest, Result, ResultPage,
     SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary, TransactionState,
 };
-use dbee_core::{ExportFormat, ExportSource, PlannedStatement, TableQuery};
+use dbee_core::{CsvImport, ExportFormat, ExportSource, ImportRows, PlannedStatement, TableQuery};
 use rusqlite::{Connection, OpenFlags};
 
 use crate::{changes, execute, schema, worker::Worker};
@@ -108,6 +108,23 @@ impl SqlDriver for SqliteDriver {
         self.worker
             .run(context, move |connection| {
                 execute::export(connection, &plan, format, &path, &cancellation)
+            })
+            .await?
+    }
+
+    async fn import_csv(
+        &self,
+        import: &CsvImport,
+        path: &Path,
+        context: &ExecutionContext,
+    ) -> Result<u64> {
+        let structure = self.describe_table(&import.table, context).await?;
+        let (import, path) = (import.clone(), path.to_owned());
+        let dialect = self.dialect();
+        self.worker
+            .run_to_end(context, move |connection, stop| {
+                let rows = ImportRows::open(&import, &path, &structure, dialect)?;
+                changes::import(connection, rows, stop)
             })
             .await?
     }
@@ -390,6 +407,56 @@ mod tests {
         let failing = "SELECT CASE WHEN id < 100 THEN id ELSE abs(-9223372036854775808) END FROM t";
         assert!(export(query(failing)).await.is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), written);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn imports_all_rows_or_none() {
+        use dbee_core::CsvImport;
+
+        let driver =
+            driver("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL, raw BLOB)");
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        let path = std::env::temp_dir().join(format!("dbee-import-{}.csv", std::process::id()));
+        let import = CsvImport {
+            table: table("t"),
+            columns: vec![Some("name".into()), None, Some("raw".into())],
+            header: true,
+        };
+        let load = async |text: &str| {
+            std::fs::write(&path, text).unwrap();
+            driver.import_csv(&import, &path, &context).await
+        };
+
+        let good = "n,skipped,r\n\"a\nb\",x,\\x00ff\n\n\"\",x,\n";
+        assert_eq!(load(good).await, Ok(2));
+        let stored = run(&driver, "SELECT name, raw FROM t ORDER BY id", page).await;
+        assert_eq!(
+            stored.rows,
+            [
+                [Value::Text("a\nb".into()), Value::Bytes(vec![0, 255])],
+                [Value::Text(String::new()), Value::Null],
+            ]
+        );
+
+        // The third line breaks a constraint, then has too few fields.
+        for bad in ["n,s,r\nc,x,\n,x,\n", "n,s,r\nc,x,\nd\n"] {
+            let outcome = load(bad).await;
+            assert!(
+                matches!(outcome, Err(Error::ImportRow { line: 3, .. })),
+                "{outcome:?}"
+            );
+        }
+        context.cancellation.cancel();
+        assert!(load(good).await.is_err());
+        let after = ExecutionContext::default();
+        assert_eq!(
+            driver.transaction_state(&after).await.unwrap(),
+            TransactionState::Idle
+        );
+        let count = run(&driver, "SELECT count(*) FROM t", page).await;
+        assert_eq!(count.rows[0], [Value::Int(2)]);
         std::fs::remove_file(path).unwrap();
     }
 
