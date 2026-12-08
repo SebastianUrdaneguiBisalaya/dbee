@@ -4,8 +4,8 @@ use std::future::Future;
 
 use async_trait::async_trait;
 use dbee_core::{
-    ConnectionParams, Driver, Error, ExecutionContext, PageRequest, Result, ResultPage, SqlDriver,
-    TableRef, TableStructure, TableSummary, TlsMode, TransactionState,
+    ChangeSet, ConnectionParams, Driver, Error, ExecutionContext, PageRequest, Result, ResultPage,
+    SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary, TlsMode, TransactionState,
 };
 use secrecy::{ExposeSecret, SecretString};
 use tokio::{
@@ -16,6 +16,7 @@ use tokio_postgres::{Client, Config, config::SslMode};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::{
+    changes,
     error::{connection_error, query_error},
     execute, schema, tls,
 };
@@ -193,6 +194,33 @@ impl Driver for PostgresDriver {
 
 #[async_trait]
 impl SqlDriver for PostgresDriver {
+    fn dialect(&self) -> SqlDialect {
+        SqlDialect::Postgres
+    }
+
+    async fn apply_changes(&self, changes: &ChangeSet, context: &ExecutionContext) -> Result<u64> {
+        let plan = self.plan_changes(changes, context).await?;
+        let guard = self.client(context).await?;
+        let client = open(&guard)?;
+        let setup = ExecutionContext::default();
+        let scope = self
+            .supervise(&guard, &setup, execute::begin(client))
+            .await?;
+        let outcome = self
+            .supervise(&guard, context, changes::apply(client, &plan))
+            .await;
+        let succeeded = matches!(outcome, Ok(Some(_)));
+        let mut ended = changes::end(client, scope, succeeded).await;
+        // A late cancellation can hit the clean-up instead of the statement.
+        if ended.is_err() && !succeeded {
+            ended = changes::end(client, scope, false).await;
+        }
+        let affected = outcome?.ok_or(Error::RowMismatch)?;
+        // A deferred constraint is only checked here.
+        ended.map_err(query_error)?;
+        Ok(affected)
+    }
+
     async fn list_tables(&self, context: &ExecutionContext) -> Result<Vec<TableSummary>> {
         let client = self.client(context).await?;
         self.supervise(&client, context, schema::list_tables(open(&client)?))
@@ -287,6 +315,7 @@ mod tests {
     use secrecy::SecretString;
 
     use super::{PostgresConnector, PostgresDriver};
+    use dbee_core::{ChangeSet, Field, RowChange};
 
     // Written by the server container when it starts.
     const AUTHORITY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/dev-certs/ca.crt");
@@ -743,5 +772,77 @@ mod tests {
         assert_eq!(int(&run(&second, "SELECT n FROM tabs", page).await), 2);
         run(&second, "DROP TABLE tabs", page).await;
         second.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn changes_apply_together_with_typed_values() {
+        let driver = session().await;
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        for sql in [
+            "DROP TABLE IF EXISTS edits",
+            "DROP TYPE IF EXISTS size",
+            "CREATE TYPE size AS ENUM ('s', 'm')",
+            "CREATE TABLE edits (
+                id bigint PRIMARY KEY, price numeric(20,6), at timestamptz, data jsonb,
+                raw bytea, tags int[], s size, ok boolean, ratio float8
+            )",
+        ] {
+            run(&driver, sql, page).await;
+        }
+        let field = |column: &str, value: Value| Field {
+            column: column.into(),
+            value,
+        };
+        let values = vec![
+            field("id", Value::Int(1)),
+            field("price", Value::Decimal("12345678901234.123456".into())),
+            field("at", Value::Temporal("2026-01-02 03:04:05+00".into())),
+            field("data", Value::Json(r#"{"a": 1}"#.into())),
+            field("raw", Value::Bytes(vec![0, 255])),
+            field("tags", Value::Other("{1,2}".into())),
+            field("s", Value::Other("m".into())),
+            field("ok", Value::Bool(true)),
+            field("ratio", Value::Float(f64::INFINITY)),
+        ];
+        let set = |changes| ChangeSet {
+            table: TableRef {
+                schema: Some("public".into()),
+                name: "edits".into(),
+            },
+            changes,
+        };
+        let insert = set(vec![RowChange::Insert {
+            values: values.clone(),
+        }]);
+        assert_eq!(driver.apply_changes(&insert, &context).await.unwrap(), 1);
+        let stored = run(&driver, "SELECT * FROM edits", page).await;
+        let expected: Vec<Value> = values.into_iter().map(|f| f.value).collect();
+        assert_eq!(stored.rows[0][..2], expected[..2]);
+        assert_eq!(stored.rows[0][3..], expected[3..]);
+
+        let key = |id| vec![field("id", Value::Int(id))];
+        let clear = |id| RowChange::Update {
+            key: key(id),
+            values: vec![field("price", Value::Null)],
+        };
+        assert_eq!(
+            driver
+                .apply_changes(&set(vec![clear(1), clear(404)]), &context)
+                .await,
+            Err(Error::RowMismatch)
+        );
+        let kept = run(&driver, "SELECT price FROM edits", page).await;
+        assert_eq!(kept.rows[0][0], expected[1]);
+
+        let delete = set(vec![RowChange::Delete { key: key(1) }]);
+        assert_eq!(driver.apply_changes(&delete, &context).await.unwrap(), 1);
+        assert_eq!(
+            driver.transaction_state(&context).await.unwrap(),
+            TransactionState::Idle
+        );
+        run(&driver, "DROP TABLE edits", page).await;
+        run(&driver, "DROP TYPE size", page).await;
     }
 }

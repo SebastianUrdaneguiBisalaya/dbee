@@ -4,12 +4,12 @@ use std::path::Path;
 
 use async_trait::async_trait;
 use dbee_core::{
-    Driver, Error, ExecutionContext, PageRequest, Result, ResultPage, SqlDriver, TableRef,
-    TableStructure, TableSummary, TransactionState,
+    ChangeSet, Driver, Error, ExecutionContext, PageRequest, Result, ResultPage, SqlDialect,
+    SqlDriver, TableRef, TableStructure, TableSummary, TransactionState,
 };
 use rusqlite::{Connection, OpenFlags};
 
-use crate::{execute, schema, worker::Worker};
+use crate::{changes, execute, schema, worker::Worker};
 
 /// An open SQLite database.
 pub struct SqliteDriver {
@@ -63,6 +63,18 @@ impl Driver for SqliteDriver {
 
 #[async_trait]
 impl SqlDriver for SqliteDriver {
+    fn dialect(&self) -> SqlDialect {
+        SqlDialect::Sqlite
+    }
+
+    async fn apply_changes(&self, changes: &ChangeSet, context: &ExecutionContext) -> Result<u64> {
+        let plan = self.plan_changes(changes, context).await?;
+        self.worker
+            .run(context, move |connection| changes::apply(connection, &plan))
+            .await?
+            .ok_or(Error::RowMismatch)
+    }
+
     async fn list_tables(&self, context: &ExecutionContext) -> Result<Vec<TableSummary>> {
         self.worker.run(context, schema::list_tables).await
     }
@@ -121,6 +133,7 @@ mod tests {
     use rusqlite::Connection;
 
     use super::SqliteDriver;
+    use dbee_core::{ChangeSet, Field, RowChange};
 
     // In-memory database prepared before it moves to the worker.
     fn driver(setup: &str) -> SqliteDriver {
@@ -366,5 +379,67 @@ mod tests {
         run(&second, "INSERT INTO t VALUES (2)", page).await;
         second.close().await.unwrap();
         std::fs::remove_file(path).unwrap();
+    }
+
+    fn int(column: &str, value: i64) -> Field {
+        Field {
+            column: column.into(),
+            value: Value::Int(value),
+        }
+    }
+
+    #[tokio::test]
+    async fn changes_apply_together_or_not_at_all() {
+        let driver = driver(
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER NOT NULL);
+             INSERT INTO t VALUES (1, 10), (2, 20)",
+        );
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        let total = "SELECT sum(n) FROM t";
+        let set = |changes| ChangeSet {
+            table: table("t"),
+            changes,
+        };
+        let update = |id, n| RowChange::Update {
+            key: vec![int("id", id)],
+            values: vec![int("n", n)],
+        };
+
+        let good = set(vec![
+            update(1, 11),
+            RowChange::Delete {
+                key: vec![int("id", 2)],
+            },
+            RowChange::Insert {
+                values: vec![int("n", 5)],
+            },
+        ]);
+        assert_eq!(driver.plan_changes(&good, &context).await.unwrap().len(), 3);
+        assert_eq!(run(&driver, total, page).await.rows[0], [Value::Int(30)]);
+        assert_eq!(driver.apply_changes(&good, &context).await.unwrap(), 3);
+        assert_eq!(run(&driver, total, page).await.rows[0], [Value::Int(16)]);
+
+        let gone = set(vec![update(1, 99), update(404, 1)]);
+        assert_eq!(
+            driver.apply_changes(&gone, &context).await,
+            Err(Error::RowMismatch)
+        );
+        let broken = set(vec![update(1, 99), RowChange::Insert { values: vec![] }]);
+        assert!(driver.apply_changes(&broken, &context).await.is_err());
+        assert_eq!(run(&driver, total, page).await.rows[0], [Value::Int(16)]);
+        assert_eq!(
+            driver.transaction_state(&context).await.unwrap(),
+            TransactionState::Idle
+        );
+
+        // Inside a transaction the user still decides.
+        driver.begin(&context).await.unwrap();
+        driver
+            .apply_changes(&set(vec![update(1, 100)]), &context)
+            .await
+            .unwrap();
+        driver.rollback(&context).await.unwrap();
+        assert_eq!(run(&driver, total, page).await.rows[0], [Value::Int(16)]);
     }
 }

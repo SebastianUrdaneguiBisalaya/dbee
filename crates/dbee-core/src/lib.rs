@@ -11,6 +11,7 @@
 //!
 //! Redis implements [`Driver`] only; its key-value API lives in its own crate.
 
+mod changes;
 mod connection;
 mod context;
 mod driver;
@@ -18,8 +19,10 @@ mod error;
 mod page;
 mod result;
 mod schema;
+mod sql;
 mod value;
 
+pub use changes::{ChangeSet, Field, PlannedStatement, RowChange};
 pub use connection::{ConnectionParams, TlsMode};
 pub use context::ExecutionContext;
 pub use driver::{Driver, SqlDriver, TransactionState, test_connection};
@@ -29,5 +32,6 @@ pub use result::{Column, ResultPage};
 pub use schema::{
     ColumnInfo, ForeignKey, IndexInfo, TableKind, TableRef, TableStructure, TableSummary,
 };
+pub use sql::SqlDialect;
 pub use tokio_util::sync::CancellationToken;
 pub use value::Value;

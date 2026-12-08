@@ -38,6 +38,9 @@ pub enum Error {
         /// What went wrong.
         message: String,
     },
+    /// A row being edited no longer matches exactly one row.
+    #[error("the row was changed or removed, so nothing was applied")]
+    RowMismatch,
     /// The user cancelled the operation.
     #[error("operation cancelled")]
     Cancelled,

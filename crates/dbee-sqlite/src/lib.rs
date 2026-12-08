@@ -1,5 +1,6 @@
 //! SQLite driver of dbee: connection, schema exploration and queries.
 
+mod changes;
 mod driver;
 mod execute;
 mod schema;
