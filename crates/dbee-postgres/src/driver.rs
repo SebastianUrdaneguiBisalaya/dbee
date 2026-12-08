@@ -1159,6 +1159,10 @@ mod tests {
             "CREATE TABLE completion.empty ()",
             "CREATE TABLE completion.t (id int, gone text, name varchar(10))",
             "ALTER TABLE completion.t DROP COLUMN gone",
+            "CREATE FUNCTION completion.total(int) RETURNS int LANGUAGE sql AS 'SELECT $1'",
+            "CREATE FUNCTION completion.total(text) RETURNS text LANGUAGE sql AS 'SELECT $1'",
+            "CREATE FUNCTION completion.on_change() RETURNS trigger
+             LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
         ] {
             run(&driver, sql, page).await;
         }
@@ -1180,6 +1184,23 @@ mod tests {
             columns,
             [("id", "integer"), ("name", "character varying(10)")]
         );
+        // Overloads are listed once and trigger functions not at all.
+        let functions = |metadata: &dbee_core::Metadata| -> Vec<(String, bool)> {
+            metadata
+                .functions
+                .iter()
+                .filter(|function| function.schema == "completion")
+                .map(|function| (function.name.clone(), function.unqualified))
+                .collect()
+        };
+        assert_eq!(functions(&metadata), [("total".into(), false)]);
+
+        let cache = dbee_core::MetadataCache::default();
+        cache.get(&driver, &context).await.unwrap();
+        run(&driver, "DROP FUNCTION completion.total(int)", page).await;
+        run(&driver, "DROP FUNCTION completion.total(text)", page).await;
+        let fresh = cache.refresh(&driver, &context).await.unwrap();
+        assert!(functions(&fresh).is_empty());
         run(&driver, "DROP SCHEMA completion CASCADE", page).await;
     }
 }

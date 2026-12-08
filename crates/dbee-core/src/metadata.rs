@@ -30,6 +30,17 @@ pub struct MetadataTable {
     pub columns: Vec<MetadataColumn>,
 }
 
+/// A function or procedure stored in the database. Overloads share one entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MetadataFunction {
+    /// Schema that owns it.
+    pub schema: String,
+    /// Function name, unquoted.
+    pub name: String,
+    /// Whether it can be called without its schema.
+    pub unqualified: bool,
+}
+
 /// Everything of a database that can be completed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Metadata {
@@ -37,6 +48,9 @@ pub struct Metadata {
     pub schemas: Vec<String>,
     /// Tables and views, ordered by schema and name.
     pub tables: Vec<MetadataTable>,
+    /// Stored functions, ordered by schema and name. Built-in ones are left to
+    /// the editor, and SQLite stores none.
+    pub functions: Vec<MetadataFunction>,
     /// Whether the catalog was too large and some names are missing.
     pub truncated: bool,
 }
@@ -44,6 +58,8 @@ pub struct Metadata {
 impl Metadata {
     /// Most columns kept, so a huge catalog cannot exhaust memory.
     pub const MAX_COLUMNS: usize = 100_000;
+    /// Most functions kept, for the same reason.
+    pub const MAX_FUNCTIONS: usize = 10_000;
 }
 
 /// The metadata of one connection, shared by all its sessions.
