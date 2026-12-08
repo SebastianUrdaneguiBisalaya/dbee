@@ -1,6 +1,8 @@
 //! Saved connections.
 
-use dbee_core::{ConnectionParams, Error, Result};
+use std::time::Duration;
+
+use dbee_core::{ConnectionParams, Error, ExecutionContext, Result};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -41,13 +43,35 @@ pub struct ConnectionDraft {
     pub read_only: bool,
     /// Where and how to connect.
     pub params: ConnectionParams,
+    /// Longest a query may run, in seconds. `None` means no limit.
+    #[serde(default = "default_query_timeout")]
+    pub query_timeout_seconds: Option<u32>,
+}
+
+/// The query timeout of a connection that does not choose one.
+pub(crate) fn default_query_timeout() -> Option<u32> {
+    u32::try_from(ExecutionContext::DEFAULT_TIMEOUT.as_secs()).ok()
 }
 
 impl ConnectionDraft {
+    /// Limits under which to run a query on this connection. Connecting and
+    /// other internal work should keep the default limit.
+    pub fn query_context(&self) -> ExecutionContext {
+        ExecutionContext::with_timeout(
+            self.query_timeout_seconds
+                .map(|seconds| Duration::from_secs(seconds.into())),
+        )
+    }
+
     fn encode(&self) -> Result<String> {
         if self.name.trim().is_empty() {
             return Err(Error::InvalidInput {
                 message: "name is required".into(),
+            });
+        }
+        if self.query_timeout_seconds == Some(0) {
+            return Err(Error::InvalidInput {
+                message: "the query timeout must be at least one second".into(),
             });
         }
         self.params.validate()?;
@@ -199,6 +223,7 @@ mod tests {
             params: ConnectionParams::Sqlite {
                 path: "app.db".into(),
             },
+            query_timeout_seconds: None,
         }
     }
 
@@ -235,6 +260,28 @@ mod tests {
             .query_row("SELECT data FROM connections", [], |row| row.get(0))
             .unwrap();
         assert!(!data.contains("hunter2"));
+    }
+
+    #[test]
+    fn query_timeout_defaults_and_can_be_unlimited() {
+        // Saved before the setting existed.
+        let old = r#"{"name":"o","color":null,"readOnly":false,
+            "params":{"kind":"sqlite","path":"a.db"}}"#;
+        let old: ConnectionDraft = serde_json::from_str(old).unwrap();
+        assert_eq!(
+            old.query_context().timeout,
+            ExecutionContext::DEFAULT_TIMEOUT
+        );
+
+        let store = Store::open_in_memory().unwrap();
+        let saved = store.create_connection(draft("unlimited")).unwrap();
+        let loaded = store.connection(&saved.id).unwrap().unwrap().settings;
+        assert_eq!(loaded.query_timeout_seconds, None);
+        assert_eq!(loaded.query_context().timeout, Duration::MAX);
+
+        let mut zero = draft("zero");
+        zero.query_timeout_seconds = Some(0);
+        assert!(store.create_connection(zero).is_err());
     }
 
     #[test]

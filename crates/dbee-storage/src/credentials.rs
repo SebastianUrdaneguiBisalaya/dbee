@@ -122,6 +122,7 @@ mod tests {
                 params: ConnectionParams::Sqlite {
                     path: "app.db".into(),
                 },
+                query_timeout_seconds: None,
             })
             .unwrap()
             .id;
