@@ -2,6 +2,7 @@
 //! stall the server on a large database.
 
 use std::collections::HashSet;
+use ts_rs::TS;
 
 use dbee_core::{ExecutionContext, Result, Value};
 use redis::aio::MultiplexedConnection;
@@ -13,7 +14,7 @@ use crate::{RedisDriver, driver::connection_error};
 const MAX_ROUNDS: u32 = 100;
 
 /// The data type of a key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum KeyKind {
     /// A string.
@@ -33,7 +34,7 @@ pub enum KeyKind {
 }
 
 /// One key of a database.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 pub struct KeyEntry {
     /// [`Value::Text`], or [`Value::Bytes`] for a name that is not UTF-8.
     pub name: Value,
@@ -42,7 +43,7 @@ pub struct KeyEntry {
 }
 
 /// Part of the keys of a database.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 pub struct KeyPage {
     /// Keys in no particular order. A page can be empty before the last one,
     /// and a key can appear again on a later page if the database changes.

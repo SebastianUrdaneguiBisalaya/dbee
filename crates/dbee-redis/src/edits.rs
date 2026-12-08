@@ -2,6 +2,7 @@
 //! still holds what was loaded, checked atomically on the server.
 
 use std::time::{SystemTime, UNIX_EPOCH};
+use ts_rs::TS;
 
 use dbee_core::{Error, ExecutionContext, Result, Value};
 use redis::Cmd;
@@ -11,7 +12,7 @@ use crate::{RedisDriver, driver::connection_error, values::bytes};
 
 /// One change to the value of a key. Where `expected` is `None`, there must be
 /// nothing yet.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ValueEdit {
     /// Writes a string, keeping its expiration.

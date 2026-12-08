@@ -3,6 +3,7 @@
 use dbee_core::{Error, ExecutionContext, Result, Value};
 use redis::{FromRedisValue, aio::MultiplexedConnection};
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::{RedisDriver, driver::connection_error};
 
@@ -12,7 +13,7 @@ const CHUNK: u64 = 64 * 1024;
 const MAX_ROUNDS: u32 = 100;
 
 /// A field of a hash.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 pub struct HashEntry {
     /// Field name.
     pub field: Value,
@@ -21,7 +22,7 @@ pub struct HashEntry {
 }
 
 /// A member of a sorted set.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 pub struct ScoredMember {
     /// The member.
     pub member: Value,
@@ -30,7 +31,7 @@ pub struct ScoredMember {
 }
 
 /// Part of a value. Binary data is [`Value::Bytes`], the rest [`Value::Text`].
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Content {
     /// A piece of a string. Join the pieces of every page to get all of it.
@@ -61,7 +62,7 @@ pub enum Content {
 }
 
 /// One page of the value of a key.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ValuePage {
     /// The data of this page.

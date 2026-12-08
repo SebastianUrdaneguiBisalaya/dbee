@@ -2,6 +2,7 @@
 
 use dbee_core::{Error, ExecutionContext, Result, Value};
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::{Command, RedisDriver, driver::connection_error};
 
@@ -9,7 +10,7 @@ use crate::{Command, RedisDriver, driver::connection_error};
 const MAX_ITEMS: usize = 10_000;
 
 /// What the server answered. Binary data is [`Value::Bytes`].
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum Reply {
     /// A single value, [`Value::Null`] for nil.
@@ -25,7 +26,7 @@ pub enum Reply {
 }
 
 /// The reply to a command.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 pub struct CommandReply {
     /// The reply.
     pub reply: Reply,
