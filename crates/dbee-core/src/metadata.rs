@@ -1,6 +1,7 @@
 //! The names an SQL editor completes, and their cache.
 
 use std::sync::Arc;
+use ts_rs::TS;
 
 use serde::Serialize;
 use tokio::sync::Mutex;
@@ -8,7 +9,7 @@ use tokio::sync::Mutex;
 use crate::{ExecutionContext, Result, SqlDriver, TableKind, TableRef};
 
 /// A column that can be completed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MetadataColumn {
     /// Column name.
@@ -18,7 +19,7 @@ pub struct MetadataColumn {
 }
 
 /// A table or view with its columns.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct MetadataTable {
     /// The table or view.
     pub table: TableRef,
@@ -31,7 +32,7 @@ pub struct MetadataTable {
 }
 
 /// A function or procedure stored in the database. Overloads share one entry.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct MetadataFunction {
     /// Schema that owns it.
     pub schema: String,
@@ -42,7 +43,7 @@ pub struct MetadataFunction {
 }
 
 /// Everything of a database that can be completed.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
 pub struct Metadata {
     /// Schema names, including empty ones.
     pub schemas: Vec<String>,

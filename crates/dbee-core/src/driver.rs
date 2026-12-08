@@ -7,6 +7,7 @@
 //! transaction is independent and ends with it.
 
 use std::{future::Future, path::Path};
+use ts_rs::TS;
 
 use async_trait::async_trait;
 use serde::Serialize;
@@ -58,7 +59,7 @@ pub async fn test_connection<D: Driver>(
 }
 
 /// Where a session stands with respect to transactions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum TransactionState {
     /// No transaction: each statement commits on its own.

@@ -4,11 +4,12 @@
 //! confirmation; read-only access is enforced by each database.
 
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::SqlDialect;
 
 /// Why a statement should be confirmed before it runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum Destructive {
     /// Removes rows.

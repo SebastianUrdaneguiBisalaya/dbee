@@ -3,6 +3,8 @@
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::Destructive;
+
 /// Result of a dbee operation.
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -75,6 +77,12 @@ pub enum Error {
     /// The statement would write through a read-only connection.
     #[error("the connection is read-only")]
     ReadOnly,
+    /// The statement destroys data and the user has not confirmed it.
+    #[error("the statement needs confirmation")]
+    Unconfirmed {
+        /// What it would destroy.
+        reason: Destructive,
+    },
     /// The user cancelled the operation.
     #[error("operation cancelled")]
     Cancelled,

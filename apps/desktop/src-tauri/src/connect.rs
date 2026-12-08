@@ -2,8 +2,8 @@
 
 use std::{path::Path, sync::Arc};
 
-use dbee_core::{ConnectionParams, Error, ExecutionContext, Result};
-use dbee_postgres::PostgresConnector;
+use dbee_core::{ConnectionParams, Error, ExecutionContext, Result, SqlDriver};
+use dbee_postgres::{PostgresConnector, PostgresDriver};
 use dbee_redis::RedisConnector;
 use dbee_sqlite::SqliteDriver;
 use dbee_ssh::SshTunnel;
@@ -16,6 +16,60 @@ pub(crate) struct Secrets {
     pub(crate) ssh: Option<SecretString>,
 }
 
+/// An open SQL session.
+pub(crate) enum SqlSession {
+    Postgres(Box<PostgresDriver>),
+    Sqlite(SqliteDriver),
+}
+
+impl SqlSession {
+    pub(crate) fn driver(&self) -> &dyn SqlDriver {
+        match self {
+            Self::Postgres(driver) => driver.as_ref(),
+            Self::Sqlite(driver) => driver,
+        }
+    }
+}
+
+/// Opens a PostgreSQL or SQLite session.
+pub(crate) async fn open_sql(
+    draft: &ConnectionDraft,
+    read_only: bool,
+    secrets: &Secrets,
+    known_hosts: &Path,
+    approved: Option<&str>,
+    context: &ExecutionContext,
+) -> Result<SqlSession> {
+    match &draft.params {
+        ConnectionParams::Postgres { .. } => {
+            let tunnel = tunnel(draft, secrets, known_hosts, approved, context).await?;
+            let password = secrets.password.as_ref();
+            let mut connector = PostgresConnector::new(&draft.params, password, read_only)?;
+            if let Some(tunnel) = tunnel {
+                connector = connector.through(tunnel);
+            }
+            let driver = connector.connect(context).await?;
+            Ok(SqlSession::Postgres(Box::new(driver)))
+        }
+        ConnectionParams::Sqlite { path } => {
+            let path = path.clone();
+            context
+                .run(async {
+                    tokio::task::spawn_blocking(move || SqliteDriver::open(&path, read_only))
+                        .await
+                        .map_err(|error| Error::Connection {
+                            message: error.to_string(),
+                        })?
+                })
+                .await
+                .map(SqlSession::Sqlite)
+        }
+        ConnectionParams::Redis { .. } => Err(Error::InvalidInput {
+            message: "Redis does not speak SQL".into(),
+        }),
+    }
+}
+
 /// Connects, pings and closes.
 pub(crate) async fn test(
     draft: &ConnectionDraft,
@@ -24,42 +78,35 @@ pub(crate) async fn test(
     approved: Option<&str>,
     context: &ExecutionContext,
 ) -> Result<()> {
-    let tunnel = match &draft.ssh {
-        None => None,
-        Some(ssh) => {
-            let secret = secrets.ssh.as_ref();
-            let tunnel = SshTunnel::connect(ssh, secret, known_hosts, approved, context).await?;
-            Some(Arc::new(tunnel))
+    if let ConnectionParams::Redis { .. } = draft.params {
+        let tunnel = tunnel(draft, secrets, known_hosts, approved, context).await?;
+        let password = secrets.password.as_ref();
+        let mut connector = RedisConnector::new(&draft.params, password, true)?;
+        if let Some(tunnel) = tunnel {
+            connector = connector.through(tunnel);
         }
-    };
-    let password = secrets.password.as_ref();
-    match &draft.params {
-        ConnectionParams::Postgres { .. } => {
-            let mut connector = PostgresConnector::new(&draft.params, password, true)?;
-            if let Some(tunnel) = tunnel {
-                connector = connector.through(tunnel);
-            }
-            dbee_core::test_connection(connector.connect(context), context).await
-        }
-        ConnectionParams::Redis { .. } => {
-            let mut connector = RedisConnector::new(&draft.params, password, true)?;
-            if let Some(tunnel) = tunnel {
-                connector = connector.through(tunnel);
-            }
-            dbee_core::test_connection(connector.connect(context), context).await
-        }
-        ConnectionParams::Sqlite { path } => {
-            let path = path.clone();
-            let open = async {
-                tokio::task::spawn_blocking(move || SqliteDriver::open(&path, true))
-                    .await
-                    .map_err(|error| Error::Connection {
-                        message: error.to_string(),
-                    })?
-            };
-            dbee_core::test_connection(open, context).await
-        }
+        return dbee_core::test_connection(connector.connect(context), context).await;
     }
+    let session = open_sql(draft, true, secrets, known_hosts, approved, context).await?;
+    let outcome = context.run(session.driver().ping(context)).await;
+    // The ping decides the result; a failing close would only hide it.
+    let _ = context.run(session.driver().close()).await;
+    outcome
+}
+
+async fn tunnel(
+    draft: &ConnectionDraft,
+    secrets: &Secrets,
+    known_hosts: &Path,
+    approved: Option<&str>,
+    context: &ExecutionContext,
+) -> Result<Option<Arc<SshTunnel>>> {
+    let Some(ssh) = &draft.ssh else {
+        return Ok(None);
+    };
+    let secret = secrets.ssh.as_ref();
+    let tunnel = SshTunnel::connect(ssh, secret, known_hosts, approved, context).await?;
+    Ok(Some(Arc::new(tunnel)))
 }
 
 #[cfg(test)]

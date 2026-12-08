@@ -1,9 +1,10 @@
 //! Description of database objects.
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// Identifies a table or view.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 pub struct TableRef {
     /// Schema that owns the object, if the database has schemas.
     pub schema: Option<String>,
@@ -12,7 +13,7 @@ pub struct TableRef {
 }
 
 /// Kind of a relation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum TableKind {
     /// Base table.
@@ -22,7 +23,7 @@ pub enum TableKind {
 }
 
 /// An entry in the schema explorer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct TableSummary {
     /// The table or view.
     pub table: TableRef,
@@ -31,7 +32,7 @@ pub struct TableSummary {
 }
 
 /// A table column.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ColumnInfo {
     /// Column name.
@@ -47,7 +48,7 @@ pub struct ColumnInfo {
 }
 
 /// A table index.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct IndexInfo {
     /// Index name.
     pub name: String,
@@ -62,7 +63,7 @@ pub struct IndexInfo {
 }
 
 /// A foreign key relation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ForeignKey {
     /// Constraint name, if the database names it.
@@ -76,7 +77,7 @@ pub struct ForeignKey {
 }
 
 /// Full structure of a table or view.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct TableStructure {
     /// Columns in table order.

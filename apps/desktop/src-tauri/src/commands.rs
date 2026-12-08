@@ -1,6 +1,6 @@
 //! The commands the interface can call. Secrets go in and never come out.
 
-use dbee_core::{Error, PageRequest, Result};
+use dbee_core::{Error, ExecutionContext, PageRequest, Result};
 use dbee_storage::{
     Connection, ConnectionDraft, ConnectionId, Credentials, HistoryEntry, SecretChange,
     SecretChanges, SecretString, Store,
@@ -42,7 +42,7 @@ pub(crate) struct SavedSecrets {
 }
 
 // Storage and the credential store block.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
     tauri::async_runtime::spawn_blocking(work)
@@ -52,7 +52,7 @@ async fn blocking<T: Send + 'static>(
         })?
 }
 
-async fn with_store<T: Send + 'static>(
+pub(crate) async fn with_store<T: Send + 'static>(
     state: &AppState,
     work: impl FnOnce(&Store) -> Result<T> + Send + 'static,
 ) -> Result<T> {
@@ -150,7 +150,7 @@ pub(crate) async fn test_connection(
     })
     .await?;
     let (settings, secrets) = secrets;
-    let running = state.begin(&operation);
+    let running = state.begin(&operation, ExecutionContext::default());
     let (context, known_hosts) = (running.context.clone(), state.known_hosts.clone());
     // The compiler cannot prove this future `Send` (rust-lang/rust#102211), so a
     // blocking thread drives it without having to move it.
