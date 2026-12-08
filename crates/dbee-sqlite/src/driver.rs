@@ -290,6 +290,13 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn runs_without_a_time_limit() {
+        let driver = driver("");
+        let context = ExecutionContext::with_timeout(None);
+        driver.ping(&context).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn cancelling_stops_a_running_query() {
         let driver = driver("");
         let context = ExecutionContext::default();

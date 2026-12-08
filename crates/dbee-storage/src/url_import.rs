@@ -7,7 +7,7 @@ use percent_encoding::percent_decode_str;
 use secrecy::SecretString;
 use url::Url;
 
-use crate::ConnectionDraft;
+use crate::{ConnectionDraft, connections::default_query_timeout};
 
 /// A connection read from a URL, with its password kept apart.
 #[derive(Debug)]
@@ -100,6 +100,7 @@ pub fn parse_connection_url(input: &str) -> Result<ImportedConnection> {
             color: None,
             read_only: false,
             params,
+            query_timeout_seconds: default_query_timeout(),
         },
         password: password.filter(|p| !p.is_empty()).map(SecretString::from),
     })
