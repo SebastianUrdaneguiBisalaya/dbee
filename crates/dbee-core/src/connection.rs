@@ -24,6 +24,36 @@ pub enum TlsMode {
     VerifyFull,
 }
 
+/// An SSH server to go through. Its password or key passphrase is a secret
+/// kept apart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SshParams {
+    /// Host name or address.
+    pub host: String,
+    /// TCP port.
+    pub port: u16,
+    /// User to log in as.
+    pub user: String,
+    /// Private key file. Without one, a password is used.
+    pub key: Option<PathBuf>,
+}
+
+impl SshParams {
+    /// Checks that the required settings are present.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidInput`] for an empty host or user, or port zero.
+    pub fn validate(&self) -> Result<()> {
+        if self.host.trim().is_empty() || self.user.trim().is_empty() || self.port == 0 {
+            return Err(Error::InvalidInput {
+                message: "SSH needs a host, port and user".into(),
+            });
+        }
+        Ok(())
+    }
+}
+
 /// Where and how to connect, for each supported database.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]

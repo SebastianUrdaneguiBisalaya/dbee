@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use dbee_core::{ConnectionParams, Error, ExecutionContext, Result};
+use dbee_core::{ConnectionParams, Error, ExecutionContext, Result, SshParams};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -43,6 +43,9 @@ pub struct ConnectionDraft {
     pub read_only: bool,
     /// Where and how to connect.
     pub params: ConnectionParams,
+    /// SSH server to go through to reach it.
+    #[serde(default)]
+    pub ssh: Option<SshParams>,
     /// Longest a query may run, in seconds. `None` means no limit.
     #[serde(default = "default_query_timeout")]
     pub query_timeout_seconds: Option<u32>,
@@ -75,6 +78,14 @@ impl ConnectionDraft {
             });
         }
         self.params.validate()?;
+        if let Some(ssh) = &self.ssh {
+            if matches!(self.params, ConnectionParams::Sqlite { .. }) {
+                return Err(Error::InvalidInput {
+                    message: "a SQLite file cannot be reached through SSH".into(),
+                });
+            }
+            ssh.validate()?;
+        }
         serde_json::to_string(self).map_err(storage_error)
     }
 }
@@ -199,6 +210,7 @@ impl Store {
         // Secrets go first: a failure leaves a connection that can be retried,
         // never an orphaned secret.
         credentials.delete_password(id)?;
+        credentials.delete_ssh_secret(id)?;
         self.clear_history(Some(id))?;
         let changed = self
             .database()
@@ -223,6 +235,7 @@ mod tests {
             params: ConnectionParams::Sqlite {
                 path: "app.db".into(),
             },
+            ssh: None,
             query_timeout_seconds: None,
         }
     }

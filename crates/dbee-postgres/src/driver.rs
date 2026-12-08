@@ -1,12 +1,12 @@
 //! Server settings and the sessions opened from them.
 
-use std::{future::Future, path::Path};
+use std::{future::Future, path::Path, sync::Arc};
 
 use async_trait::async_trait;
 use dbee_core::{
-    ChangeSet, Column, ConnectionParams, Driver, Error, ExecutionContext, Metadata, PageRequest,
-    Result, ResultPage, SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary, TlsMode,
-    TransactionState,
+    ChangeSet, Column, ConnectionParams, Dialer, Driver, Error, ExecutionContext, Metadata,
+    PageRequest, Result, ResultPage, SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary,
+    TlsMode, TransactionState, Transport,
 };
 use dbee_core::{
     CsvImport, ExportFile, ExportFormat, ExportSource, ImportRows, PlannedStatement, TableQuery,
@@ -17,7 +17,7 @@ use tokio::{
     sync::{Mutex, MutexGuard},
     task::JoinHandle,
 };
-use tokio_postgres::{Client, Config, Statement, config::SslMode};
+use tokio_postgres::{Client, Config, Statement, config::SslMode, tls::MakeTlsConnect};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::{
@@ -33,6 +33,16 @@ pub struct PostgresConnector {
     config: Config,
     tls: MakeRustlsConnect,
     read_only: bool,
+    route: Route,
+}
+
+// How to reach the server.
+#[derive(Clone)]
+struct Route {
+    host: String,
+    port: u16,
+    // `None` to connect directly.
+    dialer: Option<Arc<dyn Dialer>>,
 }
 
 impl PostgresConnector {
@@ -87,7 +97,20 @@ impl PostgresConnector {
             config,
             tls: tls::connector(*mode, root_certificate.as_deref())?,
             read_only,
+            route: Route {
+                host: host.clone(),
+                port: *port,
+                dialer: None,
+            },
         })
+    }
+
+    /// Reaches the server through `dialer`, such as an SSH tunnel. The host and
+    /// port are then resolved on its far side.
+    #[must_use]
+    pub fn through(mut self, dialer: Arc<dyn Dialer>) -> Self {
+        self.route.dialer = Some(dialer);
+        self
     }
 
     /// Opens a new session, independent of any other.
@@ -99,21 +122,42 @@ impl PostgresConnector {
     pub async fn connect(&self, context: &ExecutionContext) -> Result<PostgresDriver> {
         context
             .run(async {
-                let (client, connection) = self
-                    .config
-                    .connect(self.tls.clone())
-                    .await
-                    .map_err(connection_error)?;
-                // Drives the socket until the client is dropped. A failure also
-                // surfaces in the next request, so it is not reported here.
-                let task = tokio::spawn(async move {
-                    let _ = connection.await;
-                });
+                // The spawned task drives the socket until the client is
+                // dropped. A failure also surfaces in the next request, so it
+                // is not reported there.
+                let (client, task) = match &self.route.dialer {
+                    None => {
+                        let (client, connection) = self
+                            .config
+                            .connect(self.tls.clone())
+                            .await
+                            .map_err(connection_error)?;
+                        let task = tokio::spawn(async move {
+                            let _ = connection.await;
+                        });
+                        (client, task)
+                    }
+                    Some(dialer) => {
+                        let host = self.route.host.clone();
+                        let stream = dialer.clone().dial(host, self.route.port).await?;
+                        let tls = tls_for(&self.tls, &self.route.host);
+                        let (client, connection) = self
+                            .config
+                            .connect_raw(stream, tls)
+                            .await
+                            .map_err(connection_error)?;
+                        let task = tokio::spawn(async move {
+                            let _ = connection.await;
+                        });
+                        (client, task)
+                    }
+                };
                 Ok(PostgresDriver {
                     client: Mutex::new(Some(client)),
                     task: Mutex::new(Some(task)),
                     tls: self.tls.clone(),
                     read_only: self.read_only,
+                    route: self.route.clone(),
                 })
             })
             .await
@@ -129,6 +173,7 @@ pub struct PostgresDriver {
     // Cancelling opens a second connection.
     tls: MakeRustlsConnect,
     read_only: bool,
+    route: Route,
 }
 
 impl PostgresDriver {
@@ -207,6 +252,33 @@ impl PostgresDriver {
         }
     }
 
+    // Asks the server to stop the running statement. Best effort: the caller
+    // already has its answer.
+    async fn cancel(&self, client: &Client) {
+        let token = client.cancel_token();
+        let Some(dialer) = self.route.dialer.clone() else {
+            let _ = token.cancel_query(self.tls.clone()).await;
+            return;
+        };
+        let (host, port) = (self.route.host.clone(), self.route.port);
+        let tls = tls_for(&self.tls, &host);
+        let runtime = tokio::runtime::Handle::current();
+        // The compiler cannot prove this future `Send` (rust-lang/rust#102211),
+        // so a blocking thread drives it without having to move it.
+        let request = tokio::task::spawn_blocking(move || {
+            // A dead tunnel must not make the caller wait.
+            let limit = ExecutionContext::default();
+            let _ = runtime.block_on(limit.run(async {
+                let stream = dialer.dial(host, port).await?;
+                token
+                    .cancel_query_raw(stream, tls)
+                    .await
+                    .map_err(connection_error)
+            }));
+        });
+        let _ = request.await;
+    }
+
     // Runs a request and, if it is cancelled or times out, tells the server to
     // stop it. Dropping the future alone would leave it running there.
     async fn supervise<T>(
@@ -220,8 +292,7 @@ impl PostgresDriver {
             .run(async { request.await.map_err(query_error) })
             .await;
         if matches!(outcome, Err(Error::Cancelled | Error::Timeout)) {
-            // Best effort: the caller already has its answer.
-            let _ = client.cancel_token().cancel_query(self.tls.clone()).await;
+            self.cancel(client).await;
         }
         outcome
     }
@@ -310,6 +381,17 @@ async fn blocking<T: Send + 'static>(
         .map_err(|error| Error::Storage {
             message: error.to_string(),
         })?
+}
+
+type TunnelTls = <MakeRustlsConnect as MakeTlsConnect<Box<dyn Transport>>>::TlsConnect;
+
+// The TLS session verifies the database's name, not the tunnel's.
+fn tls_for(tls: &MakeRustlsConnect, host: &str) -> TunnelTls {
+    let mut tls = tls.clone();
+    match MakeTlsConnect::<Box<dyn Transport>>::make_tls_connect(&mut tls, host) {
+        Ok(connector) => connector,
+        Err(never) => match never {},
+    }
 }
 
 fn open(client: &Option<Client>) -> Result<&Client> {
@@ -432,7 +514,7 @@ impl SqlDriver for PostgresDriver {
                 let rows = stream(client, &plan, &statement, &columns, format, path);
                 let outcome = context.run(rows).await;
                 if matches!(outcome, Err(Error::Cancelled | Error::Timeout)) {
-                    let _ = client.cancel_token().cancel_query(self.tls.clone()).await;
+                    self.cancel(client).await;
                 }
                 outcome
             }
@@ -469,7 +551,7 @@ impl SqlDriver for PostgresDriver {
             .await?;
         let outcome = context.run(insert_all(client, rows)).await;
         if matches!(outcome, Err(Error::Cancelled | Error::Timeout)) {
-            let _ = client.cancel_token().cancel_query(self.tls.clone()).await;
+            self.cancel(client).await;
         }
         let mut ended = changes::end(client, scope, outcome.is_ok()).await;
         // A late cancellation can hit the clean-up instead of the statement.
