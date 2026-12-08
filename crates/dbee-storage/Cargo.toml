@@ -7,10 +7,21 @@ rust-version.workspace = true
 
 [dependencies]
 dbee-core.workspace = true
+keyring-core.workspace = true
 rusqlite.workspace = true
+secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus-secret-service-keyring-store.workspace = true
 
 [lints]
 workspace = true

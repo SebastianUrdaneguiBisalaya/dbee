@@ -1,10 +1,14 @@
-//! Local persistence of dbee: saved connections.
+//! Local persistence of dbee: saved connections and secrets.
 //!
-//! Everything lives in one SQLite file. Credentials are never stored in it.
+//! Settings live in one SQLite file. Secrets are never written to it: they go to
+//! the operating system's credential store.
 //! The API is blocking; async callers must use a blocking task.
 
 mod connections;
+mod credentials;
 mod store;
 
 pub use connections::{Connection, ConnectionDraft, ConnectionId, EnvironmentColor};
+pub use credentials::Credentials;
+pub use secrecy::SecretString;
 pub use store::Store;
