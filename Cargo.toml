@@ -14,6 +14,7 @@ async-trait = "0.1.92"
 futures-util = { version = "0.3.34", default-features = false }
 keyring-core = "1.1.0"
 percent-encoding = "2.3.2"
+russh = { version = "0.66.1", default-features = false, features = ["ring", "cipher-aes-gcm", "cipher-aes-ctr", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }

@@ -14,6 +14,9 @@ use crate::ConnectionId;
 
 // Name under which entries appear in the system's credential manager.
 const SERVICE: &str = "dev.dbee.desktop";
+// Which secret of a connection an entry holds.
+const PASSWORD: &str = "password";
+const SSH: &str = "ssh";
 
 /// Access to the secrets of saved connections.
 pub struct Credentials {
@@ -49,9 +52,7 @@ impl Credentials {
     ///
     /// Returns [`Error::Storage`] if the store rejects it.
     pub fn set_password(&self, id: &ConnectionId, password: &SecretString) -> Result<()> {
-        self.entry(id)?
-            .set_password(password.expose_secret())
-            .map_err(credential_error)
+        self.set(id, PASSWORD, password)
     }
 
     /// Returns the password of a connection, if one is saved.
@@ -60,11 +61,7 @@ impl Credentials {
     ///
     /// Returns [`Error::Storage`] if the store cannot be read.
     pub fn password(&self, id: &ConnectionId) -> Result<Option<SecretString>> {
-        match self.entry(id)?.get_password() {
-            Ok(password) => Ok(Some(password.into())),
-            Err(keyring_core::Error::NoEntry) => Ok(None),
-            Err(error) => Err(credential_error(error)),
-        }
+        self.get(id, PASSWORD)
     }
 
     /// Removes the password of a connection. Succeeds if there is none.
@@ -73,14 +70,59 @@ impl Credentials {
     ///
     /// Returns [`Error::Storage`] if the store cannot delete it.
     pub fn delete_password(&self, id: &ConnectionId) -> Result<()> {
-        match self.entry(id)?.delete_credential() {
+        self.delete(id, PASSWORD)
+    }
+
+    /// Saves or replaces the SSH password or key passphrase of a connection.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Credentials::set_password`].
+    pub fn set_ssh_secret(&self, id: &ConnectionId, secret: &SecretString) -> Result<()> {
+        self.set(id, SSH, secret)
+    }
+
+    /// Returns the SSH secret of a connection, if one is saved.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Credentials::password`].
+    pub fn ssh_secret(&self, id: &ConnectionId) -> Result<Option<SecretString>> {
+        self.get(id, SSH)
+    }
+
+    /// Removes the SSH secret of a connection. Succeeds if there is none.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Credentials::delete_password`].
+    pub fn delete_ssh_secret(&self, id: &ConnectionId) -> Result<()> {
+        self.delete(id, SSH)
+    }
+
+    fn set(&self, id: &ConnectionId, kind: &str, secret: &SecretString) -> Result<()> {
+        self.entry(id, kind)?
+            .set_password(secret.expose_secret())
+            .map_err(credential_error)
+    }
+
+    fn get(&self, id: &ConnectionId, kind: &str) -> Result<Option<SecretString>> {
+        match self.entry(id, kind)?.get_password() {
+            Ok(secret) => Ok(Some(secret.into())),
+            Err(keyring_core::Error::NoEntry) => Ok(None),
+            Err(error) => Err(credential_error(error)),
+        }
+    }
+
+    fn delete(&self, id: &ConnectionId, kind: &str) -> Result<()> {
+        match self.entry(id, kind)?.delete_credential() {
             Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
             Err(error) => Err(credential_error(error)),
         }
     }
 
-    fn entry(&self, id: &ConnectionId) -> Result<Entry> {
-        Entry::new_in_store(&self.store, SERVICE, &format!("{}:password", id.0))
+    fn entry(&self, id: &ConnectionId, kind: &str) -> Result<Entry> {
+        Entry::new_in_store(&self.store, SERVICE, &format!("{}:{kind}", id.0))
             .map_err(credential_error)
     }
 }
@@ -122,6 +164,7 @@ mod tests {
                 params: ConnectionParams::Sqlite {
                     path: "app.db".into(),
                 },
+                ssh: None,
                 query_timeout_seconds: None,
             })
             .unwrap()
@@ -132,9 +175,13 @@ mod tests {
         credentials.set_password(&id, &"new".into()).unwrap();
         let saved = credentials.password(&id).unwrap().unwrap();
         assert_eq!(saved.expose_secret(), "new");
+        credentials.set_ssh_secret(&id, &"phrase".into()).unwrap();
+        let passwords = credentials.password(&id).unwrap().unwrap();
+        assert_eq!(passwords.expose_secret(), "new");
 
         store.delete_connection(&id, &credentials).unwrap();
         assert!(credentials.password(&id).unwrap().is_none());
+        assert!(credentials.ssh_secret(&id).unwrap().is_none());
     }
 
     #[test]

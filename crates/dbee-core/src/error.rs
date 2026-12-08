@@ -18,6 +18,28 @@ pub enum Error {
         /// Description safe to show to the user.
         message: String,
     },
+    /// An SSH server seen for the first time. It can be trusted by approving
+    /// its fingerprint.
+    #[error("unknown SSH host key of {host}:{port}: {fingerprint}")]
+    UnknownHostKey {
+        /// SSH server.
+        host: String,
+        /// Its port.
+        port: u16,
+        /// SHA-256 fingerprint of the key it presented.
+        fingerprint: String,
+    },
+    /// An SSH server presented a different key than before, which may mean
+    /// someone is intercepting the connection.
+    #[error("the SSH host key of {host}:{port} changed to {fingerprint}")]
+    HostKeyChanged {
+        /// SSH server.
+        host: String,
+        /// Its port.
+        port: u16,
+        /// SHA-256 fingerprint of the new key.
+        fingerprint: String,
+    },
     /// The database rejected a statement.
     #[error("query failed: {message}")]
     Query {

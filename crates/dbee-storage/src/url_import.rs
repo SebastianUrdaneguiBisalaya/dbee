@@ -100,6 +100,7 @@ pub fn parse_connection_url(input: &str) -> Result<ImportedConnection> {
             color: None,
             read_only: false,
             params,
+            ssh: None,
             query_timeout_seconds: default_query_timeout(),
         },
         password: password.filter(|p| !p.is_empty()).map(SecretString::from),

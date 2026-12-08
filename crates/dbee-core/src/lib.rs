@@ -6,6 +6,7 @@
 //!   database or network I/O, only reads and writes CSV and JSON files, and depends on no database driver and not on Tauri.
 //! - `dbee-postgres`, `dbee-sqlite`, `dbee-redis`: one driver each. They depend
 //!   on this crate and never on each other.
+//! - `dbee-ssh`: tunnels that drivers reach through [`Dialer`].
 //! - `dbee-storage`: saved connections, history and credentials.
 //! - `dbee-desktop`: wires the crates together and exposes Tauri commands.
 //!
@@ -25,11 +26,12 @@ mod result;
 mod schema;
 mod sql;
 mod statement;
+mod transport;
 mod value;
 
 pub use browse::{Condition, Filter, MatchMode, Sort, TableQuery};
 pub use changes::{ChangeSet, Field, PlannedStatement, RowChange};
-pub use connection::{ConnectionParams, TlsMode};
+pub use connection::{ConnectionParams, SshParams, TlsMode};
 pub use context::ExecutionContext;
 pub use driver::{Driver, SqlDriver, TransactionState, test_connection};
 pub use error::{Error, Result};
@@ -44,4 +46,5 @@ pub use schema::{
 pub use sql::SqlDialect;
 pub use statement::Destructive;
 pub use tokio_util::sync::CancellationToken;
+pub use transport::{Dialer, Transport};
 pub use value::Value;
