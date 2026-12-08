@@ -762,6 +762,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "dbee-core",
+ "futures-util",
  "rustls",
  "rustls-platform-verifier",
  "secrecy",

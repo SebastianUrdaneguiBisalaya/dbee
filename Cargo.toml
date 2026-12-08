@@ -11,6 +11,7 @@ rust-version = "1.92"
 dbee-core = { path = "crates/dbee-core" }
 apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
 async-trait = "0.1.92"
+futures-util = { version = "0.3.34", default-features = false }
 keyring-core = "1.1.0"
 percent-encoding = "2.3.2"
 rusqlite = { version = "0.43.0", features = ["bundled"] }

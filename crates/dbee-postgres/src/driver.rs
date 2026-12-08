@@ -4,8 +4,8 @@ use std::future::Future;
 
 use async_trait::async_trait;
 use dbee_core::{
-    ConnectionParams, Driver, Error, ExecutionContext, Result, TableRef, TableStructure,
-    TableSummary, TlsMode,
+    ConnectionParams, Driver, Error, ExecutionContext, PageRequest, Result, ResultPage, SqlDriver,
+    TableRef, TableStructure, TableSummary, TlsMode,
 };
 use secrecy::{ExposeSecret, SecretString};
 use tokio::{
@@ -17,7 +17,7 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::{
     error::{connection_error, query_error},
-    schema, tls,
+    execute, schema, tls,
 };
 
 /// Settings of a PostgreSQL server, ready to open sessions.
@@ -139,40 +139,6 @@ impl PostgresDriver {
             .await
     }
 
-    /// Lists tables and views of every schema.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the catalog cannot be read within `context`.
-    pub async fn list_tables(&self, context: &ExecutionContext) -> Result<Vec<TableSummary>> {
-        let client = self.client(context).await?;
-        self.supervise(&client, context, schema::list_tables(open(&client)?))
-            .await
-    }
-
-    /// Describes the columns, indexes and foreign keys of a table or view.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::InvalidInput`] if it does not exist, or fails if it
-    /// cannot be read within `context`.
-    pub async fn describe_table(
-        &self,
-        table: &TableRef,
-        context: &ExecutionContext,
-    ) -> Result<TableStructure> {
-        let client = self.client(context).await?;
-        self.supervise(
-            &client,
-            context,
-            schema::describe_table(open(&client)?, table),
-        )
-        .await?
-        .ok_or_else(|| Error::InvalidInput {
-            message: "table does not exist".into(),
-        })
-    }
-
     // Waits for the session to be free, within the limits of `context`.
     async fn client(&self, context: &ExecutionContext) -> Result<MutexGuard<'_, Option<Client>>> {
         context.run(async { Ok(self.client.lock().await) }).await
@@ -225,11 +191,94 @@ impl Driver for PostgresDriver {
     }
 }
 
+#[async_trait]
+impl SqlDriver for PostgresDriver {
+    async fn list_tables(&self, context: &ExecutionContext) -> Result<Vec<TableSummary>> {
+        let client = self.client(context).await?;
+        self.supervise(&client, context, schema::list_tables(open(&client)?))
+            .await
+    }
+
+    async fn describe_table(
+        &self,
+        table: &TableRef,
+        context: &ExecutionContext,
+    ) -> Result<TableStructure> {
+        let client = self.client(context).await?;
+        self.supervise(
+            &client,
+            context,
+            schema::describe_table(open(&client)?, table),
+        )
+        .await?
+        .ok_or_else(|| Error::InvalidInput {
+            message: "table does not exist".into(),
+        })
+    }
+
+    // Reads use a cursor, so a function with side effects in a `SELECT` only
+    // runs for the rows that are fetched.
+    async fn execute(
+        &self,
+        sql: &str,
+        page: PageRequest,
+        context: &ExecutionContext,
+    ) -> Result<ResultPage> {
+        let guard = self.client(context).await?;
+        let client = open(&guard)?;
+        // Preparing rejects several statements at once and describes the columns.
+        let statement = self.supervise(&guard, context, client.prepare(sql)).await?;
+        if !statement.params().is_empty() {
+            return Err(Error::InvalidInput {
+                message: "statements with parameters are not supported".into(),
+            });
+        }
+        // The client cannot stream `COPY` data.
+        let words = sql.to_ascii_lowercase();
+        if execute::first_keyword(sql) == "copy"
+            && (words.contains("stdin") || words.contains("stdout"))
+        {
+            return Err(Error::InvalidInput {
+                message: "COPY through the client is not supported".into(),
+            });
+        }
+
+        if execute::may_use_cursor(sql) && !statement.columns().is_empty() {
+            // Not cancellable: stopping halfway could leave a transaction open.
+            let setup = ExecutionContext::default();
+            let scope = self
+                .supervise(&guard, &setup, execute::begin(client))
+                .await?;
+            let outcome = self
+                .supervise(
+                    &guard,
+                    context,
+                    execute::fetch(client, sql, &statement, page),
+                )
+                .await;
+            let succeeded = matches!(outcome, Ok(Some(_)));
+            let mut ended = execute::end(client, scope, succeeded).await;
+            // A late cancellation can hit the clean-up instead of the query.
+            if ended.is_err() && !succeeded {
+                ended = execute::end(client, scope, false).await;
+            }
+            if let Some(result) = outcome? {
+                ended.map_err(query_error)?;
+                return Ok(result);
+            }
+            ended.map_err(query_error)?;
+        }
+        self.supervise(&guard, context, execute::run(client, sql, &statement, page))
+            .await
+    }
+}
+
 // These need the server from `compose.yaml`: `make db-up && make test-db`.
 #[cfg(test)]
 mod tests {
     use dbee_core::{
-        ConnectionParams, Driver, Error, ExecutionContext, TableKind, TableRef, TlsMode,
+        ConnectionParams, Driver, Error, ExecutionContext, PageRequest, ResultPage, SqlDriver,
+        TableKind, TableRef, TlsMode, Value,
     };
     use secrecy::SecretString;
 
@@ -463,5 +512,147 @@ mod tests {
         };
         driver.ping(&patient).await.unwrap();
         driver.close().await.unwrap();
+    }
+
+    async fn run(driver: &PostgresDriver, sql: &str, page: PageRequest) -> ResultPage {
+        driver
+            .execute(sql, page, &ExecutionContext::default())
+            .await
+            .unwrap_or_else(|error| panic!("{sql}: {error}"))
+    }
+
+    async fn session() -> PostgresDriver {
+        connect(TlsMode::Prefer, "dbee").await.unwrap()
+    }
+
+    fn int(result: &ResultPage) -> i64 {
+        match result.rows[0][0] {
+            Value::Int(number) => number,
+            ref other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn decodes_common_and_unknown_types() {
+        let driver = session().await;
+        let page = PageRequest::default();
+        run(&driver, "DROP TYPE IF EXISTS mood", page).await;
+        run(&driver, "CREATE TYPE mood AS ENUM ('happy')", page).await;
+        let result = run(
+            &driver,
+            "SELECT NULL::int, true, 9223372036854775807, 'NaN'::float8,
+                    12345678901234.123456::numeric, 'é'::text, '\\x00ff'::bytea,
+                    '{\"a\":1}'::jsonb, '2026-01-02'::date, 'happy'::mood,
+                    ARRAY[1,2], point(1,2);",
+            page,
+        )
+        .await;
+        let row = &result.rows[0];
+        assert_eq!(
+            row[..3],
+            [Value::Null, Value::Bool(true), Value::Int(i64::MAX)]
+        );
+        assert!(matches!(row[3], Value::Float(number) if number.is_nan()));
+        assert_eq!(
+            row[4..],
+            [
+                Value::Decimal("12345678901234.123456".into()),
+                Value::Text("é".into()),
+                Value::Bytes(vec![0, 255]),
+                Value::Json(r#"{"a": 1}"#.into()),
+                Value::Temporal("2026-01-02".into()),
+                Value::Other("happy".into()),
+                Value::Other("{1,2}".into()),
+                Value::Other("(1,2)".into()),
+            ]
+        );
+        assert_eq!(result.columns[9].type_name, "mood");
+        assert_eq!(result.columns[10].type_name, "int4[]");
+        assert_eq!(result.rows_affected, None);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn a_page_of_a_huge_result_is_cheap() {
+        let driver = session().await;
+        let huge = "SELECT generate_series(1, 1000000000) -- trailing comment";
+        let first = run(&driver, huge, PageRequest::new(0, 2)).await;
+        assert_eq!((first.rows.len(), first.has_more), (2, true));
+        let later = run(&driver, huge, PageRequest::new(10, 1)).await;
+        assert_eq!(int(&later), 11);
+        let last = run(&driver, "VALUES (1), (2)", PageRequest::new(1, 5)).await;
+        assert_eq!((last.rows.len(), last.has_more), (1, false));
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn writes_complete_and_report_changes() {
+        let driver = session().await;
+        let one = PageRequest::new(0, 1);
+        run(&driver, "CREATE TEMP TABLE t (n int)", one).await;
+        let inserted = run(
+            &driver,
+            "INSERT INTO t VALUES (1), (2), (3) RETURNING n",
+            one,
+        )
+        .await;
+        assert_eq!(inserted.rows.len(), 1);
+        assert_eq!(
+            (inserted.has_more, inserted.rows_affected),
+            (false, Some(3))
+        );
+        // A writing WITH cannot use a cursor and must run exactly once.
+        let with = "WITH added AS (INSERT INTO t VALUES (4) RETURNING n) SELECT n FROM added";
+        assert_eq!(int(&run(&driver, with, one).await), 4);
+        assert_eq!(int(&run(&driver, "SELECT count(*) FROM t", one).await), 4);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn a_transaction_opened_by_the_user_stays_open() {
+        let driver = session().await;
+        let page = PageRequest::default();
+        let context = ExecutionContext::default();
+        run(&driver, "CREATE TEMP TABLE t (n int)", page).await;
+        run(&driver, "BEGIN", page).await;
+        run(&driver, "INSERT INTO t VALUES (1)", page).await;
+        assert_eq!(int(&run(&driver, "SELECT count(*) FROM t", page).await), 1);
+        // A failing read must not abort or end the user's transaction.
+        let failed = driver
+            .execute("SELECT 1 / (n - n) FROM t", page, &context)
+            .await;
+        assert!(failed.is_err());
+        run(&driver, "ROLLBACK", page).await;
+        assert_eq!(int(&run(&driver, "SELECT count(*) FROM t", page).await), 0);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn errors_and_cancellation_leave_the_session_usable() {
+        let driver = session().await;
+        let page = PageRequest::default();
+        let context = ExecutionContext::default();
+        let several = driver.execute("SELECT 1; SELECT 2", page, &context).await;
+        assert!(matches!(several, Err(Error::Query { .. })));
+        let missing = driver
+            .execute("SELECT * FROM nowhere", page, &context)
+            .await;
+        assert!(matches!(missing, Err(Error::Query { code: Some(code), .. }) if code == "42P01"));
+
+        for sql in [
+            "SELECT pg_sleep(60)",
+            "DO $$ BEGIN PERFORM pg_sleep(60); END $$",
+        ] {
+            let context = ExecutionContext::default();
+            let token = context.cancellation.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                token.cancel();
+            });
+            let outcome = driver.execute(sql, page, &context).await;
+            assert_eq!(outcome, Err(Error::Cancelled), "{sql}");
+            assert_eq!(int(&run(&driver, "SELECT 1", page).await), 1);
+        }
     }
 }

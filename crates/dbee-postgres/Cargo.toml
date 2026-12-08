@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 async-trait.workspace = true
 dbee-core.workspace = true
+futures-util.workspace = true
 rustls.workspace = true
 rustls-platform-verifier.workspace = true
 secrecy.workspace = true
