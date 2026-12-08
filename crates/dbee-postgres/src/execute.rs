@@ -7,7 +7,7 @@
 
 use std::pin::pin;
 
-use dbee_core::{Column, PageRequest, ResultPage, Value};
+use dbee_core::{Column, PageRequest, ResultPage, TransactionState, Value};
 use futures_util::StreamExt;
 use tokio_postgres::{Client, Error, SimpleQueryMessage, Statement, error::SqlState, types::Type};
 
@@ -72,16 +72,27 @@ pub(crate) enum Scope {
     Savepoint,
 }
 
-pub(crate) async fn begin(client: &Client) -> Result<Scope, Error> {
+pub(crate) async fn transaction_state(client: &Client) -> Result<TransactionState, Error> {
     // Both timestamps match unless an earlier statement opened a transaction.
-    let messages = client
+    let answer = client
         .simple_query("SELECT transaction_timestamp() <> statement_timestamp()")
-        .await?;
-    let inside = is_true(&messages);
-    let (command, scope) = if inside {
-        ("SAVEPOINT dbee_page", Scope::Savepoint)
-    } else {
+        .await;
+    match answer {
+        Ok(messages) if is_true(&messages) => Ok(TransactionState::Active),
+        Ok(_) => Ok(TransactionState::Idle),
+        Err(error) if error.code() == Some(&SqlState::IN_FAILED_SQL_TRANSACTION) => {
+            Ok(TransactionState::Failed)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+pub(crate) async fn begin(client: &Client) -> Result<Scope, Error> {
+    // In a failed transaction the savepoint reports the server's own error.
+    let (command, scope) = if transaction_state(client).await? == TransactionState::Idle {
         ("BEGIN", Scope::Transaction)
+    } else {
+        ("SAVEPOINT dbee_page", Scope::Savepoint)
     };
     client.batch_execute(command).await?;
     Ok(scope)

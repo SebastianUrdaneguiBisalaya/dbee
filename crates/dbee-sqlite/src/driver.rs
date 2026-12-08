@@ -5,7 +5,7 @@ use std::path::Path;
 use async_trait::async_trait;
 use dbee_core::{
     Driver, Error, ExecutionContext, PageRequest, Result, ResultPage, SqlDriver, TableRef,
-    TableStructure, TableSummary,
+    TableStructure, TableSummary, TransactionState,
 };
 use rusqlite::{Connection, OpenFlags};
 
@@ -83,6 +83,18 @@ impl SqlDriver for SqliteDriver {
             })
     }
 
+    async fn transaction_state(&self, context: &ExecutionContext) -> Result<TransactionState> {
+        self.worker
+            .run(context, |connection| {
+                Ok(if connection.is_autocommit() {
+                    TransactionState::Idle
+                } else {
+                    TransactionState::Active
+                })
+            })
+            .await
+    }
+
     async fn execute(
         &self,
         sql: &str,
@@ -103,7 +115,8 @@ mod tests {
     use std::path::PathBuf;
 
     use dbee_core::{
-        Driver, Error, ExecutionContext, PageRequest, SqlDriver, TableKind, TableRef, Value,
+        Driver, Error, ExecutionContext, PageRequest, SqlDriver, TableKind, TableRef,
+        TransactionState, Value,
     };
     use rusqlite::Connection;
 
@@ -312,5 +325,46 @@ mod tests {
             .await;
         assert_eq!(outcome, Err(Error::Cancelled));
         driver.ping(&ExecutionContext::default()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn each_tab_has_its_own_transaction_and_closing_ends_it() {
+        let path = std::env::temp_dir().join(format!("dbee-tx-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch("CREATE TABLE t (n)")
+            .unwrap();
+        let first = SqliteDriver::open(&path, false).unwrap();
+        let second = SqliteDriver::open(&path, false).unwrap();
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        let count = "SELECT count(*) FROM t";
+
+        assert!(first.commit(&context).await.is_err());
+        first.rollback(&context).await.unwrap();
+        first.begin(&context).await.unwrap();
+        assert!(first.begin(&context).await.is_err());
+        run(&first, "INSERT INTO t VALUES (1)", page).await;
+        assert_eq!(
+            second.transaction_state(&context).await.unwrap(),
+            TransactionState::Idle
+        );
+        assert_eq!(run(&second, count, page).await.rows[0], [Value::Int(0)]);
+        first.commit(&context).await.unwrap();
+        assert_eq!(run(&second, count, page).await.rows[0], [Value::Int(1)]);
+
+        // Typed by hand, then the tab is closed.
+        run(&first, "BEGIN", page).await;
+        run(&first, "DELETE FROM t", page).await;
+        assert_eq!(
+            first.transaction_state(&context).await.unwrap(),
+            TransactionState::Active
+        );
+        first.close().await.unwrap();
+        assert_eq!(run(&second, count, page).await.rows[0], [Value::Int(1)]);
+        run(&second, "INSERT INTO t VALUES (2)", page).await;
+        second.close().await.unwrap();
+        std::fs::remove_file(path).unwrap();
     }
 }

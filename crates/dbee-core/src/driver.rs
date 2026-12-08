@@ -2,13 +2,18 @@
 //!
 //! Connecting is a constructor of each driver, because every database needs
 //! different options. An implementation is therefore always connected.
+//!
+//! One driver is one database session. Each query tab owns its own, so its
+//! transaction is independent and ends with it.
 
 use std::future::Future;
 
 use async_trait::async_trait;
+use serde::Serialize;
 
 use crate::{
-    ExecutionContext, PageRequest, Result, ResultPage, TableRef, TableStructure, TableSummary,
+    Error, ExecutionContext, PageRequest, Result, ResultPage, TableRef, TableStructure,
+    TableSummary,
 };
 
 /// What every database connection can do.
@@ -21,7 +26,8 @@ pub trait Driver: Send + Sync {
     /// Fails if the database does not answer within `context`.
     async fn ping(&self, context: &ExecutionContext) -> Result<()>;
 
-    /// Closes the connection and releases its resources.
+    /// Closes the connection and releases its resources. An open transaction
+    /// is rolled back.
     ///
     /// # Errors
     ///
@@ -48,6 +54,18 @@ pub async fn test_connection<D: Driver>(
     // The ping decides the result; a failing close would only hide it.
     let _ = context.run(driver.close()).await;
     outcome
+}
+
+/// Where a session stands with respect to transactions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TransactionState {
+    /// No transaction: each statement commits on its own.
+    Idle,
+    /// A transaction is open.
+    Active,
+    /// A statement failed and the transaction can only be rolled back.
+    Failed,
 }
 
 /// A connection to a relational database.
@@ -85,6 +103,69 @@ pub trait SqlDriver: Driver {
         page: PageRequest,
         context: &ExecutionContext,
     ) -> Result<ResultPage>;
+
+    /// Asks the database whether a transaction is open, including one started
+    /// by typing `BEGIN`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the database does not answer within `context`.
+    async fn transaction_state(&self, context: &ExecutionContext) -> Result<TransactionState>;
+
+    /// Starts a transaction.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidInput`] if one is already open.
+    async fn begin(&self, context: &ExecutionContext) -> Result<()> {
+        if self.transaction_state(context).await? != TransactionState::Idle {
+            return Err(invalid("a transaction is already open"));
+        }
+        self.execute("BEGIN", PageRequest::default(), context)
+            .await?;
+        Ok(())
+    }
+
+    /// Commits the open transaction.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidInput`] if none is open or it has failed, and
+    /// the database's error if it refuses to commit.
+    async fn commit(&self, context: &ExecutionContext) -> Result<()> {
+        match self.transaction_state(context).await? {
+            TransactionState::Active => {}
+            TransactionState::Idle => return Err(invalid("there is no transaction to commit")),
+            // PostgreSQL would answer `COMMIT` by rolling back without an error.
+            TransactionState::Failed => {
+                return Err(invalid(
+                    "the transaction failed and can only be rolled back",
+                ));
+            }
+        }
+        self.execute("COMMIT", PageRequest::default(), context)
+            .await?;
+        Ok(())
+    }
+
+    /// Rolls back the open transaction. Succeeds if there is none.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the database does not roll back within `context`.
+    async fn rollback(&self, context: &ExecutionContext) -> Result<()> {
+        if self.transaction_state(context).await? != TransactionState::Idle {
+            self.execute("ROLLBACK", PageRequest::default(), context)
+                .await?;
+        }
+        Ok(())
+    }
+}
+
+fn invalid(message: &str) -> Error {
+    Error::InvalidInput {
+        message: message.into(),
+    }
 }
 
 #[cfg(test)]
