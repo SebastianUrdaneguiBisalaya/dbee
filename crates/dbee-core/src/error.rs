@@ -32,6 +32,12 @@ pub enum Error {
         /// What is wrong with the input.
         message: String,
     },
+    /// Local data of dbee could not be read or written.
+    #[error("storage failed: {message}")]
+    Storage {
+        /// What went wrong.
+        message: String,
+    },
     /// The user cancelled the operation.
     #[error("operation cancelled")]
     Cancelled,
