@@ -4,7 +4,8 @@
 //! pooler such as PgBouncer.
 
 use dbee_core::{
-    ColumnInfo, ForeignKey, IndexInfo, TableKind, TableRef, TableStructure, TableSummary,
+    ColumnInfo, ForeignKey, IndexInfo, Metadata, MetadataColumn, MetadataTable, TableKind,
+    TableRef, TableStructure, TableSummary,
 };
 use tokio_postgres::{Client, Error, Row, types::Type};
 
@@ -60,6 +61,61 @@ pub(crate) async fn list_tables(client: &Client) -> Result<Vec<TableSummary>, Er
             })
         })
         .collect()
+}
+
+/// One query for every column, so large catalogs need no round trip per table.
+pub(crate) async fn metadata(client: &Client, limit: usize) -> Result<Metadata, Error> {
+    // A table without columns still gets a row. One extra tells of more.
+    let sql = format!(
+        r"SELECT n.nspname, c.relname, c.relkind IN ('v', 'm'),
+                 pg_catalog.pg_table_is_visible(c.oid),
+                 a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod)
+          FROM pg_catalog.pg_class c
+          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+          LEFT JOIN pg_catalog.pg_attribute a
+                 ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+          WHERE {RELATIONS}
+            AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+          ORDER BY n.nspname, c.relname, a.attnum
+          LIMIT {}",
+        limit.saturating_add(1)
+    );
+    let rows = client.query_typed(&sql, &[]).await?;
+    let mut metadata = Metadata {
+        schemas: list_schemas(client).await?,
+        truncated: rows.len() > limit,
+        ..Metadata::default()
+    };
+    for row in rows.iter().take(limit) {
+        let table = TableRef {
+            schema: Some(row.try_get(0)?),
+            name: row.try_get(1)?,
+        };
+        if metadata
+            .tables
+            .last()
+            .is_none_or(|last| last.table != table)
+        {
+            metadata.tables.push(MetadataTable {
+                table,
+                kind: if row.try_get(2)? {
+                    TableKind::View
+                } else {
+                    TableKind::Table
+                },
+                unqualified: row.try_get(3)?,
+                columns: Vec::new(),
+            });
+        }
+        let name: Option<String> = row.try_get(4)?;
+        if let (Some(name), Some(last)) = (name, metadata.tables.last_mut()) {
+            last.columns.push(MetadataColumn {
+                name,
+                type_name: row.try_get(5)?,
+            });
+        }
+    }
+    Ok(metadata)
 }
 
 /// Returns `None` if the table does not exist. Without a schema, the name is

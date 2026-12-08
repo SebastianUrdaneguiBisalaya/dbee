@@ -4,9 +4,10 @@
 //! ever pasted into SQL.
 
 use dbee_core::{
-    ColumnInfo, ForeignKey, IndexInfo, TableKind, TableRef, TableStructure, TableSummary,
+    ColumnInfo, ForeignKey, IndexInfo, Metadata, MetadataColumn, MetadataTable, TableKind,
+    TableRef, TableStructure, TableSummary,
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, ErrorCode, params};
 
 pub(crate) fn list_tables(connection: &Connection) -> rusqlite::Result<Vec<TableSummary>> {
     connection
@@ -29,6 +30,48 @@ pub(crate) fn list_tables(connection: &Connection) -> rusqlite::Result<Vec<Table
             })
         })?
         .collect()
+}
+
+pub(crate) fn metadata(connection: &Connection, limit: usize) -> rusqlite::Result<Metadata> {
+    let mut metadata = Metadata {
+        schemas: connection
+            .prepare("SELECT name FROM pragma_database_list ORDER BY name")?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?,
+        ..Metadata::default()
+    };
+    let mut room = limit;
+    for TableSummary { table, kind } in list_tables(connection)? {
+        if room == 0 {
+            metadata.truncated = true;
+            break;
+        }
+        let schema = table.schema.as_deref().unwrap_or("main");
+        let mut found = match columns(connection, schema, &table.name) {
+            Ok(found) => found,
+            Err(error) if error.sqlite_error_code() == Some(ErrorCode::OperationInterrupted) => {
+                return Err(error);
+            }
+            // A view of a dropped table must not hide every other name.
+            Err(_) => Vec::new(),
+        };
+        metadata.truncated |= found.len() > room;
+        found.truncate(room);
+        room -= found.len();
+        metadata.tables.push(MetadataTable {
+            table,
+            kind,
+            unqualified: true,
+            columns: found
+                .into_iter()
+                .map(|column| MetadataColumn {
+                    name: column.name,
+                    type_name: column.type_name,
+                })
+                .collect(),
+        });
+    }
+    Ok(metadata)
 }
 
 /// Returns `None` if the table does not exist.

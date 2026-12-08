@@ -12,8 +12,8 @@ use async_trait::async_trait;
 use serde::Serialize;
 
 use crate::{
-    ChangeSet, Error, ExecutionContext, PageRequest, PlannedStatement, Result, ResultPage,
-    SqlDialect, TableQuery, TableRef, TableStructure, TableSummary,
+    ChangeSet, Error, ExecutionContext, Metadata, PageRequest, PlannedStatement, Result,
+    ResultPage, SqlDialect, TableQuery, TableRef, TableStructure, TableSummary,
 };
 
 /// What every database connection can do.
@@ -116,6 +116,16 @@ pub trait SqlDriver: Driver {
     ///
     /// Fails if the catalog cannot be read within `context`.
     async fn list_tables(&self, context: &ExecutionContext) -> Result<Vec<TableSummary>>;
+
+    /// Reads every name an editor can complete. Use [`MetadataCache`] to avoid
+    /// reading the catalog again.
+    ///
+    /// [`MetadataCache`]: crate::MetadataCache
+    ///
+    /// # Errors
+    ///
+    /// Fails if the catalog cannot be read within `context`.
+    async fn metadata(&self, context: &ExecutionContext) -> Result<Metadata>;
 
     /// Describes the columns, indexes and foreign keys of a table.
     ///
