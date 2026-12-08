@@ -915,7 +915,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs make db-up"]
     async fn filters_and_sorts_a_table() {
-        use dbee_core::{Condition, Filter, Sort, TableQuery};
+        use dbee_core::{Condition, Filter, MatchMode, Sort, TableQuery};
 
         let driver = session().await;
         let context = ExecutionContext::default();
@@ -939,6 +939,7 @@ mod tests {
                     condition,
                 })
                 .collect(),
+            mode: MatchMode::All,
             sort: vec![Sort {
                 column: "n".into(),
                 descending: true,
@@ -971,6 +972,14 @@ mod tests {
             let expected: Vec<_> = expected.into_iter().map(Value::Int).collect();
             assert_eq!(ids, expected, "{query:?}");
         }
+        let mut either = query(vec![
+            ("id", Condition::Equals(Value::Int(1))),
+            ("name", Condition::IsNull),
+        ]);
+        either.mode = MatchMode::Any;
+        let matched = driver.query_table(&either, page, &context).await.unwrap();
+        assert_eq!(matched.rows.len(), 2);
+
         let first = driver
             .query_table(&query(vec![]), PageRequest::new(0, 2), &context)
             .await

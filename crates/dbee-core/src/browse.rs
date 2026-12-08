@@ -57,13 +57,27 @@ pub struct Sort {
     pub descending: bool,
 }
 
+/// How several filters combine.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MatchMode {
+    /// Rows must satisfy every filter.
+    #[default]
+    All,
+    /// Rows must satisfy at least one filter.
+    Any,
+}
+
 /// The rows of a table to show.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TableQuery {
     /// Table or view.
     pub table: TableRef,
-    /// Conditions that must all hold.
+    /// Conditions on the rows.
     pub filters: Vec<Filter>,
+    /// Whether all filters or any of them must hold.
+    #[serde(default)]
+    pub mode: MatchMode,
     /// Ordering, most significant first.
     pub sort: Vec<Sort>,
 }
@@ -98,8 +112,12 @@ impl TableQuery {
             "SELECT * FROM {}",
             dialect.quote_table(&self.table)?
         ));
+        let joiner = match self.mode {
+            MatchMode::All => " AND ",
+            MatchMode::Any => " OR ",
+        };
         for (index, filter) in self.filters.iter().enumerate() {
-            builder.text(if index == 0 { " WHERE " } else { " AND " });
+            builder.text(if index == 0 { " WHERE " } else { joiner });
             let (name, _) = column(&filter.column)?;
             condition(&mut builder, &name, &filter.condition)?;
         }
@@ -187,7 +205,8 @@ fn like(builder: &mut Builder, column: &str, before: &str, text: &str, after: &s
         .replace('%', "\\%")
         .replace('_', "\\_");
     builder.text(&builder.dialect().text_match(column));
-    builder.value(&Value::Text(format!("{before}{escaped}{after}")));
+    let pattern = format!("{before}{escaped}{after}");
+    builder.value(&Value::Text(builder.dialect().pattern(pattern)));
     builder.text(" ESCAPE '\\'");
 }
 
@@ -228,6 +247,7 @@ mod tests {
                 column: column.into(),
                 condition,
             }],
+            mode: MatchMode::All,
             sort: vec![Sort {
                 column: "name".into(),
                 descending: true,
@@ -245,6 +265,23 @@ mod tests {
             r#"SELECT * FROM "t" WHERE "name"::text ILIKE $1 ESCAPE '\' ORDER BY "name" DESC, "id" LIMIT 6 OFFSET 10"#
         );
         assert_eq!(plan.params, [Value::Text("%5\\%\\_'%".into())]);
+    }
+
+    #[test]
+    fn any_mode_joins_filters_with_or() {
+        let mut query = query("name", Condition::IsNull);
+        query.filters.push(Filter {
+            column: "id".into(),
+            condition: Condition::IsNotNull,
+        });
+        query.mode = MatchMode::Any;
+        let plan = query
+            .plan(&structure(), SqlDialect::Sqlite, PageRequest::default())
+            .unwrap();
+        assert!(
+            plan.sql
+                .contains(r#""name" IS NULL OR "id" IS NOT NULL ORDER BY"#)
+        );
     }
 
     #[test]

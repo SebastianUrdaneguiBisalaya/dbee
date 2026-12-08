@@ -472,7 +472,7 @@ mod tests {
 
     #[tokio::test]
     async fn filters_and_sorts_a_table() {
-        use dbee_core::{Condition, Filter, Sort, TableQuery};
+        use dbee_core::{Condition, Filter, MatchMode, Sort, TableQuery};
 
         let driver = driver(
             "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER);
@@ -489,6 +489,7 @@ mod tests {
                         condition,
                     })
                     .collect(),
+                mode: MatchMode::All,
                 sort: vec![Sort {
                     column: "n".into(),
                     descending: true,
@@ -527,5 +528,34 @@ mod tests {
             ids(vec![("name", Condition::IsNull)], all).await.0,
             ints(&[3])
         );
+    }
+
+    #[tokio::test]
+    async fn search_ignores_case_beyond_ascii_and_can_match_any() {
+        use dbee_core::{Condition, Filter, MatchMode, TableQuery};
+
+        let driver = driver(
+            "CREATE TABLE t (name TEXT, n INTEGER);
+             INSERT INTO t VALUES ('JOSÉ', 1), ('Ñandú', 2), ('ana', 305), (NULL, 4)",
+        );
+        let filter = |column: &str, text: &str| Filter {
+            column: column.into(),
+            condition: Condition::Contains(text.into()),
+        };
+        let query = TableQuery {
+            table: table("t"),
+            filters: vec![
+                filter("name", "josé"),
+                filter("name", "ÑAND"),
+                filter("n", "30"),
+            ],
+            mode: MatchMode::Any,
+            sort: Vec::new(),
+        };
+        let result = driver
+            .query_table(&query, PageRequest::default(), &ExecutionContext::default())
+            .await
+            .unwrap();
+        assert_eq!(result.rows.len(), 3);
     }
 }

@@ -10,8 +10,8 @@ use std::{
     time::Instant,
 };
 
-use dbee_core::{Error, ExecutionContext, Result};
-use rusqlite::{Connection, ErrorCode};
+use dbee_core::{Error, ExecutionContext, Result, SqlDialect};
+use rusqlite::{Connection, ErrorCode, functions::FunctionFlags, types::ValueRef};
 use tokio::sync::oneshot;
 
 // SQLite instructions between two checks for cancellation.
@@ -32,6 +32,9 @@ pub(crate) struct Worker {
 impl Worker {
     /// Moves `connection` to its own thread.
     pub(crate) fn spawn(mut connection: Connection) -> Result<Self> {
+        add_functions(&connection).map_err(|error| Error::Connection {
+            message: error.to_string(),
+        })?;
         let (queue, messages) = mpsc::channel();
         thread::Builder::new()
             .name("dbee-sqlite".into())
@@ -116,6 +119,21 @@ impl Worker {
     fn queue(&self) -> std::sync::MutexGuard<'_, Option<mpsc::Sender<Message>>> {
         self.queue.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+// Used by the searches that dbee generates.
+fn add_functions(connection: &Connection) -> rusqlite::Result<()> {
+    connection.create_scalar_function(
+        SqlDialect::SQLITE_LOWER,
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |arguments| {
+            Ok(match arguments.get_raw(0) {
+                ValueRef::Text(text) => Some(String::from_utf8_lossy(text).to_lowercase()),
+                _ => None,
+            })
+        },
+    )
 }
 
 fn stopped(cancelled: bool) -> Error {
