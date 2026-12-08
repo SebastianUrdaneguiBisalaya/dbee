@@ -21,8 +21,12 @@ pub enum Destructive {
     UpdateAll,
     /// Removes a column, constraint or other part of an object.
     AlterDrop,
-    /// An insert that overwrites conflicting rows.
+    /// A write that overwrites what was there.
     Replace,
+    /// Runs a script, whose effects cannot be known.
+    Script,
+    /// Changes or stops the server.
+    Server,
 }
 
 #[derive(PartialEq)]
