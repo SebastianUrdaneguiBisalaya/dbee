@@ -7,9 +7,11 @@ mod driver;
 mod edits;
 mod keys;
 mod tls;
+mod ttl;
 mod values;
 
 pub use driver::{RedisConnector, RedisDriver};
 pub use edits::ValueEdit;
 pub use keys::{KeyEntry, KeyKind, KeyPage};
+pub use ttl::Ttl;
 pub use values::{Content, HashEntry, ScoredMember, ValuePage};
