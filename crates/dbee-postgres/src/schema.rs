@@ -132,13 +132,14 @@ async fn indexes(client: &Client, oid: u32) -> Result<Vec<IndexInfo>, Error> {
     // Key position 0 is an expression, which only the definition can describe.
     let rows = rows_of(
         client,
-        "SELECT c.relname, i.indisunique, i.indisprimary,
+        "SELECT c.relname, i.indisunique AND i.indisvalid, i.indisprimary,
                 ARRAY(SELECT COALESCE(a.attname::text,
                                       pg_catalog.pg_get_indexdef(i.indexrelid, k, true))
                       FROM generate_series(1, i.indnkeyatts) AS k
                       LEFT JOIN pg_catalog.pg_attribute a
                              ON a.attrelid = i.indrelid AND a.attnum = i.indkey[k - 1]
-                      ORDER BY k)
+                      ORDER BY k),
+                i.indpred IS NOT NULL
          FROM pg_catalog.pg_index i
          JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
          WHERE i.indrelid = $1
@@ -153,6 +154,7 @@ async fn indexes(client: &Client, oid: u32) -> Result<Vec<IndexInfo>, Error> {
                 unique: row.try_get(1)?,
                 primary: row.try_get(2)?,
                 columns: row.try_get(3)?,
+                partial: row.try_get(4)?,
             })
         })
         .collect()

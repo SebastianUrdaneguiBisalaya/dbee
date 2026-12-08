@@ -47,6 +47,21 @@ impl SqlDialect {
         }
     }
 
+    // The left side of a test that a column still holds a value, `NULL` included.
+    pub(crate) fn unchanged(self, column: &str, type_name: &str) -> String {
+        // These have no equality, or one that compares something else.
+        const AS_TEXT: &[&str] = &[
+            "json", "xml", "point", "line", "lseg", "box", "path", "polygon", "circle",
+        ];
+        match self {
+            Self::Sqlite => format!("{column} IS "),
+            Self::Postgres if AS_TEXT.contains(&type_name.trim_end_matches("[]")) => {
+                format!("{column}::text IS NOT DISTINCT FROM ")
+            }
+            Self::Postgres => format!("{column} IS NOT DISTINCT FROM "),
+        }
+    }
+
     // How a value reads in a preview. Never used to build executed SQL.
     pub(crate) fn literal(self, value: &Value) -> String {
         let quoted = |text: &str| format!("'{}'", text.replace('\'', "''"));

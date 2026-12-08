@@ -786,7 +786,8 @@ mod tests {
             "CREATE TYPE size AS ENUM ('s', 'm')",
             "CREATE TABLE edits (
                 id bigint PRIMARY KEY, price numeric(20,6), at timestamptz, data jsonb,
-                raw bytea, tags int[], s size, ok boolean, ratio float8
+                raw bytea, tags int[], s size, ok boolean, ratio float8,
+                code char(5), doc json, spot point, big float8, small real, none text
             )",
         ] {
             run(&driver, sql, page).await;
@@ -805,6 +806,12 @@ mod tests {
             field("s", Value::Other("m".into())),
             field("ok", Value::Bool(true)),
             field("ratio", Value::Float(f64::INFINITY)),
+            field("code", Value::Text("ab   ".into())),
+            field("doc", Value::Json(r#"{ "z":1 }"#.into())),
+            field("spot", Value::Other("(1,2)".into())),
+            field("big", Value::Float(1e20)),
+            field("small", Value::Float(0.1)),
+            field("none", Value::Null),
         ];
         let set = |changes| ChangeSet {
             table: TableRef {
@@ -823,8 +830,17 @@ mod tests {
         assert_eq!(stored.rows[0][3..], expected[3..]);
 
         let key = |id| vec![field("id", Value::Int(id))];
+        // Every loaded value must still match, whatever its type.
+        let loaded: Vec<Field> = stored
+            .columns
+            .iter()
+            .zip(&stored.rows[0])
+            .skip(1)
+            .map(|(column, value)| field(&column.name, value.clone()))
+            .collect();
         let clear = |id| RowChange::Update {
             key: key(id),
+            original: loaded.clone(),
             values: vec![field("price", Value::Null)],
         };
         assert_eq!(
@@ -836,7 +852,21 @@ mod tests {
         let kept = run(&driver, "SELECT price FROM edits", page).await;
         assert_eq!(kept.rows[0][0], expected[1]);
 
-        let delete = set(vec![RowChange::Delete { key: key(1) }]);
+        // The loaded price is no longer the current one.
+        let mut stale = loaded.clone();
+        stale[0].value = Value::Decimal("1".into());
+        let outdated = set(vec![RowChange::Delete {
+            key: key(1),
+            original: stale,
+        }]);
+        assert_eq!(
+            driver.apply_changes(&outdated, &context).await,
+            Err(Error::RowMismatch)
+        );
+        let delete = set(vec![RowChange::Delete {
+            key: key(1),
+            original: loaded.clone(),
+        }]);
         assert_eq!(driver.apply_changes(&delete, &context).await.unwrap(), 1);
         assert_eq!(
             driver.transaction_state(&context).await.unwrap(),

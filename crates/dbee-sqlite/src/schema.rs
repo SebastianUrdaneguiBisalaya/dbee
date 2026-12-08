@@ -75,7 +75,7 @@ fn indexes(connection: &Connection, schema: &str, table: &str) -> rusqlite::Resu
     let mut parts =
         connection.prepare("SELECT name FROM pragma_index_info(?1, ?2) ORDER BY seqno")?;
     connection
-        .prepare(r#"SELECT name, "unique", origin FROM pragma_index_list(?1, ?2) ORDER BY name"#)?
+        .prepare(r#"SELECT name, "unique", origin, partial FROM pragma_index_list(?1, ?2) ORDER BY name"#)?
         .query_map(params![table, schema], |row| {
             let name: String = row.get(0)?;
             let columns = parts
@@ -91,6 +91,7 @@ fn indexes(connection: &Connection, schema: &str, table: &str) -> rusqlite::Resu
                 columns,
                 unique: row.get(1)?,
                 primary: row.get::<_, String>(2)? == "pk",
+                partial: row.get(3)?,
             })
         })?
         .collect()
