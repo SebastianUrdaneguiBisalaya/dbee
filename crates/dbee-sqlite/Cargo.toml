@@ -1,0 +1,18 @@
+[package]
+name = "dbee-sqlite"
+description = "SQLite driver of dbee"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+dbee-core.workspace = true
+rusqlite = { workspace = true, features = ["hooks"] }
+tokio = { workspace = true, features = ["sync"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
+
+[lints]
+workspace = true
