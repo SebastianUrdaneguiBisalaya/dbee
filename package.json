@@ -1,0 +1,10 @@
+{
+  "name": "dbee-monorepo",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev": "bun run --filter @dbee/desktop tauri dev",
+    "build": "bun run --filter @dbee/desktop tauri build",
+    "typecheck": "bun run --filter '*' typecheck"
+  }
+}
