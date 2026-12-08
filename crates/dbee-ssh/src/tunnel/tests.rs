@@ -297,7 +297,7 @@ async fn redis_connects_through_a_tunnel() {
         ),
     };
     let context = ExecutionContext::default();
-    let driver = dbee_redis::RedisConnector::new(&database, Some(&"dbee".into()))
+    let driver = dbee_redis::RedisConnector::new(&database, Some(&"dbee".into()), false)
         .unwrap()
         .through(Arc::new(tunnel))
         .connect(&context)

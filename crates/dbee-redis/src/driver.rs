@@ -23,16 +23,22 @@ pub struct RedisConnector {
     tls: Option<TlsConnector>,
     // `None` to connect directly.
     dialer: Option<Arc<dyn Dialer>>,
+    read_only: bool,
 }
 
 impl RedisConnector {
-    /// Prepares the settings without connecting.
+    /// Prepares the settings without connecting. With `read_only`, connections
+    /// reject edits; Redis itself has no such mode to enforce it.
     ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidInput`] if `params` are not for Redis or are
     /// incomplete, or [`Error::Connection`] if TLS cannot be set up.
-    pub fn new(params: &ConnectionParams, password: Option<&SecretString>) -> Result<Self> {
+    pub fn new(
+        params: &ConnectionParams,
+        password: Option<&SecretString>,
+        read_only: bool,
+    ) -> Result<Self> {
         params.validate()?;
         let ConnectionParams::Redis {
             host,
@@ -57,6 +63,7 @@ impl RedisConnector {
                 .then(|| tls::connector(root_certificate.as_deref()))
                 .transpose()?,
             dialer: None,
+            read_only,
         })
     }
 
@@ -114,6 +121,7 @@ impl RedisConnector {
             .await
             .map_err(unreachable)?;
         Ok(RedisDriver {
+            read_only: self.read_only,
             link: Mutex::new(Some((connection, tokio::spawn(driver)))),
         })
     }
@@ -121,6 +129,7 @@ impl RedisConnector {
 
 /// One connection to a logical database of a Redis server.
 pub struct RedisDriver {
+    pub(crate) read_only: bool,
     // The task drives the socket. `None` once closed.
     link: Mutex<Option<(MultiplexedConnection, JoinHandle<()>)>>,
 }
@@ -200,7 +209,7 @@ mod tests {
     }
 
     async fn connect(params: &ConnectionParams, password: &str) -> dbee_core::Result<RedisDriver> {
-        RedisConnector::new(params, Some(&password.into()))?
+        RedisConnector::new(params, Some(&password.into()), false)?
             .connect(&ExecutionContext::default())
             .await
     }
@@ -241,7 +250,7 @@ mod tests {
         let params = params("localhost", false, None, None);
         let first = connect(&params, "dbee").await.unwrap();
         assert_eq!(selected(&first).await, "0");
-        let connector = RedisConnector::new(&params, Some(&"dbee".into())).unwrap();
+        let connector = RedisConnector::new(&params, Some(&"dbee".into()), false).unwrap();
         let context = ExecutionContext::default();
         let third = connector
             .clone()
