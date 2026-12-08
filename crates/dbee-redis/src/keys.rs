@@ -178,7 +178,7 @@ mod tests {
             tls: false,
             root_certificate: None,
         };
-        RedisConnector::new(&params, Some(&password.into()))
+        RedisConnector::new(&params, Some(&password.into()), false)
             .unwrap()
             .connect(&ExecutionContext::default())
             .await

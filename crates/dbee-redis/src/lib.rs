@@ -4,8 +4,12 @@
 //! also be reached through a [`Dialer`](dbee_core::Dialer).
 
 mod driver;
+mod edits;
 mod keys;
 mod tls;
+mod values;
 
 pub use driver::{RedisConnector, RedisDriver};
+pub use edits::ValueEdit;
 pub use keys::{KeyEntry, KeyKind, KeyPage};
+pub use values::{Content, HashEntry, ScoredMember, ValuePage};
