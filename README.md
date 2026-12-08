@@ -56,6 +56,10 @@ bun install
 make dev     # run the app
 make check   # format, lint, tests and typecheck
 make build   # build installers
+
+make db-up    # start the development databases (Docker)
+make test-db  # run the tests that need them
+make db-down  # remove them (db-clean also removes the images)
 ```
 
 ## Project layout
