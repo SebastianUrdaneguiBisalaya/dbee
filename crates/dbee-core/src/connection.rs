@@ -90,8 +90,11 @@ pub enum ConnectionParams {
         database: u8,
         /// ACL user, if the server needs one.
         user: Option<String>,
-        /// Whether to use TLS.
+        /// Whether to use TLS. The server is always verified.
         tls: bool,
+        /// PEM file with the authorities to trust instead of the system's.
+        #[serde(default, rename = "rootCertificate")]
+        root_certificate: Option<PathBuf>,
     },
 }
 
@@ -113,6 +116,18 @@ impl ConnectionParams {
         {
             return Err(Error::InvalidInput {
                 message: "a root certificate requires the verify-full TLS mode".into(),
+            });
+        }
+        if matches!(
+            self,
+            Self::Redis {
+                tls: false,
+                root_certificate: Some(_),
+                ..
+            }
+        ) {
+            return Err(Error::InvalidInput {
+                message: "a root certificate requires TLS".into(),
             });
         }
         let problem = match self {
