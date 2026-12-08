@@ -5,7 +5,7 @@ use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Store, store::storage_error};
+use crate::{Credentials, Store, store::storage_error};
 
 /// Identifier of a saved connection.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -165,13 +165,16 @@ impl Store {
         })
     }
 
-    /// Deletes a connection.
+    /// Deletes a connection and its secrets.
     ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidInput`] if it does not exist, or
-    /// [`Error::Storage`] if it cannot be deleted.
-    pub fn delete_connection(&self, id: &ConnectionId) -> Result<()> {
+    /// [`Error::Storage`] if it or its secrets cannot be deleted.
+    pub fn delete_connection(&self, id: &ConnectionId, credentials: &Credentials) -> Result<()> {
+        // Secrets go first: a failure leaves a connection that can be retried,
+        // never an orphaned secret.
+        credentials.delete_password(id)?;
         let changed = self
             .database()
             .execute("DELETE FROM connections WHERE id = ?1", [&id.0])
@@ -209,9 +212,10 @@ mod tests {
 
         let store = Store::open(&path).unwrap();
         assert_eq!(store.connections().unwrap(), [second.clone(), renamed]);
-        store.delete_connection(&second.id).unwrap();
+        let credentials = Credentials::with_store(keyring_core::mock::Store::new().unwrap());
+        store.delete_connection(&second.id, &credentials).unwrap();
         assert_eq!(store.connection(&second.id).unwrap(), None);
-        assert!(store.delete_connection(&second.id).is_err());
+        assert!(store.delete_connection(&second.id, &credentials).is_err());
         drop(store);
         std::fs::remove_file(path).unwrap();
     }
