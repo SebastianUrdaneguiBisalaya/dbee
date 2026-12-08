@@ -7,7 +7,9 @@
 
 use std::pin::pin;
 
-use dbee_core::{Column, PageRequest, PlannedStatement, ResultPage, TransactionState, Value};
+use dbee_core::{
+    Column, PageRequest, PlannedStatement, ResultPage, SqlDialect, TransactionState, Value,
+};
 use futures_util::StreamExt;
 use tokio_postgres::{Client, Error, SimpleQueryMessage, Statement, error::SqlState, types::Type};
 
@@ -15,50 +17,10 @@ use crate::{changes, value};
 
 const CURSOR: &str = "dbee_page";
 
-/// First keyword of `sql` in lowercase, skipping comments and parentheses.
-pub(crate) fn first_keyword(sql: &str) -> String {
-    let mut rest = sql;
-    loop {
-        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '(');
-        if let Some(comment) = rest.strip_prefix("--") {
-            rest = comment.split_once('\n').map_or("", |(_, after)| after);
-        } else if rest.starts_with("/*") {
-            rest = after_block_comment(rest);
-        } else {
-            break;
-        }
-    }
-    rest.chars()
-        .take_while(char::is_ascii_alphabetic)
-        .map(|c| c.to_ascii_lowercase())
-        .collect()
-}
-
-// PostgreSQL block comments nest.
-fn after_block_comment(sql: &str) -> &str {
-    let bytes = sql.as_bytes();
-    let (mut depth, mut index) = (0_usize, 0);
-    while index + 1 < bytes.len() {
-        match &bytes[index..index + 2] {
-            b"/*" => depth += 1,
-            b"*/" => depth -= 1,
-            _ => {
-                index += 1;
-                continue;
-            }
-        }
-        index += 2;
-        if depth == 0 {
-            return &sql[index..];
-        }
-    }
-    ""
-}
-
 /// Whether `sql` looks like a read that a cursor can serve.
 pub(crate) fn may_use_cursor(sql: &str) -> bool {
     matches!(
-        first_keyword(sql).as_str(),
+        SqlDialect::Postgres.first_keyword(sql).as_str(),
         "select" | "values" | "table" | "with"
     )
 }
@@ -106,6 +68,14 @@ pub(crate) async fn end(client: &Client, scope: Scope, succeeded: bool) -> Resul
         (Scope::Savepoint, false) => "ROLLBACK TO SAVEPOINT dbee_page; RELEASE SAVEPOINT dbee_page",
     };
     client.batch_execute(command).await
+}
+
+// Makes the open transaction read-only for good: after its first query the
+// server refuses to switch it back.
+pub(crate) async fn lock_read_only(client: &Client) -> Result<(), Error> {
+    client
+        .batch_execute("SET TRANSACTION READ ONLY; SELECT 1")
+        .await
 }
 
 // A transaction gets an ID when it first writes. In a user's transaction that
@@ -197,7 +167,7 @@ pub(crate) async fn run(
     result.rows.truncate(page.limit() as usize);
     let writes = result.columns.is_empty()
         || matches!(
-            first_keyword(sql).as_str(),
+            SqlDialect::Postgres.first_keyword(sql).as_str(),
             "insert" | "update" | "delete" | "merge" | "with"
         );
     result.rows_affected = writes.then_some(affected);
@@ -240,16 +210,4 @@ async fn read(
         }
     }
     Ok((result, affected))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::first_keyword;
-
-    #[test]
-    fn keyword_is_found_behind_comments() {
-        let sql = "  -- note\n /* a /* nested */ b */ ((SeLeCt 1))";
-        assert_eq!(first_keyword(sql), "select");
-        assert_eq!(first_keyword("/* open"), "");
-    }
 }

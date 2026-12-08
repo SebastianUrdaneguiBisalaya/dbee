@@ -81,12 +81,10 @@ impl Worker {
                 connection
                     .progress_handler(CHECK_EVERY, Some(stop))
                     .and_then(|()| operation(connection))
-                    .map_err(|error| {
-                        if error.sqlite_error_code() == Some(ErrorCode::OperationInterrupted) {
-                            stopped(token.is_cancelled())
-                        } else {
-                            query_error(error)
-                        }
+                    .map_err(|error| match error.sqlite_error_code() {
+                        Some(ErrorCode::OperationInterrupted) => stopped(token.is_cancelled()),
+                        Some(ErrorCode::ReadOnly) => Error::ReadOnly,
+                        _ => query_error(error),
                     })
             };
             let _ = connection.progress_handler(0, None::<fn() -> bool>);

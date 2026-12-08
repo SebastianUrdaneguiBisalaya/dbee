@@ -28,16 +28,23 @@ pub struct PostgresConnector {
     // Holds the password; its `Debug` output hides it.
     config: Config,
     tls: MakeRustlsConnect,
+    read_only: bool,
 }
 
 impl PostgresConnector {
-    /// Prepares the settings without connecting.
+    /// Prepares the settings without connecting. With `read_only`, sessions
+    /// only accept queries and transaction control, run in read-only
+    /// transactions so the server also rejects writes made by functions.
     ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidInput`] if `params` are not for PostgreSQL or are
     /// incomplete, or [`Error::Connection`] if TLS cannot be set up.
-    pub fn new(params: &ConnectionParams, password: Option<&SecretString>) -> Result<Self> {
+    pub fn new(
+        params: &ConnectionParams,
+        password: Option<&SecretString>,
+        read_only: bool,
+    ) -> Result<Self> {
         params.validate()?;
         let ConnectionParams::Postgres {
             host,
@@ -75,6 +82,7 @@ impl PostgresConnector {
         Ok(Self {
             config,
             tls: tls::connector(*mode, root_certificate.as_deref())?,
+            read_only,
         })
     }
 
@@ -101,6 +109,7 @@ impl PostgresConnector {
                     client: Mutex::new(Some(client)),
                     task: Mutex::new(Some(task)),
                     tls: self.tls.clone(),
+                    read_only: self.read_only,
                 })
             })
             .await
@@ -115,6 +124,7 @@ pub struct PostgresDriver {
     task: Mutex<Option<JoinHandle<()>>>,
     // Cancelling opens a second connection.
     tls: MakeRustlsConnect,
+    read_only: bool,
 }
 
 impl PostgresDriver {
@@ -144,6 +154,53 @@ impl PostgresDriver {
     // Waits for the session to be free, within the limits of `context`.
     async fn client(&self, context: &ExecutionContext) -> Result<MutexGuard<'_, Option<Client>>> {
         context.run(async { Ok(self.client.lock().await) }).await
+    }
+
+    // Only what cannot write is let through, and always in a read-only
+    // transaction, without relying on session settings the user could change.
+    async fn run_read_only(
+        &self,
+        guard: &Option<Client>,
+        sql: &str,
+        page: PageRequest,
+        context: &ExecutionContext,
+    ) -> Result<ResultPage> {
+        let client = open(guard)?;
+        // Not cancellable: stopping halfway could leave a transaction unlocked.
+        let setup = ExecutionContext::default();
+        let state = |client| self.supervise(guard, &setup, execute::transaction_state(client));
+        match SqlDialect::Postgres.first_keyword(sql).as_str() {
+            "select" | "values" | "table" | "with" | "show" | "explain" => {
+                if state(client).await? != TransactionState::Idle {
+                    return self.run_statement(guard, sql, page, context).await;
+                }
+                let begin = client.batch_execute("BEGIN READ ONLY");
+                self.supervise(guard, &setup, begin).await?;
+                let outcome = self.run_statement(guard, sql, page, context).await;
+                let mut ended = client.batch_execute("ROLLBACK").await;
+                // A late cancellation can hit the clean-up instead of the query.
+                if ended.is_err() && outcome.is_err() {
+                    ended = client.batch_execute("ROLLBACK").await;
+                }
+                let result = outcome?;
+                ended.map_err(query_error)?;
+                Ok(result)
+            }
+            "set" | "reset" => self.run_statement(guard, sql, page, context).await,
+            "begin" | "start" | "commit" | "end" | "rollback" | "abort" | "savepoint"
+            | "release" => {
+                let outcome = self.run_statement(guard, sql, page, context).await;
+                if state(client).await? == TransactionState::Active {
+                    let lock = execute::lock_read_only(client);
+                    if let Err(error) = self.supervise(guard, &setup, lock).await {
+                        let _ = client.batch_execute("ROLLBACK").await;
+                        return Err(error);
+                    }
+                }
+                outcome
+            }
+            _ => Err(Error::ReadOnly),
+        }
     }
 
     // Runs a request and, if it is cancelled or times out, tells the server to
@@ -235,6 +292,9 @@ impl SqlDriver for PostgresDriver {
     }
 
     async fn apply_changes(&self, changes: &ChangeSet, context: &ExecutionContext) -> Result<u64> {
+        if self.read_only {
+            return Err(Error::ReadOnly);
+        }
         let plan = self.plan_changes(changes, context).await?;
         let guard = self.client(context).await?;
         let client = open(&guard)?;
@@ -293,9 +353,25 @@ impl SqlDriver for PostgresDriver {
         context: &ExecutionContext,
     ) -> Result<ResultPage> {
         let guard = self.client(context).await?;
-        let client = open(&guard)?;
+        if self.read_only {
+            self.run_read_only(&guard, sql, page, context).await
+        } else {
+            self.run_statement(&guard, sql, page, context).await
+        }
+    }
+}
+
+impl PostgresDriver {
+    async fn run_statement(
+        &self,
+        guard: &Option<Client>,
+        sql: &str,
+        page: PageRequest,
+        context: &ExecutionContext,
+    ) -> Result<ResultPage> {
+        let client = open(guard)?;
         // Preparing rejects several statements at once and describes the columns.
-        let statement = self.supervise(&guard, context, client.prepare(sql)).await?;
+        let statement = self.supervise(guard, context, client.prepare(sql)).await?;
         if !statement.params().is_empty() {
             return Err(Error::InvalidInput {
                 message: "statements with parameters are not supported".into(),
@@ -303,7 +379,7 @@ impl SqlDriver for PostgresDriver {
         }
         // The client cannot stream `COPY` data.
         let words = sql.to_ascii_lowercase();
-        if execute::first_keyword(sql) == "copy"
+        if SqlDialect::Postgres.first_keyword(sql) == "copy"
             && (words.contains("stdin") || words.contains("stdout"))
         {
             return Err(Error::InvalidInput {
@@ -315,11 +391,11 @@ impl SqlDriver for PostgresDriver {
             // Not cancellable: stopping halfway could leave a transaction open.
             let setup = ExecutionContext::default();
             let scope = self
-                .supervise(&guard, &setup, execute::begin(client))
+                .supervise(guard, &setup, execute::begin(client))
                 .await?;
             let outcome = self
                 .supervise(
-                    &guard,
+                    guard,
                     context,
                     execute::fetch(client, sql, &statement, page),
                 )
@@ -336,7 +412,7 @@ impl SqlDriver for PostgresDriver {
             }
             ended.map_err(query_error)?;
         }
-        self.supervise(&guard, context, execute::run(client, sql, &statement, page))
+        self.supervise(guard, context, execute::run(client, sql, &statement, page))
             .await
     }
 }
@@ -362,6 +438,16 @@ mod tests {
         root_certificate: Option<&str>,
         password: &str,
     ) -> dbee_core::Result<PostgresDriver> {
+        open_session(host, tls, root_certificate, password, false).await
+    }
+
+    async fn open_session(
+        host: &str,
+        tls: TlsMode,
+        root_certificate: Option<&str>,
+        password: &str,
+        read_only: bool,
+    ) -> dbee_core::Result<PostgresDriver> {
         let params = ConnectionParams::Postgres {
             host: host.into(),
             port: 55432,
@@ -370,7 +456,7 @@ mod tests {
             tls,
             root_certificate: root_certificate.map(Into::into),
         };
-        PostgresConnector::new(&params, Some(&SecretString::from(password)))?
+        PostgresConnector::new(&params, Some(&SecretString::from(password)), read_only)?
             .connect(&ExecutionContext::default())
             .await
     }
@@ -993,5 +1079,64 @@ mod tests {
             driver.transaction_state(&context).await.unwrap(),
             TransactionState::Idle
         );
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn read_only_sessions_reject_every_write() {
+        let writer = session().await;
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        for sql in [
+            "DROP TABLE IF EXISTS locked",
+            "CREATE TABLE locked (n int)",
+            "CREATE OR REPLACE FUNCTION sneak() RETURNS int
+             LANGUAGE sql AS 'INSERT INTO locked VALUES (1) RETURNING n'",
+        ] {
+            run(&writer, sql, page).await;
+        }
+        let reader = open_session("localhost", TlsMode::Prefer, None, "dbee", true)
+            .await
+            .unwrap();
+        let rejected = async |sql: &str| {
+            let outcome = reader.execute(sql, page, &context).await;
+            assert!(outcome.is_err(), "{sql}");
+        };
+        for sql in [
+            "INSERT INTO locked VALUES (1)",
+            "DROP TABLE locked",
+            "DO $$ BEGIN INSERT INTO locked VALUES (1); END $$",
+            "SELECT sneak()",
+            "WITH a AS (INSERT INTO locked VALUES (1) RETURNING n) SELECT n FROM a",
+            "EXPLAIN ANALYZE DELETE FROM locked",
+        ] {
+            rejected(sql).await;
+        }
+        // Changing the session default does not help.
+        run(&reader, "SET default_transaction_read_only = off", page).await;
+        rejected("SELECT sneak()").await;
+
+        // Nor does a transaction of the user's own.
+        for begin in ["BEGIN", "BEGIN READ WRITE"] {
+            run(&reader, begin, page).await;
+            rejected("SET TRANSACTION READ WRITE").await;
+            run(&reader, "ROLLBACK", page).await;
+            run(&reader, begin, page).await;
+            rejected("SELECT sneak()").await;
+            run(&reader, "ROLLBACK", page).await;
+        }
+        run(&reader, "BEGIN", page).await;
+        run(&reader, "COMMIT AND CHAIN", page).await;
+        rejected("SELECT sneak()").await;
+        run(&reader, "ROLLBACK", page).await;
+
+        let count = "SELECT count(*) FROM locked";
+        assert_eq!(int(&run(&reader, count, page).await), 0);
+        assert_eq!(
+            reader.transaction_state(&context).await.unwrap(),
+            TransactionState::Idle
+        );
+        run(&writer, "DROP TABLE locked", page).await;
+        run(&writer, "DROP FUNCTION sneak", page).await;
     }
 }

@@ -41,6 +41,9 @@ pub enum Error {
     /// A row being edited no longer matches exactly one row.
     #[error("the row was changed or removed, so nothing was applied")]
     RowMismatch,
+    /// The statement would write through a read-only connection.
+    #[error("the connection is read-only")]
+    ReadOnly,
     /// The user cancelled the operation.
     #[error("operation cancelled")]
     Cancelled,

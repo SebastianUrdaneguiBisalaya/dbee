@@ -19,7 +19,8 @@ pub struct SqliteDriver {
 
 impl SqliteDriver {
     /// Opens an existing database file. A missing file is not created, so a
-    /// mistyped path cannot produce an empty database.
+    /// mistyped path cannot produce an empty database. With `read_only`, SQLite
+    /// itself rejects every write, also to attached files.
     ///
     /// # Errors
     ///
@@ -230,6 +231,49 @@ mod tests {
         assert!(!missing.exists());
         let not_a_database = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
         assert!(SqliteDriver::open(&not_a_database, true).is_err());
+    }
+
+    #[tokio::test]
+    async fn read_only_rejects_every_write() {
+        let path = std::env::temp_dir().join(format!("dbee-ro-{}.db", std::process::id()));
+        let other = path.with_extension("other");
+        for file in [&path, &other] {
+            let _ = std::fs::remove_file(file);
+            Connection::open(file)
+                .unwrap()
+                .execute_batch("CREATE TABLE t (n INTEGER PRIMARY KEY)")
+                .unwrap();
+        }
+        let driver = SqliteDriver::open(&path, true).unwrap();
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        run(
+            &driver,
+            &format!("ATTACH '{}' AS other", other.display()),
+            page,
+        )
+        .await;
+        for sql in [
+            "INSERT INTO t VALUES (1)",
+            "DROP TABLE t",
+            "INSERT INTO other.t VALUES (1)",
+        ] {
+            let outcome = driver.execute(sql, page, &context).await;
+            assert_eq!(outcome, Err(Error::ReadOnly), "{sql}");
+        }
+        let changes = ChangeSet {
+            table: table("t"),
+            changes: vec![RowChange::Insert {
+                values: vec![int("n", 1)],
+            }],
+        };
+        assert_eq!(
+            driver.apply_changes(&changes, &context).await,
+            Err(Error::ReadOnly)
+        );
+        driver.close().await.unwrap();
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(other).unwrap();
     }
 
     #[tokio::test]

@@ -3,6 +3,7 @@
 use std::error::Error as _;
 
 use dbee_core::Error;
+use tokio_postgres::error::SqlState;
 
 pub(crate) fn connection_error(error: tokio_postgres::Error) -> Error {
     Error::Connection {
@@ -11,6 +12,10 @@ pub(crate) fn connection_error(error: tokio_postgres::Error) -> Error {
 }
 
 pub(crate) fn query_error(error: tokio_postgres::Error) -> Error {
+    // Reported as such wherever the write was attempted from.
+    if error.code() == Some(&SqlState::READ_ONLY_SQL_TRANSACTION) {
+        return Error::ReadOnly;
+    }
     Error::Query {
         code: error.code().map(|state| state.code().to_owned()),
         message: describe(&error),

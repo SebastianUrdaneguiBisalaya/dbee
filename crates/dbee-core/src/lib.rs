@@ -21,6 +21,7 @@ mod page;
 mod result;
 mod schema;
 mod sql;
+mod statement;
 mod value;
 
 pub use browse::{Condition, Filter, MatchMode, Sort, TableQuery};
@@ -35,5 +36,6 @@ pub use schema::{
     ColumnInfo, ForeignKey, IndexInfo, TableKind, TableRef, TableStructure, TableSummary,
 };
 pub use sql::SqlDialect;
+pub use statement::Destructive;
 pub use tokio_util::sync::CancellationToken;
 pub use value::Value;
