@@ -1,6 +1,11 @@
 //! Runs one statement and decodes its result.
 
-use dbee_core::{Column, PageRequest, PlannedStatement, ResultPage, Value};
+use std::path::Path;
+
+use dbee_core::{
+    CancellationToken, Column, Error, ExportFile, ExportFormat, PageRequest, PlannedStatement,
+    Result, ResultPage, Value,
+};
 use rusqlite::{Connection, Row, Statement, params_from_iter, types::ValueRef};
 
 use crate::changes::bind;
@@ -81,6 +86,46 @@ pub(crate) fn select(
         }
     }
     Ok(result)
+}
+
+/// Streams every row of a statement that only reads into a file. The inner
+/// result holds the failures that are not SQLite's.
+pub(crate) fn export(
+    connection: &Connection,
+    plan: &PlannedStatement,
+    format: ExportFormat,
+    path: &Path,
+    cancellation: &CancellationToken,
+) -> rusqlite::Result<Result<u64>> {
+    let mut statement = connection.prepare(&plan.sql)?;
+    // Unbound parameters would silently become NULL.
+    if statement.parameter_count() != plan.params.len() {
+        return Err(rusqlite::Error::InvalidParameterCount(
+            plan.params.len(),
+            statement.parameter_count(),
+        ));
+    }
+    let columns = columns(&statement);
+    if !statement.readonly() || columns.is_empty() {
+        return Ok(Err(Error::InvalidInput {
+            message: "only queries can be exported".into(),
+        }));
+    }
+    let mut file = match ExportFile::create(path, format, &columns) {
+        Ok(file) => file,
+        Err(error) => return Ok(Err(error)),
+    };
+    let mut rows = statement.query(params_from_iter(plan.params.iter().map(bind)))?;
+    while let Some(row) = rows.next()? {
+        if let Err(error) = file.row(&decode(row, columns.len())?) {
+            return Ok(Err(error));
+        }
+    }
+    // The caller already gave up, so the destination must not change.
+    if cancellation.is_cancelled() {
+        return Ok(Err(Error::Cancelled));
+    }
+    Ok(file.finish())
 }
 
 fn columns(statement: &Statement<'_>) -> Vec<Column> {
