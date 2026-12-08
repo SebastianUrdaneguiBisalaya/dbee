@@ -1,8 +1,9 @@
 //! Runs one statement and reads one page of its result.
 //!
-//! Reads go through a server-side cursor, so a page of a huge table costs only
-//! that page. Everything else runs directly and is read to the end, so a write
-//! always completes.
+//! Every statement runs to completion. Reads go through a server-side cursor
+//! that is moved to the end, so only one page crosses the network while any
+//! function with side effects still runs for every row. Large results are
+//! therefore as slow as the server takes to compute them.
 
 use std::pin::pin;
 
@@ -76,9 +77,7 @@ pub(crate) async fn begin(client: &Client) -> Result<Scope, Error> {
     let messages = client
         .simple_query("SELECT transaction_timestamp() <> statement_timestamp()")
         .await?;
-    let inside = messages
-        .iter()
-        .any(|message| matches!(message, SimpleQueryMessage::Row(row) if row.get(0) == Some("t")));
+    let inside = is_true(&messages);
     let (command, scope) = if inside {
         ("SAVEPOINT dbee_page", Scope::Savepoint)
     } else {
@@ -98,7 +97,22 @@ pub(crate) async fn end(client: &Client, scope: Scope, succeeded: bool) -> Resul
     client.batch_execute(command).await
 }
 
-/// Reads a page through a cursor. `None` means the server cannot make a cursor
+// A transaction gets an ID when it first writes. In a user's transaction that
+// had already written, a later write cannot be told apart.
+async fn has_written(client: &Client) -> Result<bool, Error> {
+    let messages = client
+        .simple_query("SELECT txid_current_if_assigned() IS NOT NULL")
+        .await?;
+    Ok(is_true(&messages))
+}
+
+fn is_true(messages: &[SimpleQueryMessage]) -> bool {
+    messages
+        .iter()
+        .any(|message| matches!(message, SimpleQueryMessage::Row(row) if row.get(0) == Some("t")))
+}
+
+/// Reads a page through a cursor and runs the statement to its end. `None` means the server cannot make a cursor
 /// for this statement, such as a `WITH` that writes; nothing has run then.
 ///
 /// `sql` must already have been prepared, which proves it is one statement.
@@ -108,6 +122,7 @@ pub(crate) async fn fetch(
     statement: &Statement,
     page: PageRequest,
 ) -> Result<Option<ResultPage>, Error> {
+    let wrote_before = has_written(client).await?;
     let declare = format!("DECLARE {CURSOR} NO SCROLL CURSOR FOR {sql}");
     if let Err(error) = client.batch_execute(&declare).await {
         return match error.code() {
@@ -131,7 +146,13 @@ pub(crate) async fn fetch(
         page.limit(),
     )
     .await?;
-    result.has_more = result.rows.len() > page.limit() as usize;
+    // Computes the remaining rows on the server without sending them.
+    client
+        .batch_execute(&format!("MOVE FORWARD ALL IN {CURSOR}"))
+        .await?;
+    // Another page would run the statement again, so a write gets none.
+    let wrote = !wrote_before && has_written(client).await?;
+    result.has_more = !wrote && result.rows.len() > page.limit() as usize;
     result.rows.truncate(page.limit() as usize);
     Ok(Some(result))
 }

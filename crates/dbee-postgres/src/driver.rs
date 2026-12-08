@@ -216,8 +216,6 @@ impl SqlDriver for PostgresDriver {
         })
     }
 
-    // Reads use a cursor, so a function with side effects in a `SELECT` only
-    // runs for the rows that are fetched.
     async fn execute(
         &self,
         sql: &str,
@@ -574,9 +572,9 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "needs make db-up"]
-    async fn a_page_of_a_huge_result_is_cheap() {
+    async fn a_large_result_returns_one_page() {
         let driver = session().await;
-        let huge = "SELECT generate_series(1, 1000000000) -- trailing comment";
+        let huge = "SELECT generate_series(1, 200000) -- trailing comment";
         let first = run(&driver, huge, PageRequest::new(0, 2)).await;
         assert_eq!((first.rows.len(), first.has_more), (2, true));
         let later = run(&driver, huge, PageRequest::new(10, 1)).await;
@@ -606,6 +604,40 @@ mod tests {
         let with = "WITH added AS (INSERT INTO t VALUES (4) RETURNING n) SELECT n FROM added";
         assert_eq!(int(&run(&driver, with, one).await), 4);
         assert_eq!(int(&run(&driver, "SELECT count(*) FROM t", one).await), 4);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn side_effects_of_a_read_happen_for_every_row() {
+        let driver = session().await;
+        let page = PageRequest::new(0, 2);
+        run(&driver, "CREATE TEMP TABLE t (n int)", page).await;
+        run(
+            &driver,
+            "CREATE FUNCTION pg_temp.mark(int) RETURNS int
+             LANGUAGE sql AS 'INSERT INTO t VALUES ($1) RETURNING n'",
+            page,
+        )
+        .await;
+        let marked = run(
+            &driver,
+            "SELECT pg_temp.mark(n) FROM generate_series(1, 50) AS n",
+            page,
+        )
+        .await;
+        assert_eq!((marked.rows.len(), marked.has_more), (2, false));
+        assert_eq!(int(&run(&driver, "SELECT count(*) FROM t", page).await), 50);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn an_error_beyond_the_page_is_reported() {
+        let driver = session().await;
+        let late = "SELECT 1 / (100 - n) FROM generate_series(1, 100) AS n";
+        let outcome = driver
+            .execute(late, PageRequest::new(0, 2), &ExecutionContext::default())
+            .await;
+        assert!(matches!(outcome, Err(Error::Query { code: Some(code), .. }) if code == "22012"));
     }
 
     #[tokio::test]
