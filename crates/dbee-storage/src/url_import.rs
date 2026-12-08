@@ -85,6 +85,7 @@ pub fn parse_connection_url(input: &str) -> Result<ImportedConnection> {
             },
             user: (!user.is_empty()).then_some(user),
             tls: scheme == "rediss",
+            root_certificate: None,
         },
         _ => return Err(invalid("use a postgres:// or redis:// URL")),
     };
@@ -187,6 +188,7 @@ mod tests {
                 database: 2,
                 user: None,
                 tls: true,
+                root_certificate: None,
             }
         );
     }

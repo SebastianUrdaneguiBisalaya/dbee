@@ -271,3 +271,38 @@ async fn postgres_queries_and_cancels_through_a_tunnel() {
     driver.ping(&patient).await.unwrap();
     driver.close().await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "needs make db-up"]
+async fn redis_connects_through_a_tunnel() {
+    let hosts_file = temporary("redis-hosts");
+    let (socket, port) = listener().await;
+    let _server = serve(1, socket);
+    let fingerprint = key(1)
+        .public_key()
+        .fingerprint(Default::default())
+        .to_string();
+    let tunnel = connect(&params(port, None), "pw", &hosts_file.0, Some(&fingerprint))
+        .await
+        .unwrap();
+
+    let database = ConnectionParams::Redis {
+        host: "localhost".into(),
+        port: 56380,
+        database: 1,
+        user: None,
+        tls: true,
+        root_certificate: Some(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/dev-certs/ca.crt").into(),
+        ),
+    };
+    let context = ExecutionContext::default();
+    let driver = dbee_redis::RedisConnector::new(&database, Some(&"dbee".into()))
+        .unwrap()
+        .through(Arc::new(tunnel))
+        .connect(&context)
+        .await
+        .unwrap();
+    driver.ping(&context).await.unwrap();
+    driver.close().await.unwrap();
+}

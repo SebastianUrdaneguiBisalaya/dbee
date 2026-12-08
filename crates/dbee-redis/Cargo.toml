@@ -1,0 +1,22 @@
+[package]
+name = "dbee-redis"
+description = "Redis driver of dbee"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+dbee-core.workspace = true
+redis.workspace = true
+rustls.workspace = true
+rustls-platform-verifier.workspace = true
+secrecy.workspace = true
+tokio = { workspace = true, features = ["net", "rt", "sync"] }
+tokio-rustls.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true
