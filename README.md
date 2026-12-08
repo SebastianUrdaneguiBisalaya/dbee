@@ -62,7 +62,7 @@ make build   # build installers
 
 ```
 apps/desktop/   React interface and Tauri shell (src-tauri/)
-crates/         Rust business logic (added as features land)
+crates/         Rust business logic (boundaries: crates/dbee-core/src/lib.rs)
 ```
 
 ## Contributing

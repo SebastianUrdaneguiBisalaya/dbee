@@ -1,0 +1,86 @@
+//! Description of database objects.
+
+use serde::{Deserialize, Serialize};
+
+/// Identifies a table or view.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TableRef {
+    /// Schema that owns the object, if the database has schemas.
+    pub schema: Option<String>,
+    /// Object name, unquoted.
+    pub name: String,
+}
+
+/// Kind of a relation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TableKind {
+    /// Base table.
+    Table,
+    /// View, including materialized views.
+    View,
+}
+
+/// An entry in the schema explorer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TableSummary {
+    /// The table or view.
+    pub table: TableRef,
+    /// Whether it is a table or a view.
+    pub kind: TableKind,
+}
+
+/// A table column.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnInfo {
+    /// Column name.
+    pub name: String,
+    /// Declared type.
+    pub type_name: String,
+    /// Whether it accepts `NULL`.
+    pub nullable: bool,
+    /// Default expression.
+    pub default: Option<String>,
+    /// Position within the primary key, starting at 1.
+    pub primary_key_position: Option<u32>,
+}
+
+/// A table index.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IndexInfo {
+    /// Index name.
+    pub name: String,
+    /// Indexed columns or expressions, in order.
+    pub columns: Vec<String>,
+    /// Whether it enforces uniqueness.
+    pub unique: bool,
+    /// Whether it backs the primary key.
+    pub primary: bool,
+}
+
+/// A foreign key relation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForeignKey {
+    /// Constraint name, if the database names it.
+    pub name: Option<String>,
+    /// Referencing columns.
+    pub columns: Vec<String>,
+    /// Referenced table.
+    pub referenced_table: TableRef,
+    /// Referenced columns, matching `columns` by position.
+    pub referenced_columns: Vec<String>,
+}
+
+/// Full structure of a table or view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableStructure {
+    /// Columns in table order.
+    pub columns: Vec<ColumnInfo>,
+    /// Indexes.
+    pub indexes: Vec<IndexInfo>,
+    /// Outgoing foreign keys.
+    pub foreign_keys: Vec<ForeignKey>,
+}
