@@ -9,6 +9,8 @@ use std::{
 use dbee_core::{CancellationToken, Error, ExecutionContext, Result};
 use dbee_storage::{Credentials, Store};
 
+use crate::sql::Session;
+
 /// Local data of the application and the operations that can be cancelled.
 pub(crate) struct AppState {
     pub(crate) store: Arc<Store>,
@@ -16,6 +18,7 @@ pub(crate) struct AppState {
     credentials: Result<Arc<Credentials>>,
     pub(crate) known_hosts: PathBuf,
     operations: Mutex<HashMap<String, CancellationToken>>,
+    sessions: Mutex<HashMap<String, Arc<Session>>>,
 }
 
 impl AppState {
@@ -28,6 +31,7 @@ impl AppState {
             credentials: Credentials::system().map(Arc::new),
             known_hosts: directory.join("known_hosts"),
             operations: Mutex::default(),
+            sessions: Mutex::default(),
         })
     }
 
@@ -37,8 +41,7 @@ impl AppState {
 
     /// Limits of an operation that [`AppState::cancel`] can stop by `id` while
     /// the returned value is alive.
-    pub(crate) fn begin(&self, id: &str) -> Operation<'_> {
-        let context = ExecutionContext::default();
+    pub(crate) fn begin(&self, id: &str, context: ExecutionContext) -> Operation<'_> {
         self.operations()
             .insert(id.to_owned(), context.cancellation.clone());
         Operation {
@@ -52,6 +55,28 @@ impl AppState {
         if let Some(token) = self.operations().get(id) {
             token.cancel();
         }
+    }
+
+    pub(crate) fn session(&self, id: &str) -> Result<Arc<Session>> {
+        self.sessions()
+            .get(id)
+            .cloned()
+            .ok_or_else(|| Error::Connection {
+                message: "the connection is closed".into(),
+            })
+    }
+
+    /// Keeps `session` open under `id`, replacing any other.
+    pub(crate) fn add_session(&self, id: String, session: Session) {
+        self.sessions().insert(id, Arc::new(session));
+    }
+
+    pub(crate) fn remove_session(&self, id: &str) -> Option<Arc<Session>> {
+        self.sessions().remove(id)
+    }
+
+    fn sessions(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Session>>> {
+        self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn operations(&self) -> std::sync::MutexGuard<'_, HashMap<String, CancellationToken>> {

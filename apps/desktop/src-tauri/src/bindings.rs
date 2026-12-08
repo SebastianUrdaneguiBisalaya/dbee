@@ -1,11 +1,20 @@
 //! Generates the TypeScript types of the commands, and fails when the committed
 //! file is out of date. To write it: `UPDATE_BINDINGS=1 cargo test -p dbee-desktop`.
 
-use dbee_core::{ConnectionParams, Error, PageRequest, SshParams, TlsMode};
+use dbee_core::{
+    ChangeSet, Column, ColumnInfo, Condition, ConnectionParams, CsvImport, Destructive, Error,
+    ExportFormat, ExportSource, Field, Filter, ForeignKey, IndexInfo, MatchMode, Metadata,
+    MetadataColumn, MetadataFunction, MetadataTable, PageRequest, PlannedStatement, RowChange,
+    Sort, SshParams, TableKind, TableQuery, TableRef, TableStructure, TableSummary, TlsMode,
+    TransactionState, Value,
+};
 use dbee_storage::{Connection, ConnectionDraft, ConnectionId, EnvironmentColor, HistoryEntry};
 use ts_rs::{Config, TS};
 
-use crate::commands::{SavedSecrets, SecretInput};
+use crate::{
+    commands::{SavedSecrets, SecretInput},
+    sql::ResultEvent,
+};
 
 const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/ipc/bindings.ts");
 
@@ -25,6 +34,34 @@ fn generate() -> String {
         PageRequest::decl(&config),
         HistoryEntry::decl(&config),
         Error::decl(&config),
+        Value::decl(&config),
+        Column::decl(&config),
+        TableRef::decl(&config),
+        TableKind::decl(&config),
+        TableSummary::decl(&config),
+        ColumnInfo::decl(&config),
+        IndexInfo::decl(&config),
+        ForeignKey::decl(&config),
+        TableStructure::decl(&config),
+        Condition::decl(&config),
+        Filter::decl(&config),
+        Sort::decl(&config),
+        MatchMode::decl(&config),
+        TableQuery::decl(&config),
+        Field::decl(&config),
+        RowChange::decl(&config),
+        ChangeSet::decl(&config),
+        PlannedStatement::decl(&config),
+        ExportFormat::decl(&config),
+        ExportSource::decl(&config),
+        CsvImport::decl(&config),
+        MetadataColumn::decl(&config),
+        MetadataTable::decl(&config),
+        MetadataFunction::decl(&config),
+        Metadata::decl(&config),
+        Destructive::decl(&config),
+        TransactionState::decl(&config),
+        ResultEvent::decl(&config),
     ];
     let mut file = String::from("// Generated from Rust by `bindings.rs`. Do not edit.\n");
     for declaration in declarations {

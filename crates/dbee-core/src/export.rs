@@ -10,13 +10,14 @@ use std::{
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
+use ts_rs::TS;
 
 use serde::{Deserialize, de::IgnoredAny};
 
 use crate::{Column, Error, Result, TableQuery, Value};
 
 /// File format of an export.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum ExportFormat {
     /// Comma separated values with a header row.
@@ -26,7 +27,7 @@ pub enum ExportFormat {
 }
 
 /// What to export. Every row is written, not one page.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ExportSource {
     /// The result of a statement that only reads. It is run again.

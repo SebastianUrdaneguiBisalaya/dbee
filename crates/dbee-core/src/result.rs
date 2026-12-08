@@ -1,11 +1,12 @@
 //! Results of executing a statement.
 
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::Value;
 
 /// A column of a result.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Column {
     /// Column name or alias.

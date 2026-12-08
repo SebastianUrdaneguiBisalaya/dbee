@@ -8,6 +8,7 @@ use std::{
     io::{BufRead, BufReader},
     path::Path,
 };
+use ts_rs::TS;
 
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +18,7 @@ use crate::{Error, Result, SqlDialect, TableRef, TableStructure, Value};
 const MAX_RECORD: usize = 16 * 1024 * 1024;
 
 /// Where the fields of a CSV file go.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CsvImport {
     /// Table receiving the rows.

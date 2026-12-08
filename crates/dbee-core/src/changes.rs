@@ -5,11 +5,12 @@
 //! were loaded. Values always travel as parameters.
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::{Error, Result, SqlDialect, TableRef, TableStructure, Value};
 
 /// A column and a value for it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Field {
     /// Column name.
     pub column: String,
@@ -18,7 +19,7 @@ pub struct Field {
 }
 
 /// One pending edit.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum RowChange {
     /// Adds a row. Omitted columns take their defaults.
@@ -45,7 +46,7 @@ pub enum RowChange {
 }
 
 /// Edits to apply to one table, all or none.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct ChangeSet {
     /// Table being edited.
     pub table: TableRef,
@@ -54,7 +55,7 @@ pub struct ChangeSet {
 }
 
 /// A parameterized statement generated from a [`RowChange`].
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PlannedStatement {
     /// SQL with placeholders. This is what runs, with `params`.

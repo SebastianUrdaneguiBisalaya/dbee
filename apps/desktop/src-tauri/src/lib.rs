@@ -2,6 +2,7 @@
 
 mod commands;
 mod connect;
+mod sql;
 mod state;
 
 #[cfg(test)]
@@ -31,6 +32,24 @@ pub fn run() -> tauri::Result<()> {
             commands::cancel_operation,
             commands::list_history,
             commands::clear_history,
+            sql::open_session,
+            sql::close_session,
+            sql::execute,
+            sql::query_table,
+            sql::export_rows,
+            sql::import_csv,
+            sql::csv_sample,
+            sql::plan_changes,
+            sql::apply_changes,
+            sql::list_databases,
+            sql::list_schemas,
+            sql::list_tables,
+            sql::describe_table,
+            sql::metadata,
+            sql::transaction_state,
+            sql::begin_transaction,
+            sql::commit_transaction,
+            sql::rollback_transaction,
         ])
         .run(tauri::generate_context!())
 }

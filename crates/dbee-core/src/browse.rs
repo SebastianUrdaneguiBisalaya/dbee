@@ -3,6 +3,7 @@
 //! Columns are checked against the table and values travel as parameters.
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::{
     Error, PageRequest, PlannedStatement, Result, SqlDialect, TableRef, TableStructure, Value,
@@ -10,7 +11,7 @@ use crate::{
 };
 
 /// What a column must satisfy.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "operator", content = "operand", rename_all = "camelCase")]
 pub enum Condition {
     /// Equal to the value.
@@ -40,7 +41,7 @@ pub enum Condition {
 }
 
 /// A condition on one column.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Filter {
     /// Column name.
     pub column: String,
@@ -49,7 +50,7 @@ pub struct Filter {
 }
 
 /// Ordering by one column.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Sort {
     /// Column name.
     pub column: String,
@@ -58,7 +59,7 @@ pub struct Sort {
 }
 
 /// How several filters combine.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum MatchMode {
     /// Rows must satisfy every filter.
@@ -69,7 +70,7 @@ pub enum MatchMode {
 }
 
 /// The rows of a table to show.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct TableQuery {
     /// Table or view.
     pub table: TableRef,

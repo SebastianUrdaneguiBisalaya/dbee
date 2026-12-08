@@ -1,12 +1,13 @@
 //! Database values in a driver-independent form.
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// A single cell value.
 ///
 /// Types that JavaScript numbers or dates cannot hold exactly travel as text.
 /// This only affects transport: the database keeps its own column types.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum Value {
     /// SQL `NULL`.
@@ -14,9 +15,17 @@ pub enum Value {
     /// Boolean.
     Bool(bool),
     /// Signed integer, serialized as text to keep all 64 bits.
-    Int(#[serde(with = "int_as_text")] i64),
+    Int(
+        #[serde(with = "int_as_text")]
+        #[ts(type = "string")]
+        i64,
+    ),
     /// Floating point. `NaN` and infinities are serialized as text.
-    Float(#[serde(with = "float")] f64),
+    Float(
+        #[serde(with = "float")]
+        #[ts(type = "number | string")]
+        f64,
+    ),
     /// Exact decimal with every digit the database returned.
     Decimal(String),
     /// Text.

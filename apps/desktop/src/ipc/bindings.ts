@@ -215,4 +215,317 @@ line: number,
 /**
  * What is wrong with it.
  */
-message: string, } | { "kind": "rowMismatch" } | { "kind": "readOnly" } | { "kind": "cancelled" } | { "kind": "timeout" };
+message: string, } | { "kind": "rowMismatch" } | { "kind": "readOnly" } | { "kind": "unconfirmed", 
+/**
+ * What it would destroy.
+ */
+reason: Destructive, } | { "kind": "cancelled" } | { "kind": "timeout" };
+
+export type Value = { "type": "null" } | { "type": "bool", "value": boolean } | { "type": "int", "value": string } | { "type": "float", "value": number | string } | { "type": "decimal", "value": string } | { "type": "text", "value": string } | { "type": "bytes", "value": Array<number> } | { "type": "json", "value": string } | { "type": "temporal", "value": string } | { "type": "other", "value": string };
+
+export type Column = { 
+/**
+ * Column name or alias.
+ */
+name: string, 
+/**
+ * Type name as the database calls it.
+ */
+typeName: string, };
+
+export type TableRef = { 
+/**
+ * Schema that owns the object, if the database has schemas.
+ */
+schema: string | null, 
+/**
+ * Object name, unquoted.
+ */
+name: string, };
+
+export type TableKind = "table" | "view";
+
+export type TableSummary = { 
+/**
+ * The table or view.
+ */
+table: TableRef, 
+/**
+ * Whether it is a table or a view.
+ */
+kind: TableKind, };
+
+export type ColumnInfo = { 
+/**
+ * Column name.
+ */
+name: string, 
+/**
+ * Declared type.
+ */
+typeName: string, 
+/**
+ * Whether it accepts `NULL`.
+ */
+nullable: boolean, 
+/**
+ * Default expression.
+ */
+default: string | null, 
+/**
+ * Position within the primary key, starting at 1.
+ */
+primaryKeyPosition: number | null, };
+
+export type IndexInfo = { 
+/**
+ * Index name.
+ */
+name: string, 
+/**
+ * Indexed columns or expressions, in order.
+ */
+columns: Array<string>, 
+/**
+ * Whether it enforces uniqueness.
+ */
+unique: boolean, 
+/**
+ * Whether it backs the primary key.
+ */
+primary: boolean, 
+/**
+ * Whether it only covers the rows matching a condition.
+ */
+partial: boolean, };
+
+export type ForeignKey = { 
+/**
+ * Constraint name, if the database names it.
+ */
+name: string | null, 
+/**
+ * Referencing columns.
+ */
+columns: Array<string>, 
+/**
+ * Referenced table.
+ */
+referencedTable: TableRef, 
+/**
+ * Referenced columns, matching `columns` by position.
+ */
+referencedColumns: Array<string>, };
+
+export type TableStructure = { 
+/**
+ * Columns in table order.
+ */
+columns: Array<ColumnInfo>, 
+/**
+ * Indexes.
+ */
+indexes: Array<IndexInfo>, 
+/**
+ * Outgoing foreign keys.
+ */
+foreignKeys: Array<ForeignKey>, };
+
+export type Condition = { "operator": "equals", "operand": Value } | { "operator": "notEquals", "operand": Value } | { "operator": "lessThan", "operand": Value } | { "operator": "lessOrEqual", "operand": Value } | { "operator": "greaterThan", "operand": Value } | { "operator": "greaterOrEqual", "operand": Value } | { "operator": "contains", "operand": string } | { "operator": "startsWith", "operand": string } | { "operator": "endsWith", "operand": string } | { "operator": "in", "operand": Array<Value> } | { "operator": "isNull" } | { "operator": "isNotNull" };
+
+export type Filter = { 
+/**
+ * Column name.
+ */
+column: string, 
+/**
+ * What it must satisfy.
+ */
+condition: Condition, };
+
+export type Sort = { 
+/**
+ * Column name.
+ */
+column: string, 
+/**
+ * Largest first.
+ */
+descending: boolean, };
+
+export type MatchMode = "all" | "any";
+
+export type TableQuery = { 
+/**
+ * Table or view.
+ */
+table: TableRef, 
+/**
+ * Conditions on the rows.
+ */
+filters: Array<Filter>, 
+/**
+ * Whether all filters or any of them must hold.
+ */
+mode: MatchMode, 
+/**
+ * Ordering, most significant first.
+ */
+sort: Array<Sort>, };
+
+export type Field = { 
+/**
+ * Column name.
+ */
+column: string, 
+/**
+ * Its value.
+ */
+value: Value, };
+
+export type RowChange = { "type": "insert", 
+/**
+ * Columns to set.
+ */
+values: Array<Field>, } | { "type": "update", 
+/**
+ * Primary key or unique index of the row, as it was loaded.
+ */
+key: Array<Field>, 
+/**
+ * Loaded values of at least every column in `values`.
+ */
+original: Array<Field>, 
+/**
+ * New values.
+ */
+values: Array<Field>, } | { "type": "delete", 
+/**
+ * Primary key or unique index of the row.
+ */
+key: Array<Field>, 
+/**
+ * Loaded values of every column outside the key.
+ */
+original: Array<Field>, };
+
+export type ChangeSet = { 
+/**
+ * Table being edited.
+ */
+table: TableRef, 
+/**
+ * Edits in the order to apply them.
+ */
+changes: Array<RowChange>, };
+
+export type PlannedStatement = { 
+/**
+ * SQL with placeholders. This is what runs, with `params`.
+ */
+sql: string, 
+/**
+ * Values of the placeholders, in order.
+ */
+params: Array<Value>, 
+/**
+ * The statement with its values written in, only to show the user.
+ */
+preview: string, 
+/**
+ * Whether it must affect exactly one row.
+ */
+targetsOneRow: boolean, };
+
+export type ExportFormat = "csv" | "json";
+
+export type ExportSource = { "kind": "query", 
+/**
+ * A single statement.
+ */
+sql: string, } | { "kind": "table", 
+/**
+ * What to read.
+ */
+query: TableQuery, };
+
+export type CsvImport = { 
+/**
+ * Table receiving the rows.
+ */
+table: TableRef, 
+/**
+ * For each field of the file, in order, its column or `None` to skip it.
+ */
+columns: Array<string | null>, 
+/**
+ * Whether the first record holds names and is not imported.
+ */
+header: boolean, };
+
+export type MetadataColumn = { 
+/**
+ * Column name.
+ */
+name: string, 
+/**
+ * Declared type.
+ */
+typeName: string, };
+
+export type MetadataTable = { 
+/**
+ * The table or view.
+ */
+table: TableRef, 
+/**
+ * Whether it is a table or a view.
+ */
+kind: TableKind, 
+/**
+ * Whether it can be named without its schema.
+ */
+unqualified: boolean, 
+/**
+ * Columns in table order. Empty for a view that no longer resolves.
+ */
+columns: Array<MetadataColumn>, };
+
+export type MetadataFunction = { 
+/**
+ * Schema that owns it.
+ */
+schema: string, 
+/**
+ * Function name, unquoted.
+ */
+name: string, 
+/**
+ * Whether it can be called without its schema.
+ */
+unqualified: boolean, };
+
+export type Metadata = { 
+/**
+ * Schema names, including empty ones.
+ */
+schemas: Array<string>, 
+/**
+ * Tables and views, ordered by schema and name.
+ */
+tables: Array<MetadataTable>, 
+/**
+ * Stored functions, ordered by schema and name. Built-in ones are left to
+ * the editor, and SQLite stores none.
+ */
+functions: Array<MetadataFunction>, 
+/**
+ * Whether the catalog was too large and some names are missing.
+ */
+truncated: boolean, };
+
+export type Destructive = "delete" | "drop" | "truncate" | "updateAll" | "alterDrop" | "replace" | "script" | "server";
+
+export type TransactionState = "idle" | "active" | "failed";
+
+export type ResultEvent = { "type": "columns", columns: Array<Column>, } | { "type": "rows", rows: Array<Array<Value>>, } | { "type": "done", hasMore: boolean, rowsAffected: number | null, };
