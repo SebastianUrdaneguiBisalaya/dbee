@@ -7,8 +7,10 @@
 mod connections;
 mod credentials;
 mod store;
+mod url_import;
 
 pub use connections::{Connection, ConnectionDraft, ConnectionId, EnvironmentColor};
 pub use credentials::Credentials;
 pub use secrecy::SecretString;
 pub use store::Store;
+pub use url_import::{ImportedConnection, parse_connection_url};
