@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use async_trait::async_trait;
+use dbee_core::TableQuery;
 use dbee_core::{
     ChangeSet, Driver, Error, ExecutionContext, PageRequest, Result, ResultPage, SqlDialect,
     SqlDriver, TableRef, TableStructure, TableSummary, TransactionState,
@@ -65,6 +66,21 @@ impl Driver for SqliteDriver {
 impl SqlDriver for SqliteDriver {
     fn dialect(&self) -> SqlDialect {
         SqlDialect::Sqlite
+    }
+
+    async fn query_table(
+        &self,
+        query: &TableQuery,
+        page: PageRequest,
+        context: &ExecutionContext,
+    ) -> Result<ResultPage> {
+        let structure = self.describe_table(&query.table, context).await?;
+        let plan = query.plan(&structure, self.dialect(), page)?;
+        self.worker
+            .run(context, move |connection| {
+                execute::select(connection, &plan, page)
+            })
+            .await
     }
 
     async fn apply_changes(&self, changes: &ChangeSet, context: &ExecutionContext) -> Result<u64> {
@@ -452,5 +468,64 @@ mod tests {
             .unwrap();
         driver.rollback(&context).await.unwrap();
         assert_eq!(run(&driver, total, page).await.rows[0], [Value::Int(16)]);
+    }
+
+    #[tokio::test]
+    async fn filters_and_sorts_a_table() {
+        use dbee_core::{Condition, Filter, Sort, TableQuery};
+
+        let driver = driver(
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER);
+             INSERT INTO t VALUES (1, 'Ana', 5), (2, 'a%b', 10), (3, NULL, 10), (4, 'bob', NULL)",
+        );
+        let context = ExecutionContext::default();
+        let ids = async |filters: Vec<(&str, Condition)>, page| {
+            let query = TableQuery {
+                table: table("t"),
+                filters: filters
+                    .into_iter()
+                    .map(|(column, condition)| Filter {
+                        column: column.into(),
+                        condition,
+                    })
+                    .collect(),
+                sort: vec![Sort {
+                    column: "n".into(),
+                    descending: true,
+                }],
+            };
+            let result = driver.query_table(&query, page, &context).await.unwrap();
+            let ids: Vec<_> = result.rows.iter().map(|row| row[0].clone()).collect();
+            (ids, result.has_more)
+        };
+        let ints = |ids: &[i64]| ids.iter().copied().map(Value::Int).collect::<Vec<_>>();
+        let all = PageRequest::default();
+        let ten = Value::Text("10".into());
+
+        assert_eq!(
+            ids(vec![], PageRequest::new(0, 2)).await,
+            (ints(&[2, 3]), true)
+        );
+        assert_eq!(
+            ids(vec![], PageRequest::new(2, 2)).await,
+            (ints(&[1, 4]), false)
+        );
+        let equal = vec![("n", Condition::Equals(ten.clone()))];
+        assert_eq!(ids(equal, all).await.0, ints(&[2, 3]));
+        let different = vec![("n", Condition::NotEquals(ten))];
+        assert_eq!(ids(different, all).await.0, ints(&[1, 4]));
+        let literal = vec![("name", Condition::Contains("%".into()))];
+        assert_eq!(ids(literal, all).await.0, ints(&[2]));
+        let both = vec![
+            ("name", Condition::StartsWith("a".into())),
+            ("n", Condition::LessThan(Value::Int(10))),
+        ];
+        assert_eq!(ids(both, all).await.0, ints(&[1]));
+        let listed = vec![("id", Condition::In(ints(&[1, 4])))];
+        assert_eq!(ids(listed, all).await.0, ints(&[1, 4]));
+        assert_eq!(
+            ids(vec![("name", Condition::IsNull)], all).await.0,
+            ints(&[3])
+        );
     }
 }

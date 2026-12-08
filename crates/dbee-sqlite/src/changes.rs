@@ -40,7 +40,7 @@ fn run(connection: &Connection, plan: &[PlannedStatement]) -> rusqlite::Result<O
 }
 
 // Column affinity converts text into numbers where the column expects them.
-fn bind(value: &Value) -> types::Value {
+pub(crate) fn bind(value: &Value) -> types::Value {
     match value {
         Value::Null => types::Value::Null,
         Value::Bool(flag) => types::Value::Integer((*flag).into()),

@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::{
     ChangeSet, Error, ExecutionContext, PageRequest, PlannedStatement, Result, ResultPage,
-    SqlDialect, TableRef, TableStructure, TableSummary,
+    SqlDialect, TableQuery, TableRef, TableStructure, TableSummary,
 };
 
 /// What every database connection can do.
@@ -73,6 +73,19 @@ pub enum TransactionState {
 pub trait SqlDriver: Driver {
     /// The SQL variant this database speaks.
     fn dialect(&self) -> SqlDialect;
+
+    /// Reads one page of a table with its filters and sorting.
+    ///
+    /// # Errors
+    ///
+    /// See [`TableQuery::plan`]; also fails if the database rejects a value for
+    /// its column, or the query is cancelled or times out.
+    async fn query_table(
+        &self,
+        query: &TableQuery,
+        page: PageRequest,
+        context: &ExecutionContext,
+    ) -> Result<ResultPage>;
 
     /// Generates the statements of `changes` without running them.
     ///

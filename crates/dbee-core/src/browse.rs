@@ -1,0 +1,261 @@
+//! Browsing a table with filters and sorting chosen in the interface.
+//!
+//! Columns are checked against the table and values travel as parameters.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    Error, PageRequest, PlannedStatement, Result, SqlDialect, TableRef, TableStructure, Value,
+    changes::{Builder, row_keys},
+};
+
+/// What a column must satisfy.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "operator", content = "operand", rename_all = "camelCase")]
+pub enum Condition {
+    /// Equal to the value.
+    Equals(Value),
+    /// Different from the value, `NULL` included.
+    NotEquals(Value),
+    /// Smaller than the value.
+    LessThan(Value),
+    /// Smaller than or equal to the value.
+    LessOrEqual(Value),
+    /// Greater than the value.
+    GreaterThan(Value),
+    /// Greater than or equal to the value.
+    GreaterOrEqual(Value),
+    /// Its text contains this, ignoring case.
+    Contains(String),
+    /// Its text starts with this, ignoring case.
+    StartsWith(String),
+    /// Its text ends with this, ignoring case.
+    EndsWith(String),
+    /// Equal to any of the values.
+    In(Vec<Value>),
+    /// Is `NULL`.
+    IsNull,
+    /// Is not `NULL`.
+    IsNotNull,
+}
+
+/// A condition on one column.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Filter {
+    /// Column name.
+    pub column: String,
+    /// What it must satisfy.
+    pub condition: Condition,
+}
+
+/// Ordering by one column.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Sort {
+    /// Column name.
+    pub column: String,
+    /// Largest first.
+    pub descending: bool,
+}
+
+/// The rows of a table to show.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TableQuery {
+    /// Table or view.
+    pub table: TableRef,
+    /// Conditions that must all hold.
+    pub filters: Vec<Filter>,
+    /// Ordering, most significant first.
+    pub sort: Vec<Sort>,
+}
+
+impl TableQuery {
+    /// Generates the query for one page, asking for one extra row to know
+    /// whether another page exists.
+    ///
+    /// The primary key, or a unique index, is added to the ordering so rows do
+    /// not move between pages.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidInput`] for unknown columns, an empty list of
+    /// values or a comparison with `NULL`.
+    pub fn plan(
+        &self,
+        structure: &TableStructure,
+        dialect: SqlDialect,
+        page: PageRequest,
+    ) -> Result<PlannedStatement> {
+        let column = |name: &str| {
+            let found = structure
+                .columns
+                .iter()
+                .find(|column| column.name == name)
+                .ok_or_else(|| invalid("unknown column"))?;
+            Ok::<_, Error>((dialect.quote_identifier(name)?, found))
+        };
+        let mut builder = Builder::new(dialect);
+        builder.text(&format!(
+            "SELECT * FROM {}",
+            dialect.quote_table(&self.table)?
+        ));
+        for (index, filter) in self.filters.iter().enumerate() {
+            builder.text(if index == 0 { " WHERE " } else { " AND " });
+            let (name, _) = column(&filter.column)?;
+            condition(&mut builder, &name, &filter.condition)?;
+        }
+
+        let mut order = Vec::new();
+        for sort in &self.sort {
+            let (name, _) = column(&sort.column)?;
+            order.push(if sort.descending {
+                format!("{name} DESC")
+            } else {
+                name
+            });
+        }
+        if let Some(key) = row_keys(structure).first() {
+            for name in key {
+                if !self.sort.iter().any(|sort| sort.column == *name) {
+                    order.push(dialect.quote_identifier(name)?);
+                }
+            }
+        }
+        if !order.is_empty() {
+            builder.text(&format!(" ORDER BY {}", order.join(", ")));
+        }
+        // Both are numbers, so they cannot carry SQL.
+        builder.text(&format!(
+            " LIMIT {} OFFSET {}",
+            u64::from(page.limit()) + 1,
+            page.offset().min(i64::MAX as u64)
+        ));
+        Ok(builder.finish(false))
+    }
+}
+
+fn condition(builder: &mut Builder, column: &str, condition: &Condition) -> Result<()> {
+    let dialect = builder.dialect();
+    let compare = |builder: &mut Builder, operator: &str, value: &Value| {
+        if *value == Value::Null {
+            return Err(invalid("use the is-null condition to match NULL"));
+        }
+        builder.text(&format!("{column} {operator} "));
+        builder.value(value);
+        Ok(())
+    };
+    match condition {
+        Condition::Equals(value) => compare(builder, "=", value)?,
+        Condition::NotEquals(value) => {
+            if *value == Value::Null {
+                return Err(invalid("use the is-not-null condition to exclude NULL"));
+            }
+            // Rows holding NULL are different from the value too.
+            builder.text("NOT coalesce(");
+            compare(builder, "=", value)?;
+            builder.text(&format!(", {})", dialect.false_literal()));
+        }
+        Condition::LessThan(value) => compare(builder, "<", value)?,
+        Condition::LessOrEqual(value) => compare(builder, "<=", value)?,
+        Condition::GreaterThan(value) => compare(builder, ">", value)?,
+        Condition::GreaterOrEqual(value) => compare(builder, ">=", value)?,
+        Condition::Contains(text) => like(builder, column, "%", text, "%"),
+        Condition::StartsWith(text) => like(builder, column, "", text, "%"),
+        Condition::EndsWith(text) => like(builder, column, "%", text, ""),
+        Condition::In(values) => {
+            if values.is_empty() || values.contains(&Value::Null) {
+                return Err(invalid("choose at least one value, none of them NULL"));
+            }
+            builder.text(&format!("{column} IN ("));
+            for (index, value) in values.iter().enumerate() {
+                if index > 0 {
+                    builder.text(", ");
+                }
+                builder.value(value);
+            }
+            builder.text(")");
+        }
+        Condition::IsNull => builder.text(&format!("{column} IS NULL")),
+        Condition::IsNotNull => builder.text(&format!("{column} IS NOT NULL")),
+    }
+    Ok(())
+}
+
+// Wildcards typed by the user are matched literally.
+fn like(builder: &mut Builder, column: &str, before: &str, text: &str, after: &str) {
+    let escaped = text
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    builder.text(&builder.dialect().text_match(column));
+    builder.value(&Value::Text(format!("{before}{escaped}{after}")));
+    builder.text(" ESCAPE '\\'");
+}
+
+fn invalid(message: &str) -> Error {
+    Error::InvalidInput {
+        message: message.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ColumnInfo;
+
+    fn structure() -> TableStructure {
+        TableStructure {
+            columns: ["id", "name"]
+                .map(|name| ColumnInfo {
+                    name: name.into(),
+                    type_name: "text".into(),
+                    nullable: false,
+                    default: None,
+                    primary_key_position: (name == "id").then_some(1),
+                })
+                .into(),
+            indexes: Vec::new(),
+            foreign_keys: Vec::new(),
+        }
+    }
+
+    fn query(column: &str, condition: Condition) -> TableQuery {
+        TableQuery {
+            table: TableRef {
+                schema: None,
+                name: "t".into(),
+            },
+            filters: vec![Filter {
+                column: column.into(),
+                condition,
+            }],
+            sort: vec![Sort {
+                column: "name".into(),
+                descending: true,
+            }],
+        }
+    }
+
+    #[test]
+    fn filters_are_parameters_and_paging_is_stable() {
+        let plan = query("name", Condition::Contains("5%_'".into()))
+            .plan(&structure(), SqlDialect::Postgres, PageRequest::new(10, 5))
+            .unwrap();
+        assert_eq!(
+            plan.sql,
+            r#"SELECT * FROM "t" WHERE "name"::text ILIKE $1 ESCAPE '\' ORDER BY "name" DESC, "id" LIMIT 6 OFFSET 10"#
+        );
+        assert_eq!(plan.params, [Value::Text("%5\\%\\_'%".into())]);
+    }
+
+    #[test]
+    fn unknown_columns_and_null_comparisons_are_refused() {
+        for query in [
+            query("nope", Condition::IsNull),
+            query("name", Condition::Equals(Value::Null)),
+            query("name", Condition::In(Vec::new())),
+        ] {
+            let outcome = query.plan(&structure(), SqlDialect::Sqlite, PageRequest::default());
+            assert!(outcome.is_err());
+        }
+    }
+}

@@ -7,11 +7,11 @@
 
 use std::pin::pin;
 
-use dbee_core::{Column, PageRequest, ResultPage, TransactionState, Value};
+use dbee_core::{Column, PageRequest, PlannedStatement, ResultPage, TransactionState, Value};
 use futures_util::StreamExt;
 use tokio_postgres::{Client, Error, SimpleQueryMessage, Statement, error::SqlState, types::Type};
 
-use crate::value;
+use crate::{changes, value};
 
 const CURSOR: &str = "dbee_page";
 
@@ -166,6 +166,23 @@ pub(crate) async fn fetch(
     result.has_more = !wrote && result.rows.len() > page.limit() as usize;
     result.rows.truncate(page.limit() as usize);
     Ok(Some(result))
+}
+
+/// Reads a generated query that asks for one row more than `page` holds. A
+/// cursor lets its parameters be bound while the rows still arrive as text.
+pub(crate) async fn select(
+    client: &Client,
+    plan: &PlannedStatement,
+    statement: &Statement,
+    page: PageRequest,
+) -> Result<ResultPage, Error> {
+    let declare = format!("DECLARE {CURSOR} NO SCROLL CURSOR FOR {}", plan.sql);
+    changes::execute_text(client, &declare, &plan.params).await?;
+    let fetch = format!("FETCH ALL FROM {CURSOR}");
+    let (mut result, _) = read(client, &fetch, statement, page.limit()).await?;
+    result.has_more = result.rows.len() > page.limit() as usize;
+    result.rows.truncate(page.limit() as usize);
+    Ok(result)
 }
 
 /// Runs `sql` as it is. Keeps the first rows and never reports more pages,

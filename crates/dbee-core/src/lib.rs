@@ -11,6 +11,7 @@
 //!
 //! Redis implements [`Driver`] only; its key-value API lives in its own crate.
 
+mod browse;
 mod changes;
 mod connection;
 mod context;
@@ -22,6 +23,7 @@ mod schema;
 mod sql;
 mod value;
 
+pub use browse::{Condition, Filter, Sort, TableQuery};
 pub use changes::{ChangeSet, Field, PlannedStatement, RowChange};
 pub use connection::{ConnectionParams, TlsMode};
 pub use context::ExecutionContext;

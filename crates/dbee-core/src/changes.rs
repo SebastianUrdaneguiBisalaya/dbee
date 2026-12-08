@@ -68,7 +68,7 @@ pub struct PlannedStatement {
 }
 
 // Builds the executed SQL and its preview side by side.
-struct Builder {
+pub(crate) struct Builder {
     dialect: SqlDialect,
     sql: String,
     preview: String,
@@ -76,12 +76,34 @@ struct Builder {
 }
 
 impl Builder {
-    fn text(&mut self, text: &str) {
+    pub(crate) fn new(dialect: SqlDialect) -> Self {
+        Self {
+            dialect,
+            sql: String::new(),
+            preview: String::new(),
+            params: Vec::new(),
+        }
+    }
+
+    pub(crate) fn dialect(&self) -> SqlDialect {
+        self.dialect
+    }
+
+    pub(crate) fn finish(self, targets_one_row: bool) -> PlannedStatement {
+        PlannedStatement {
+            sql: self.sql,
+            params: self.params,
+            preview: self.preview,
+            targets_one_row,
+        }
+    }
+
+    pub(crate) fn text(&mut self, text: &str) {
         self.sql.push_str(text);
         self.preview.push_str(text);
     }
 
-    fn value(&mut self, value: &Value) {
+    pub(crate) fn value(&mut self, value: &Value) {
         self.params.push(value.clone());
         self.sql
             .push_str(&self.dialect.placeholder(self.params.len()));
@@ -142,12 +164,7 @@ impl ChangeSet {
         self.changes
             .iter()
             .map(|change| {
-                let mut builder = Builder {
-                    dialect,
-                    sql: String::new(),
-                    preview: String::new(),
-                    params: Vec::new(),
-                };
+                let mut builder = Builder::new(dialect);
                 match change {
                     RowChange::Insert { values } => {
                         check_columns(structure, values)?;
@@ -183,12 +200,7 @@ impl ChangeSet {
                         builder.unchanged(structure, key, original)?;
                     }
                 }
-                Ok(PlannedStatement {
-                    sql: builder.sql,
-                    params: builder.params,
-                    preview: builder.preview,
-                    targets_one_row: !matches!(change, RowChange::Insert { .. }),
-                })
+                Ok(builder.finish(!matches!(change, RowChange::Insert { .. })))
             })
             .collect()
     }
@@ -245,7 +257,7 @@ fn check_original<'a>(
 
 // Column sets that identify one row: the primary key and the unique indexes
 // that cover every row and cannot hold NULL, which would repeat.
-fn row_keys(structure: &TableStructure) -> Vec<Vec<&str>> {
+pub(crate) fn row_keys(structure: &TableStructure) -> Vec<Vec<&str>> {
     let primary: Vec<&str> = structure
         .columns
         .iter()

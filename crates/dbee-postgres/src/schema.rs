@@ -62,8 +62,8 @@ pub(crate) async fn list_tables(client: &Client) -> Result<Vec<TableSummary>, Er
         .collect()
 }
 
-/// Returns `None` if the table does not exist. Without a schema, the current
-/// one is used.
+/// Returns `None` if the table does not exist. Without a schema, the name is
+/// resolved through the search path, as in an unqualified statement.
 pub(crate) async fn describe_table(
     client: &Client,
     table: &TableRef,
@@ -72,7 +72,8 @@ pub(crate) async fn describe_table(
         "SELECT c.oid FROM pg_catalog.pg_class c
          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
          WHERE {RELATIONS} AND c.relname = $2
-           AND n.nspname = COALESCE($1, current_schema()::text)"
+           AND CASE WHEN $1 IS NULL THEN pg_catalog.pg_table_is_visible(c.oid)
+                    ELSE n.nspname = $1 END"
     );
     let found = client
         .query_typed(

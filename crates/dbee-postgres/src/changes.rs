@@ -21,18 +21,27 @@ pub(crate) async fn apply(
 ) -> Result<Option<u64>, Error> {
     let mut total = 0;
     for planned in plan {
-        let params: Vec<Text> = planned.params.iter().map(Text::from).collect();
-        let params: Vec<&(dyn ToSql + Sync)> = params
-            .iter()
-            .map(|param| param as &(dyn ToSql + Sync))
-            .collect();
-        let affected = client.execute(&planned.sql, &params).await?;
+        let affected = execute_text(client, &planned.sql, &planned.params).await?;
         if planned.targets_one_row && affected != 1 {
             return Ok(None);
         }
         total += affected;
     }
     Ok(Some(total))
+}
+
+/// Executes `sql` with `values` as text parameters.
+pub(crate) async fn execute_text(
+    client: &Client,
+    sql: &str,
+    values: &[Value],
+) -> Result<u64, Error> {
+    let params: Vec<Text> = values.iter().map(Text::from).collect();
+    let params: Vec<&(dyn ToSql + Sync)> = params
+        .iter()
+        .map(|param| param as &(dyn ToSql + Sync))
+        .collect();
+    client.execute(sql, &params).await
 }
 
 pub(crate) async fn end(client: &Client, scope: Scope, succeeded: bool) -> Result<(), Error> {
