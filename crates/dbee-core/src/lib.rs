@@ -22,7 +22,7 @@ mod value;
 
 pub use connection::{ConnectionParams, TlsMode};
 pub use context::ExecutionContext;
-pub use driver::{Driver, SqlDriver};
+pub use driver::{Driver, SqlDriver, test_connection};
 pub use error::{Error, Result};
 pub use page::PageRequest;
 pub use result::{Column, ResultPage};

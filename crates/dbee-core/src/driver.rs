@@ -3,6 +3,8 @@
 //! Connecting is a constructor of each driver, because every database needs
 //! different options. An implementation is therefore always connected.
 
+use std::future::Future;
+
 use async_trait::async_trait;
 
 use crate::{
@@ -25,6 +27,27 @@ pub trait Driver: Send + Sync {
     ///
     /// Fails if the connection cannot be closed cleanly.
     async fn close(&self) -> Result<()>;
+}
+
+/// Checks that a database can be reached: connects with `connect`, pings and
+/// closes, all within `context`.
+///
+/// # Errors
+///
+/// Returns the first failure of connecting or pinging, [`Error::Cancelled`] or
+/// [`Error::Timeout`].
+///
+/// [`Error::Cancelled`]: crate::Error::Cancelled
+/// [`Error::Timeout`]: crate::Error::Timeout
+pub async fn test_connection<D: Driver>(
+    connect: impl Future<Output = Result<D>>,
+    context: &ExecutionContext,
+) -> Result<()> {
+    let driver = context.run(connect).await?;
+    let outcome = context.run(driver.ping(context)).await;
+    // The ping decides the result; a failing close would only hide it.
+    let _ = context.run(driver.close()).await;
+    outcome
 }
 
 /// A connection to a relational database.
@@ -62,4 +85,42 @@ pub trait SqlDriver: Driver {
         page: PageRequest,
         context: &ExecutionContext,
     ) -> Result<ResultPage>;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    use async_trait::async_trait;
+
+    use super::{Driver, test_connection};
+    use crate::{Error, ExecutionContext, Result};
+
+    struct Unreachable(Arc<AtomicBool>);
+
+    #[async_trait]
+    impl Driver for Unreachable {
+        async fn ping(&self, _: &ExecutionContext) -> Result<()> {
+            Err(Error::Connection {
+                message: "refused".into(),
+            })
+        }
+
+        async fn close(&self) -> Result<()> {
+            self.0.store(true, Ordering::Relaxed);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_test_reports_the_error_and_closes() {
+        let closed = Arc::new(AtomicBool::new(false));
+        let driver = Unreachable(closed.clone());
+        let outcome = test_connection(async { Ok(driver) }, &ExecutionContext::default()).await;
+        assert!(matches!(outcome, Err(Error::Connection { .. })));
+        assert!(closed.load(Ordering::Relaxed));
+    }
 }
