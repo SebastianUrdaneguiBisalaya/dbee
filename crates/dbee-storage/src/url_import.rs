@@ -39,21 +39,39 @@ pub fn parse_connection_url(input: &str) -> Result<ImportedConnection> {
     let params = match url.scheme() {
         "postgres" | "postgresql" => {
             let mut tls = TlsMode::default();
+            let mut root_certificate = None;
             for (key, value) in url.query_pairs() {
                 match key.as_ref() {
                     "sslmode" => tls = tls_mode(&value)?,
+                    // `system` is libpq's name for the default authorities.
+                    "sslrootcert" => root_certificate = Some(value.into_owned()),
                     "user" => user = value.into_owned(),
                     "password" => password = Some(value.into_owned()),
                     // Other libpq options have no setting in dbee.
                     _ => {}
                 }
             }
+            let root_certificate = match root_certificate.as_deref() {
+                Some("system") => {
+                    tls = TlsMode::VerifyFull;
+                    None
+                }
+                Some(path) => {
+                    // libpq also verifies when `require` comes with a certificate.
+                    if tls == TlsMode::Require {
+                        tls = TlsMode::VerifyFull;
+                    }
+                    Some(path.into())
+                }
+                None => None,
+            };
             ConnectionParams::Postgres {
                 host: host.clone(),
                 port: url.port().unwrap_or(5432),
                 database: if path.is_empty() { user.clone() } else { path },
                 user,
                 tls,
+                root_certificate,
             }
         }
         scheme @ ("redis" | "rediss") => ConnectionParams::Redis {
@@ -132,9 +150,28 @@ mod tests {
                 database: "shop".into(),
                 user: "ana".into(),
                 tls: TlsMode::Require,
+                root_certificate: None,
             }
         );
         assert_eq!(imported.password.unwrap().expose_secret(), "p@ss:word");
+    }
+
+    #[test]
+    fn root_certificate_turns_on_verification() {
+        let imported = parse_connection_url(
+            "postgres://u@host/db?sslmode=require&sslrootcert=%2Fcerts%2Frds.pem",
+        )
+        .unwrap();
+        assert!(matches!(
+            imported.draft.params,
+            ConnectionParams::Postgres {
+                tls: TlsMode::VerifyFull,
+                root_certificate: Some(path),
+                ..
+            } if path == std::path::Path::new("/certs/rds.pem")
+        ));
+        // Without verification the certificate would be silently ignored.
+        assert!(parse_connection_url("postgres://u@host/db?sslrootcert=a.pem").is_err());
     }
 
     #[test]

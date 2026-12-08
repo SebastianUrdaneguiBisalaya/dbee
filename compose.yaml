@@ -6,16 +6,25 @@ services:
     image: postgres:18
     environment:
       POSTGRES_PASSWORD: dbee
-    # TLS with the self-signed certificate that ships in the image.
-    command:
-      - -c
-      - ssl=on
-      - -c
-      - ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem
-      - -c
-      - ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key
+    # Creates a private certificate authority and a certificate for `localhost`.
+    # Only the authority's public certificate leaves the container, for the tests.
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        mkdir -p /etc/dbee-tls && cd /etc/dbee-tls
+        openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=dbee dev CA" -keyout ca.key -out ca.crt
+        openssl req -newkey rsa:2048 -nodes -subj /CN=localhost -keyout server.key -out server.csr
+        printf 'subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > extensions
+        openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -extfile extensions -out server.crt
+        chown postgres server.key && chmod 600 server.key
+        cp ca.crt /certs/ca.crt
+        exec docker-entrypoint.sh postgres -c ssl=on \
+          -c ssl_cert_file=/etc/dbee-tls/server.crt -c ssl_key_file=/etc/dbee-tls/server.key
     ports:
       - "127.0.0.1:55432:5432"
+    volumes:
+      - ./target/dev-certs:/certs
     # Data lives in memory and disappears with the container.
     tmpfs:
       - /var/lib/postgresql

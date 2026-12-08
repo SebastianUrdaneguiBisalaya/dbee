@@ -1,21 +1,25 @@
 //! TLS configuration for each [`TlsMode`].
 //!
 //! Like `psql`, only `verify-full` authenticates the server. `prefer` and
-//! `require` encrypt the traffic but accept any certificate.
+//! `require` encrypt the traffic but accept any certificate. A root certificate
+//! file replaces the system's authorities, as `sslrootcert` does.
 
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use dbee_core::{Error, Result, TlsMode};
 use rustls::{
-    ClientConfig, DigitallySignedStruct, SignatureScheme,
+    ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
     crypto::{CryptoProvider, ring, verify_tls12_signature, verify_tls13_signature},
-    pki_types::{CertificateDer, ServerName, UnixTime},
+    pki_types::{CertificateDer, ServerName, UnixTime, pem::PemObject},
 };
 use rustls_platform_verifier::BuilderVerifierExt;
 use tokio_postgres_rustls::MakeRustlsConnect;
 
-pub(crate) fn connector(mode: TlsMode) -> Result<MakeRustlsConnect> {
+pub(crate) fn connector(
+    mode: TlsMode,
+    root_certificate: Option<&Path>,
+) -> Result<MakeRustlsConnect> {
     // `ring` keeps the app small; rustls deprecates it only because it lacks
     // post-quantum key exchange, which aws-lc-rs would add.
     #[allow(deprecated)]
@@ -23,7 +27,11 @@ pub(crate) fn connector(mode: TlsMode) -> Result<MakeRustlsConnect> {
     let builder = ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .map_err(tls_error)?;
-    let config = if mode == TlsMode::VerifyFull {
+    let config = if let Some(path) = root_certificate {
+        builder
+            .with_root_certificates(authorities(path)?)
+            .with_no_client_auth()
+    } else if mode == TlsMode::VerifyFull {
         builder
             .with_platform_verifier()
             .map_err(tls_error)?
@@ -35,6 +43,25 @@ pub(crate) fn connector(mode: TlsMode) -> Result<MakeRustlsConnect> {
             .with_no_client_auth()
     };
     Ok(MakeRustlsConnect::new(config))
+}
+
+fn authorities(path: &Path) -> Result<RootCertStore> {
+    let unusable = |reason: String| Error::Connection {
+        message: format!("cannot use the root certificate: {reason}"),
+    };
+    let mut store = RootCertStore::empty();
+    for certificate in
+        CertificateDer::pem_file_iter(path).map_err(|error| unusable(error.to_string()))?
+    {
+        let certificate = certificate.map_err(|error| unusable(error.to_string()))?;
+        store
+            .add(certificate)
+            .map_err(|error| unusable(error.to_string()))?;
+    }
+    if store.is_empty() {
+        return Err(unusable("the file holds no certificate".into()));
+    }
+    Ok(store)
 }
 
 fn tls_error(error: rustls::Error) -> Error {

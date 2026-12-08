@@ -32,6 +32,7 @@ impl PostgresConnector {
             database,
             user,
             tls: mode,
+            root_certificate,
         } = params
         else {
             return Err(Error::InvalidInput {
@@ -60,7 +61,7 @@ impl PostgresConnector {
         }
         Ok(Self {
             config,
-            tls: tls::connector(*mode)?,
+            tls: tls::connector(*mode, root_certificate.as_deref())?,
         })
     }
 
@@ -134,17 +135,30 @@ mod tests {
 
     use super::{PostgresConnector, PostgresDriver};
 
-    async fn connect(tls: TlsMode, password: &str) -> dbee_core::Result<PostgresDriver> {
+    // Written by the server container when it starts.
+    const AUTHORITY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/dev-certs/ca.crt");
+
+    async fn connect_to(
+        host: &str,
+        tls: TlsMode,
+        root_certificate: Option<&str>,
+        password: &str,
+    ) -> dbee_core::Result<PostgresDriver> {
         let params = ConnectionParams::Postgres {
-            host: "localhost".into(),
+            host: host.into(),
             port: 55432,
             database: "postgres".into(),
             user: "postgres".into(),
             tls,
+            root_certificate: root_certificate.map(Into::into),
         };
         PostgresConnector::new(&params, Some(&SecretString::from(password)))?
             .connect(&ExecutionContext::default())
             .await
+    }
+
+    async fn connect(tls: TlsMode, password: &str) -> dbee_core::Result<PostgresDriver> {
+        connect_to("localhost", tls, None, password).await
     }
 
     async fn encrypted(driver: &PostgresDriver) -> bool {
@@ -186,11 +200,30 @@ mod tests {
             "{message}"
         );
 
-        // The test server's certificate is self-signed.
+        // The test server's authority is private.
         let Err(Error::Connection { message }) = connect(TlsMode::VerifyFull, "dbee").await else {
             panic!("an untrusted certificate must fail");
         };
         assert!(message.to_lowercase().contains("certificate"), "{message}");
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn private_authority_is_verified_including_the_host_name() {
+        let trusted = connect_to("localhost", TlsMode::VerifyFull, Some(AUTHORITY), "dbee")
+            .await
+            .unwrap();
+        assert!(encrypted(&trusted).await);
+        trusted.close().await.unwrap();
+
+        // Same server, but its certificate only names `localhost`.
+        let other_name =
+            connect_to("127.0.0.1", TlsMode::VerifyFull, Some(AUTHORITY), "dbee").await;
+        assert!(matches!(other_name, Err(Error::Connection { .. })));
+
+        let not_pem = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        let unusable = connect_to("localhost", TlsMode::VerifyFull, Some(not_pem), "dbee").await;
+        assert!(matches!(unusable, Err(Error::Connection { .. })));
     }
 
     #[tokio::test]
