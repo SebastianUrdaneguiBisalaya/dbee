@@ -4,13 +4,14 @@
 //! them cannot leak credentials.
 
 use std::path::PathBuf;
+use ts_rs::TS;
 
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
 
 /// How TLS is used with PostgreSQL, matching its `sslmode` values.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "kebab-case")]
 pub enum TlsMode {
     /// Never encrypt.
@@ -26,7 +27,7 @@ pub enum TlsMode {
 
 /// An SSH server to go through. Its password or key passphrase is a secret
 /// kept apart.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct SshParams {
     /// Host name or address.
     pub host: String,
@@ -55,7 +56,7 @@ impl SshParams {
 }
 
 /// Where and how to connect, for each supported database.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ConnectionParams {
     /// A PostgreSQL server.

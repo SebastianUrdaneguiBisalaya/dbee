@@ -10,7 +10,7 @@ use dbee_core::{Error, Result};
 use keyring_core::{CredentialStore, Entry};
 use secrecy::{ExposeSecret, SecretString};
 
-use crate::ConnectionId;
+use crate::{ConnectionId, SecretChange, SecretChanges};
 
 // Name under which entries appear in the system's credential manager.
 const SERVICE: &str = "dev.dbee.desktop";
@@ -98,6 +98,17 @@ impl Credentials {
     /// Same as [`Credentials::delete_password`].
     pub fn delete_ssh_secret(&self, id: &ConnectionId) -> Result<()> {
         self.delete(id, SSH)
+    }
+
+    pub(crate) fn apply(&self, id: &ConnectionId, changes: SecretChanges) -> Result<()> {
+        for (kind, change) in [(PASSWORD, changes.password), (SSH, changes.ssh)] {
+            match change {
+                SecretChange::Keep => {}
+                SecretChange::Set(secret) => self.set(id, kind, &secret)?,
+                SecretChange::Remove => self.delete(id, kind)?,
+            }
+        }
+        Ok(())
     }
 
     fn set(&self, id: &ConnectionId, kind: &str, secret: &SecretString) -> Result<()> {

@@ -1,20 +1,22 @@
 //! Saved connections.
 
 use std::time::Duration;
+use ts_rs::TS;
 
 use dbee_core::{ConnectionParams, Error, ExecutionContext, Result, SshParams};
 use rusqlite::{OptionalExtension, params};
+use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{Credentials, Store, store::storage_error};
 
 /// Identifier of a saved connection.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 pub struct ConnectionId(pub String);
 
 /// Color that marks the environment of a connection, such as red for production.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum EnvironmentColor {
     /// Red.
@@ -32,7 +34,7 @@ pub enum EnvironmentColor {
 }
 
 /// The editable settings of a connection.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionDraft {
     /// Name shown to the user.
@@ -90,8 +92,29 @@ impl ConnectionDraft {
     }
 }
 
+/// What to do with a saved secret when saving a connection.
+#[derive(Debug, Default)]
+pub enum SecretChange {
+    /// Leave it as it is.
+    #[default]
+    Keep,
+    /// Save or replace it.
+    Set(SecretString),
+    /// Delete it.
+    Remove,
+}
+
+/// The changes to the secrets of a connection.
+#[derive(Debug, Default)]
+pub struct SecretChanges {
+    /// Database password.
+    pub password: SecretChange,
+    /// SSH password or key passphrase.
+    pub ssh: SecretChange,
+}
+
 /// A saved connection.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct Connection {
     /// Stable identifier.
     pub id: ConnectionId,
@@ -200,6 +223,40 @@ impl Store {
         })
     }
 
+    /// Creates a connection, or replaces the one with `id`, together with its
+    /// secrets. A new connection is not kept if its secrets cannot be saved.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Store::create_connection`] and [`Store::update_connection`].
+    pub fn save_connection(
+        &self,
+        id: Option<&ConnectionId>,
+        settings: ConnectionDraft,
+        secrets: SecretChanges,
+        credentials: &Credentials,
+    ) -> Result<Connection> {
+        // Checked before any secret changes.
+        settings.encode()?;
+        let connection = match id {
+            Some(id) => {
+                self.connection(id)?.ok_or_else(not_found)?;
+                credentials.apply(id, secrets)?;
+                self.update_connection(id, settings)?
+            }
+            None => {
+                let connection = self.create_connection(settings)?;
+                if let Err(error) = credentials.apply(&connection.id, secrets) {
+                    // The first failure is the one worth reporting.
+                    let _ = self.delete_connection(&connection.id, credentials);
+                    return Err(error);
+                }
+                connection
+            }
+        };
+        Ok(connection)
+    }
+
     /// Deletes a connection with its secrets and history.
     ///
     /// # Errors
@@ -225,6 +282,42 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn secrets_follow_the_saved_connection() {
+        use super::{SecretChange, SecretChanges};
+        use secrecy::ExposeSecret;
+
+        let store = Store::open_in_memory().unwrap();
+        let credentials = Credentials::with_store(keyring_core::mock::Store::new().unwrap());
+        let secrets = |password| SecretChanges {
+            password,
+            ssh: SecretChange::Keep,
+        };
+        let id = store
+            .save_connection(
+                None,
+                draft("a"),
+                secrets(SecretChange::Set("one".into())),
+                &credentials,
+            )
+            .unwrap()
+            .id;
+        let saved = || {
+            let secret = credentials.password(&id).unwrap();
+            secret.map(|secret| secret.expose_secret().to_owned())
+        };
+        let update = |name: &str, change| {
+            store.save_connection(Some(&id), draft(name), secrets(change), &credentials)
+        };
+        update("b", SecretChange::Keep).unwrap();
+        assert_eq!(saved().as_deref(), Some("one"));
+        // Invalid settings change nothing.
+        assert!(update(" ", SecretChange::Remove).is_err());
+        assert_eq!(saved().as_deref(), Some("one"));
+        update("b", SecretChange::Remove).unwrap();
+        assert_eq!(saved(), None);
+    }
+
     use super::*;
 
     fn draft(name: &str) -> ConnectionDraft {

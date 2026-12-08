@@ -1,6 +1,7 @@
 //! Statements executed on each connection.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use ts_rs::TS;
 
 use dbee_core::{PageRequest, Result};
 use rusqlite::params;
@@ -25,7 +26,7 @@ pub struct NewHistoryEntry<'a> {
 }
 
 /// A recorded execution.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryEntry {
     /// Identifier, increasing with time.

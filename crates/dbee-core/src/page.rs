@@ -1,9 +1,10 @@
 //! Bounded pagination.
 
 use serde::Deserialize;
+use ts_rs::TS;
 
 /// Which slice of a result to load. The size is always bounded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
 #[serde(from = "RawPageRequest")]
 pub struct PageRequest {
     offset: u64,

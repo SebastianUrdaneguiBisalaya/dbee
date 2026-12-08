@@ -13,7 +13,20 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build.workspace = true
 
 [dependencies]
+dbee-core.workspace = true
+dbee-postgres = { path = "../../../crates/dbee-postgres" }
+dbee-redis = { path = "../../../crates/dbee-redis" }
+dbee-sqlite = { path = "../../../crates/dbee-sqlite" }
+dbee-ssh = { path = "../../../crates/dbee-ssh" }
+dbee-storage = { path = "../../../crates/dbee-storage" }
+serde.workspace = true
 tauri.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+ts-rs.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true

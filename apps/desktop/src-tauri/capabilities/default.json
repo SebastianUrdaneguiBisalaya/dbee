@@ -1,7 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions of the main window",
+  "description": "Permissions of the main window: only dbee's own commands",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "allow-list-connections",
+    "allow-save-connection",
+    "allow-delete-connection",
+    "allow-import-connection",
+    "allow-saved-secrets",
+    "allow-test-connection",
+    "allow-cancel-operation",
+    "allow-list-history",
+    "allow-clear-history"
+  ]
 }
