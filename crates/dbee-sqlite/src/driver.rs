@@ -3,10 +3,13 @@
 use std::path::Path;
 
 use async_trait::async_trait;
-use dbee_core::{Driver, Error, ExecutionContext, Result, TableRef, TableStructure, TableSummary};
+use dbee_core::{
+    Driver, Error, ExecutionContext, PageRequest, Result, ResultPage, SqlDriver, TableRef,
+    TableStructure, TableSummary,
+};
 use rusqlite::{Connection, OpenFlags};
 
-use crate::{schema, worker::Worker};
+use crate::{execute, schema, worker::Worker};
 
 /// An open SQLite database.
 pub struct SqliteDriver {
@@ -41,37 +44,6 @@ impl SqliteDriver {
             worker: Worker::spawn(connection)?,
         })
     }
-
-    /// Lists tables and views.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the catalog cannot be read within `context`.
-    pub async fn list_tables(&self, context: &ExecutionContext) -> Result<Vec<TableSummary>> {
-        self.worker.run(context, schema::list_tables).await
-    }
-
-    /// Describes the columns, indexes and foreign keys of a table or view.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::InvalidInput`] if it does not exist, or fails if it
-    /// cannot be read within `context`.
-    pub async fn describe_table(
-        &self,
-        table: &TableRef,
-        context: &ExecutionContext,
-    ) -> Result<TableStructure> {
-        let table = table.clone();
-        self.worker
-            .run(context, move |connection| {
-                schema::describe_table(connection, &table)
-            })
-            .await?
-            .ok_or_else(|| Error::InvalidInput {
-                message: "table does not exist".into(),
-            })
-    }
 }
 
 #[async_trait]
@@ -89,11 +61,50 @@ impl Driver for SqliteDriver {
     }
 }
 
+#[async_trait]
+impl SqlDriver for SqliteDriver {
+    async fn list_tables(&self, context: &ExecutionContext) -> Result<Vec<TableSummary>> {
+        self.worker.run(context, schema::list_tables).await
+    }
+
+    async fn describe_table(
+        &self,
+        table: &TableRef,
+        context: &ExecutionContext,
+    ) -> Result<TableStructure> {
+        let table = table.clone();
+        self.worker
+            .run(context, move |connection| {
+                schema::describe_table(connection, &table)
+            })
+            .await?
+            .ok_or_else(|| Error::InvalidInput {
+                message: "table does not exist".into(),
+            })
+    }
+
+    async fn execute(
+        &self,
+        sql: &str,
+        page: PageRequest,
+        context: &ExecutionContext,
+    ) -> Result<ResultPage> {
+        let sql = sql.to_owned();
+        self.worker
+            .run(context, move |connection| {
+                execute::execute(connection, &sql, page)
+            })
+            .await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
-    use dbee_core::{Driver, Error, ExecutionContext, TableKind, TableRef};
+    use dbee_core::{
+        Driver, Error, ExecutionContext, PageRequest, SqlDriver, TableKind, TableRef, Value,
+    };
     use rusqlite::Connection;
 
     use super::SqliteDriver;
@@ -202,5 +213,97 @@ mod tests {
         driver.ping(&ExecutionContext::default()).await.unwrap();
         driver.close().await.unwrap();
         assert!(driver.ping(&ExecutionContext::default()).await.is_err());
+    }
+
+    async fn run(driver: &SqliteDriver, sql: &str, page: PageRequest) -> dbee_core::ResultPage {
+        driver
+            .execute(sql, page, &ExecutionContext::default())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn decodes_every_storage_class_and_pages_reads() {
+        let driver = driver("");
+        let result = run(
+            &driver,
+            "SELECT NULL, 9223372036854775807, 1.5, 'é', x'00ff', CAST(x'ff' AS TEXT)",
+            PageRequest::default(),
+        )
+        .await;
+        assert_eq!(
+            result.rows[0],
+            [
+                Value::Null,
+                Value::Int(i64::MAX),
+                Value::Float(1.5),
+                Value::Text("é".into()),
+                Value::Bytes(vec![0, 255]),
+                Value::Bytes(vec![255]),
+            ]
+        );
+        assert_eq!(result.rows_affected, None);
+
+        let three = "VALUES (1), (2), (3)";
+        let first = run(&driver, three, PageRequest::new(0, 2)).await;
+        assert_eq!((first.rows.len(), first.has_more), (2, true));
+        let last = run(&driver, three, PageRequest::new(2, 2)).await;
+        assert_eq!(
+            (last.rows, last.has_more),
+            (vec![vec![Value::Int(3)]], false)
+        );
+    }
+
+    #[tokio::test]
+    async fn writes_complete_once_and_report_changes() {
+        let driver = driver("CREATE TABLE t (n INTEGER)");
+        let page = PageRequest::new(0, 1);
+        let inserted = run(
+            &driver,
+            "INSERT INTO t VALUES (1), (2), (3) RETURNING n",
+            page,
+        )
+        .await;
+        // Only one row is shown, but all are written and no second page is offered.
+        assert_eq!(inserted.rows.len(), 1);
+        assert_eq!(
+            (inserted.has_more, inserted.rows_affected),
+            (false, Some(3))
+        );
+        let count = run(&driver, "SELECT count(*) FROM t", page).await;
+        assert_eq!(count.rows[0], [Value::Int(3)]);
+
+        let ddl = run(&driver, "CREATE TABLE u (n)", page).await;
+        assert_eq!(ddl.rows_affected, Some(0));
+    }
+
+    #[tokio::test]
+    async fn rejects_several_statements_and_parameters() {
+        let driver = driver("CREATE TABLE t (n); INSERT INTO t VALUES (1)");
+        let context = ExecutionContext::default();
+        for sql in ["SELECT 1; DELETE FROM t", "DELETE FROM t WHERE n = ?"] {
+            let outcome = driver.execute(sql, PageRequest::default(), &context).await;
+            assert!(matches!(outcome, Err(Error::Query { .. })), "{sql}");
+        }
+        let count = run(&driver, "SELECT count(*) FROM t", PageRequest::default()).await;
+        assert_eq!(count.rows[0], [Value::Int(1)]);
+    }
+
+    #[tokio::test]
+    async fn cancelling_stops_a_running_query() {
+        let driver = driver("");
+        let context = ExecutionContext::default();
+        let token = context.cancellation.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            token.cancel();
+        });
+        let endless = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n)
+                       SELECT count(*) FROM n";
+        let outcome = driver
+            .execute(endless, PageRequest::default(), &context)
+            .await;
+        assert_eq!(outcome, Err(Error::Cancelled));
+        driver.ping(&ExecutionContext::default()).await.unwrap();
     }
 }
