@@ -96,6 +96,32 @@ impl Worker {
             .await
     }
 
+    /// Runs a write that must report what really happened: it is not abandoned
+    /// when `context` expires, so `operation` has to check `stop` itself and
+    /// undo its work.
+    pub(crate) async fn run_to_end<T: Send + 'static>(
+        &self,
+        context: &ExecutionContext,
+        operation: impl FnOnce(&Connection, &dyn Fn() -> Result<()>) -> T + Send + 'static,
+    ) -> Result<T> {
+        let (reply, outcome) = oneshot::channel();
+        let token = context.cancellation.clone();
+        let deadline = Instant::now().checked_add(context.timeout);
+        let job: Job = Box::new(move |connection| {
+            let stop = || {
+                let expired = deadline.is_some_and(|deadline| Instant::now() >= deadline);
+                if token.is_cancelled() || expired {
+                    Err(stopped(token.is_cancelled()))
+                } else {
+                    Ok(())
+                }
+            };
+            let _ = reply.send(operation(connection, &stop));
+        });
+        self.send(Message::Run(job))?;
+        outcome.await.map_err(|_| closed())
+    }
+
     /// Closes the connection after the queued work.
     pub(crate) async fn close(&self) -> Result<()> {
         let Some(queue) = self.queue().take() else {
@@ -148,7 +174,7 @@ fn closed() -> Error {
     }
 }
 
-fn query_error(error: rusqlite::Error) -> Error {
+pub(crate) fn query_error(error: rusqlite::Error) -> Error {
     Error::Query {
         code: error
             .sqlite_error()
