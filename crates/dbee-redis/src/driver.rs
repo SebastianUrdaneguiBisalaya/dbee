@@ -112,7 +112,7 @@ impl RedisConnector {
         let config = AsyncConnectionConfig::new().set_response_timeout(None);
         let (connection, driver) = MultiplexedConnection::new_with_config(&login, stream, config)
             .await
-            .map_err(connection_error)?;
+            .map_err(unreachable)?;
         Ok(RedisDriver {
             link: Mutex::new(Some((connection, tokio::spawn(driver)))),
         })
@@ -127,7 +127,7 @@ pub struct RedisDriver {
 
 impl RedisDriver {
     // Clones share the socket, so requests need not wait for each other.
-    async fn connection(&self) -> Result<MultiplexedConnection> {
+    pub(crate) async fn connection(&self) -> Result<MultiplexedConnection> {
         let link = self.link.lock().await;
         let (connection, _) = link.as_ref().ok_or_else(|| Error::Connection {
             message: "the connection is closed".into(),
@@ -167,8 +167,15 @@ fn unreachable(error: impl std::fmt::Display) -> Error {
     }
 }
 
-fn connection_error(error: RedisError) -> Error {
-    unreachable(error)
+// An error reply means the server refused, not that the link failed.
+pub(crate) fn connection_error(error: RedisError) -> Error {
+    match error.code() {
+        Some(code) if !matches!(code, "WRONGPASS" | "NOAUTH") => Error::Query {
+            code: Some(code.to_owned()),
+            message: error.to_string(),
+        },
+        _ => unreachable(error),
+    }
 }
 
 // These need the servers from `compose.yaml`: `make db-up && make test-db`.

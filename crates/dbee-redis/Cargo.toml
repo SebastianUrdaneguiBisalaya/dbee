@@ -12,6 +12,7 @@ redis.workspace = true
 rustls.workspace = true
 rustls-platform-verifier.workspace = true
 secrecy.workspace = true
+serde.workspace = true
 tokio = { workspace = true, features = ["net", "rt", "sync"] }
 tokio-rustls.workspace = true
 
