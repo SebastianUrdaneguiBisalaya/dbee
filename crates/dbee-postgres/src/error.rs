@@ -10,6 +10,13 @@ pub(crate) fn connection_error(error: tokio_postgres::Error) -> Error {
     }
 }
 
+pub(crate) fn query_error(error: tokio_postgres::Error) -> Error {
+    Error::Query {
+        code: error.code().map(|state| state.code().to_owned()),
+        message: describe(&error),
+    }
+}
+
 // The client's own message is only "db error"; the cause says what happened.
 fn describe(error: &tokio_postgres::Error) -> String {
     if let Some(database) = error.as_db_error() {

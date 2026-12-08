@@ -1,0 +1,198 @@
+//! Reads the PostgreSQL catalogs.
+//!
+//! Queries use unnamed statements, which also work through a transaction
+//! pooler such as PgBouncer.
+
+use dbee_core::{
+    ColumnInfo, ForeignKey, IndexInfo, TableKind, TableRef, TableStructure, TableSummary,
+};
+use tokio_postgres::{Client, Error, Row, types::Type};
+
+// Tables, partitioned tables, views, materialized views and foreign tables.
+const RELATIONS: &str = "c.relkind IN ('r', 'p', 'v', 'm', 'f')";
+
+async fn names(client: &Client, sql: &str) -> Result<Vec<String>, Error> {
+    let rows = client.query_typed(sql, &[]).await?;
+    rows.iter().map(|row| row.try_get(0)).collect()
+}
+
+pub(crate) async fn list_databases(client: &Client) -> Result<Vec<String>, Error> {
+    names(
+        client,
+        "SELECT datname FROM pg_catalog.pg_database
+         WHERE datallowconn AND NOT datistemplate ORDER BY datname",
+    )
+    .await
+}
+
+pub(crate) async fn list_schemas(client: &Client) -> Result<Vec<String>, Error> {
+    names(
+        client,
+        r"SELECT nspname FROM pg_catalog.pg_namespace
+          WHERE nspname <> 'information_schema' AND nspname NOT LIKE 'pg\_%'
+          ORDER BY nspname",
+    )
+    .await
+}
+
+pub(crate) async fn list_tables(client: &Client) -> Result<Vec<TableSummary>, Error> {
+    let sql = format!(
+        r"SELECT n.nspname, c.relname, c.relkind IN ('v', 'm')
+          FROM pg_catalog.pg_class c
+          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+          WHERE {RELATIONS}
+            AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+          ORDER BY n.nspname, c.relname"
+    );
+    let rows = client.query_typed(&sql, &[]).await?;
+    rows.iter()
+        .map(|row| {
+            Ok(TableSummary {
+                table: TableRef {
+                    schema: Some(row.try_get(0)?),
+                    name: row.try_get(1)?,
+                },
+                kind: if row.try_get(2)? {
+                    TableKind::View
+                } else {
+                    TableKind::Table
+                },
+            })
+        })
+        .collect()
+}
+
+/// Returns `None` if the table does not exist. Without a schema, the current
+/// one is used.
+pub(crate) async fn describe_table(
+    client: &Client,
+    table: &TableRef,
+) -> Result<Option<TableStructure>, Error> {
+    let sql = format!(
+        "SELECT c.oid FROM pg_catalog.pg_class c
+         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         WHERE {RELATIONS} AND c.relname = $2
+           AND n.nspname = COALESCE($1, current_schema()::text)"
+    );
+    let found = client
+        .query_typed(
+            &sql,
+            &[(&table.schema, Type::TEXT), (&table.name, Type::TEXT)],
+        )
+        .await?;
+    let Some(row) = found.first() else {
+        return Ok(None);
+    };
+    let oid: u32 = row.try_get(0)?;
+    Ok(Some(TableStructure {
+        columns: columns(client, oid).await?,
+        indexes: indexes(client, oid).await?,
+        foreign_keys: foreign_keys(client, oid).await?,
+    }))
+}
+
+async fn rows_of(client: &Client, sql: &str, oid: u32) -> Result<Vec<Row>, Error> {
+    client.query_typed(sql, &[(&oid, Type::OID)]).await
+}
+
+async fn columns(client: &Client, oid: u32) -> Result<Vec<ColumnInfo>, Error> {
+    let rows = rows_of(
+        client,
+        "SELECT a.attname,
+                pg_catalog.format_type(a.atttypid, a.atttypmod),
+                NOT a.attnotnull,
+                pg_catalog.pg_get_expr(d.adbin, d.adrelid),
+                (SELECT k.position::int4
+                 FROM pg_catalog.pg_index i,
+                      unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+                 WHERE i.indrelid = a.attrelid AND i.indisprimary
+                   AND k.attnum = a.attnum AND k.position <= i.indnkeyatts)
+         FROM pg_catalog.pg_attribute a
+         LEFT JOIN pg_catalog.pg_attrdef d
+                ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+         WHERE a.attrelid = $1 AND a.attnum > 0 AND NOT a.attisdropped
+         ORDER BY a.attnum",
+        oid,
+    )
+    .await?;
+    rows.iter()
+        .map(|row| {
+            Ok(ColumnInfo {
+                name: row.try_get(0)?,
+                type_name: row.try_get(1)?,
+                nullable: row.try_get(2)?,
+                default: row.try_get(3)?,
+                primary_key_position: row.try_get::<_, Option<i32>>(4)?.map(i32::unsigned_abs),
+            })
+        })
+        .collect()
+}
+
+async fn indexes(client: &Client, oid: u32) -> Result<Vec<IndexInfo>, Error> {
+    // Key position 0 is an expression, which only the definition can describe.
+    let rows = rows_of(
+        client,
+        "SELECT c.relname, i.indisunique, i.indisprimary,
+                ARRAY(SELECT COALESCE(a.attname::text,
+                                      pg_catalog.pg_get_indexdef(i.indexrelid, k, true))
+                      FROM generate_series(1, i.indnkeyatts) AS k
+                      LEFT JOIN pg_catalog.pg_attribute a
+                             ON a.attrelid = i.indrelid AND a.attnum = i.indkey[k - 1]
+                      ORDER BY k)
+         FROM pg_catalog.pg_index i
+         JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+         WHERE i.indrelid = $1
+         ORDER BY c.relname",
+        oid,
+    )
+    .await?;
+    rows.iter()
+        .map(|row| {
+            Ok(IndexInfo {
+                name: row.try_get(0)?,
+                unique: row.try_get(1)?,
+                primary: row.try_get(2)?,
+                columns: row.try_get(3)?,
+            })
+        })
+        .collect()
+}
+
+async fn foreign_keys(client: &Client, oid: u32) -> Result<Vec<ForeignKey>, Error> {
+    // `conparentid = 0` skips the copies made for each partition.
+    let rows = rows_of(
+        client,
+        "SELECT con.conname,
+                ARRAY(SELECT a.attname::text
+                      FROM unnest(con.conkey) WITH ORDINALITY AS k(attnum, position)
+                      JOIN pg_catalog.pg_attribute a
+                        ON a.attrelid = con.conrelid AND a.attnum = k.attnum
+                      ORDER BY k.position),
+                n.nspname, c.relname,
+                ARRAY(SELECT a.attname::text
+                      FROM unnest(con.confkey) WITH ORDINALITY AS k(attnum, position)
+                      JOIN pg_catalog.pg_attribute a
+                        ON a.attrelid = con.confrelid AND a.attnum = k.attnum
+                      ORDER BY k.position)
+         FROM pg_catalog.pg_constraint con
+         JOIN pg_catalog.pg_class c ON c.oid = con.confrelid
+         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         WHERE con.conrelid = $1 AND con.contype = 'f' AND con.conparentid = 0
+         ORDER BY con.conname",
+        oid,
+    )
+    .await?;
+    rows.iter()
+        .map(|row| {
+            Ok(ForeignKey {
+                name: Some(row.try_get(0)?),
+                columns: row.try_get(1)?,
+                referenced_table: TableRef {
+                    schema: Some(row.try_get(2)?),
+                    name: row.try_get(3)?,
+                },
+                referenced_columns: row.try_get(4)?,
+            })
+        })
+        .collect()
+}
