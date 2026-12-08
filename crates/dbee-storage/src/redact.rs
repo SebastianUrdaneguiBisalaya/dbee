@@ -1,0 +1,90 @@
+//! Keeps credentials typed into statements out of the history.
+
+// Words that, next to a quoted value, mean the statement sets or compares a secret.
+const SECRET_WORDS: &[&str] = &["password", "passwd", "pwd", "secret", "token"];
+
+/// Returns the text that may be stored for `statement`.
+///
+/// A statement that seems to carry a credential is dropped except for its first
+/// word. Removing only the value would need a full parser, and a mistake there
+/// would leak it. This is a best effort, not a guarantee.
+pub(crate) fn redact(statement: &str) -> String {
+    if !carries_credentials(statement) {
+        return statement.to_owned();
+    }
+    let verb: String = statement
+        .trim_start()
+        .chars()
+        .take_while(char::is_ascii_alphabetic)
+        .collect();
+    format!("{verb} [redacted: contains credentials]")
+        .trim_start()
+        .to_owned()
+}
+
+fn carries_credentials(statement: &str) -> bool {
+    let lower = statement.to_ascii_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let has = |wanted: &str| words.contains(&wanted);
+
+    // Redis commands take secrets as bare arguments.
+    let redis = matches!(words.first(), Some(&"auth"))
+        || (matches!(words.first(), Some(&("hello" | "migrate"))) && (has("auth") || has("auth2")))
+        || has("requirepass")
+        || has("masterauth")
+        || (has("acl") && has("setuser"));
+
+    let quoted = lower.contains(['\'', '$']);
+    let sql = quoted
+        && (words.iter().any(|word| {
+            word.contains("api_key") || word.split('_').any(|part| SECRET_WORDS.contains(&part))
+        }) || (has("identified") && has("by")));
+
+    // A URL with a password, such as a foreign server or dblink target.
+    let url = lower.split("://").skip(1).any(|rest| {
+        rest.split(|c: char| c == '/' || c == '\'' || c.is_whitespace())
+            .next()
+            .and_then(|authority| authority.rsplit_once('@'))
+            .is_some_and(|(login, _)| login.contains(':'))
+    });
+
+    redis || sql || url
+}
+
+#[cfg(test)]
+mod tests {
+    use super::redact;
+
+    #[test]
+    fn credentials_are_removed() {
+        for statement in [
+            "ALTER ROLE ana WITH PASSWORD 'hunter2'",
+            "create user ana password $$hunter2$$",
+            "UPDATE users SET password_confirmation = 'hunter2'",
+            "INSERT INTO k (api_key) VALUES ('hunter2')",
+            "SELECT dblink('postgres://ana:hunter2@host/db', 'select 1')",
+            "SELECT dblink('host=x password=hunter2', 'select 1')",
+            "AUTH ana hunter2",
+            "HELLO 3 AUTH ana hunter2",
+            "CONFIG SET requirepass hunter2",
+            "ACL SETUSER ana on >hunter2",
+        ] {
+            let stored = redact(statement);
+            assert!(!stored.contains("hunter2"), "{statement} -> {stored}");
+        }
+    }
+
+    #[test]
+    fn ordinary_statements_are_kept() {
+        for statement in [
+            "SELECT password_hash FROM users",
+            "SELECT * FROM users WHERE email = 'a@b.com'",
+            "SET user:1:name ana",
+        ] {
+            assert_eq!(redact(statement), statement);
+        }
+    }
+}

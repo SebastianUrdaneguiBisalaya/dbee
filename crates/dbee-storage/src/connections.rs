@@ -165,7 +165,7 @@ impl Store {
         })
     }
 
-    /// Deletes a connection and its secrets.
+    /// Deletes a connection with its secrets and history.
     ///
     /// # Errors
     ///
@@ -175,6 +175,7 @@ impl Store {
         // Secrets go first: a failure leaves a connection that can be retried,
         // never an orphaned secret.
         credentials.delete_password(id)?;
+        self.clear_history(Some(id))?;
         let changed = self
             .database()
             .execute("DELETE FROM connections WHERE id = ?1", [&id.0])
