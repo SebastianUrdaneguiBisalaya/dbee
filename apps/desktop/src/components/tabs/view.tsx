@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 
 import { fullName, Structure } from "#components/schema/structure";
+import { Filters } from "#components/tabs/filters";
 import { Grid } from "#components/tabs/grid";
 import { Button } from "@dbee/ui/components/button";
 import { Spinner } from "@dbee/ui/components/spinner";
@@ -56,7 +57,8 @@ export function TabView({ tab }: { tab: Tab }) {
   const load = useTabs((state) => state.load);
   const show = useTabs((state) => state.show);
   const describe = useTabs((state) => state.describe);
-  const { id, table, view, session, page, error, structure } = tab;
+  const toggleSort = useTabs((state) => state.toggleSort);
+  const { id, table, view, session, query, page, error, structure } = tab;
 
   const refresh = () => {
     if (view === "structure") void describe(id);
@@ -94,6 +96,7 @@ export function TabView({ tab }: { tab: Tab }) {
         <Structure key={id} structure={structure} retry={() => void describe(id)} />
       ) : (
         <>
+          <Filters tab={tab} />
           {error && (
             <div className="flex items-center gap-2 border-b px-3 py-2 text-sm">
               <p className="mr-auto text-destructive select-text">{error}</p>
@@ -102,7 +105,16 @@ export function TabView({ tab }: { tab: Tab }) {
               </Button>
             </div>
           )}
-          {page ? <Grid key={id} page={page} /> : <div className="flex-1" />}
+          {page ? (
+            <Grid
+              key={id}
+              page={page}
+              sort={query.sort}
+              onSort={(column, additive) => toggleSort(id, column, additive)}
+            />
+          ) : (
+            <div className="flex-1" />
+          )}
           <Pagination tab={tab} />
         </>
       )}
