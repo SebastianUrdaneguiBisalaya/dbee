@@ -1,6 +1,7 @@
-import { ListFilter, X } from "lucide-react";
-import { useState } from "react";
+import { ListFilter, Plus, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
+import { SortMenu } from "#components/tabs/sort";
 import { Badge } from "@dbee/ui/components/badge";
 import { Button } from "@dbee/ui/components/button";
 import { Input } from "@dbee/ui/components/input";
@@ -12,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@dbee/ui/components/select";
+import { Separator } from "@dbee/ui/components/separator";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 
 import type { Column, Condition, Filter, Value } from "../../ipc";
@@ -77,9 +79,9 @@ function AddFilter({ columns, add }: { columns: Column[]; add: (filter: Filter) 
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button variant="ghost" size="xs" />}>
-        <ListFilter data-icon="inline-start" />
-        Filter
+      <PopoverTrigger render={<Button variant="outline" size="sm" />}>
+        <Plus data-icon="inline-start" />
+        Add filter
       </PopoverTrigger>
       <PopoverContent align="start">
         <form
@@ -136,41 +138,23 @@ function AddFilter({ columns, add }: { columns: Column[]; add: (filter: Filter) 
   );
 }
 
-/** The filters of a tab, as removable chips. */
-export function Filters({ tab }: { tab: Tab }) {
+/**
+ * The filters of a tab as removable chips, its sort, and `actions` at the end
+ * (export and import).
+ */
+export function Filters({ tab, actions }: { tab: Tab; actions?: ReactNode }) {
   const refine = useTabs((state) => state.refine);
   const { id, page, query, session } = tab;
   const { filters, mode } = query;
   if (!session || !page) return null;
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1">
-      <AddFilter
-        columns={page.columns}
-        add={(filter) => {
-          const repeated = filters.some(
-            (other) => JSON.stringify(other) === JSON.stringify(filter),
-          );
-          if (!repeated) void refine(id, { filters: [...filters, filter] });
-        }}
-      />
-      {filters.length > 1 && (
-        <ToggleGroup
-          size="sm"
-          aria-label="Match"
-          value={[mode]}
-          onValueChange={([next]) => {
-            if (next === "all" || next === "any") void refine(id, { mode: next });
-          }}
-        >
-          <ToggleGroupItem value="all">Match all</ToggleGroupItem>
-          <ToggleGroupItem value="any">Match any</ToggleGroupItem>
-        </ToggleGroup>
-      )}
+    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
+      <ListFilter aria-hidden className="size-4 text-muted-foreground" />
       {filters.map((filter) => {
         const label = describe(filter);
         return (
-          <Badge key={JSON.stringify(filter)} variant="secondary" className="max-w-64">
+          <Badge key={JSON.stringify(filter)} variant="outline" className="h-7 max-w-64">
             <span className="truncate" title={label}>
               {label}
             </span>
@@ -186,6 +170,36 @@ export function Filters({ tab }: { tab: Tab }) {
           </Badge>
         );
       })}
+      {filters.length > 1 && (
+        <ToggleGroup
+          size="sm"
+          variant="outline"
+          aria-label="Match"
+          value={[mode]}
+          onValueChange={([next]) => {
+            if (next === "all" || next === "any") void refine(id, { mode: next });
+          }}
+        >
+          <ToggleGroupItem value="all">Match all</ToggleGroupItem>
+          <ToggleGroupItem value="any">any</ToggleGroupItem>
+        </ToggleGroup>
+      )}
+      <AddFilter
+        columns={page.columns}
+        add={(filter) => {
+          const repeated = filters.some(
+            (other) => JSON.stringify(other) === JSON.stringify(filter),
+          );
+          if (!repeated) void refine(id, { filters: [...filters, filter] });
+        }}
+      />
+      <Separator orientation="vertical" className="h-4" />
+      <SortMenu
+        columns={page.columns}
+        sort={query.sort}
+        onChange={(sort) => void refine(id, { sort })}
+      />
+      {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
     </div>
   );
 }

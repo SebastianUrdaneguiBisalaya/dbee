@@ -1,4 +1,4 @@
-import { Download } from "lucide-react";
+import { ChevronDown, Download } from "lucide-react";
 
 import { Button } from "@dbee/ui/components/button";
 import {
@@ -21,21 +21,24 @@ export function ExportMenu({
   id,
   source,
   disabled,
+  variant = "ghost",
 }: {
   id: string;
   /** Null when there is nothing to export. */
   source: ExportSource | null;
   disabled: boolean;
+  variant?: "ghost" | "outline";
 }) {
   const exportRows = useTabs((state) => state.exportRows);
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button variant="ghost" size="sm" disabled={disabled || !source} />}
+        render={<Button variant={variant} size="sm" disabled={disabled || !source} />}
       >
         <Download data-icon="inline-start" />
         Export
+        <ChevronDown data-icon="inline-end" />
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         {formats.map(({ value, label }) => (
