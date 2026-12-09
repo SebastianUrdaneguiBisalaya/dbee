@@ -78,7 +78,7 @@ Memory on macOS (Apple M2, 16 GB), as Activity Monitor counts it: the app plus t
 | State | Memory |
 |---|---|
 | Fresh window | ~100 MB |
-| In use: one PostgreSQL connection, three table tabs | ~150 MB |
+| In use: one PostgreSQL connection, opening and closing table tabs | 150–200 MB |
 
 Most of it is WebKit itself, about 100 MB in a fresh window. The app's JavaScript heap is about 24 MB in use. To measure a build:
 
