@@ -1,6 +1,7 @@
 import { RefreshCw } from "lucide-react";
 import { useEffect } from "react";
 
+import { RedisKeys } from "#components/redis/keys";
 import { SchemaTree } from "#components/schema/tree";
 import { Button } from "@dbee/ui/components/button";
 import { Input } from "@dbee/ui/components/input";
@@ -86,7 +87,7 @@ function Browser({
   );
 }
 
-/** Objects of the connected SQL database. */
+/** Objects of the connected database, or its keys for Redis. */
 export function Sidebar() {
   const connection = useConnections((state) =>
     state.connections.find(({ id }) => id === state.selected),
@@ -96,6 +97,14 @@ export function Sidebar() {
 
   return (
     <aside aria-label="Database" className="flex w-64 shrink-0 flex-col border-r bg-sidebar">
+      {connection?.params.kind === "redis" && link?.status === "connected" && (
+        <RedisKeys
+          key={link.session}
+          id={connection.id}
+          session={link.session}
+          database={connection.params.database}
+        />
+      )}
       {connection && link?.status === "connected" && kind !== "redis" && (
         <Browser
           key={connection.id}

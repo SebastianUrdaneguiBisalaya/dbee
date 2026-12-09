@@ -12,6 +12,7 @@ import {
   type ConnectionId,
 } from "../ipc";
 import { withHostKey } from "./host-key";
+import { useRedis } from "./redis";
 import { useTabs } from "./tabs";
 
 /** The session of a connection, or why it could not be opened. */
@@ -86,6 +87,7 @@ export const useConnections = create<State>()((set, get) => {
       const link = get().links[id];
       setLink(id, undefined);
       useTabs.getState().closeConnection(id);
+      useRedis.getState().close(id);
       if (link?.status === "connecting") await cancelOperation(link.operation);
       if (link?.status === "connected") await closeSession(link.session);
     },
