@@ -94,5 +94,6 @@ export const app = {
     timeout: "The operation timed out.",
     hostKeyChanged: (host: string) => `The SSH host key of ${host} changed.`,
     unknownHostKey: (host: string) => `The SSH host key of ${host} was not approved.`,
+    closeGuard: "Closing the window will not ask about unsaved changes.",
   },
 };

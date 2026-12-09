@@ -96,5 +96,6 @@ export const app: Messages["desktop"]["app"] = {
     timeout: "La operación superó el tiempo límite.",
     hostKeyChanged: (host) => `La clave SSH del host ${host} cambió.`,
     unknownHostKey: (host) => `La clave SSH del host ${host} no fue aprobada.`,
+    closeGuard: "Cerrar la ventana no preguntará por los cambios sin guardar.",
   },
 };
