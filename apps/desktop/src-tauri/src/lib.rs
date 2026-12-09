@@ -50,6 +50,7 @@ pub fn run() -> tauri::Result<()> {
             sql::list_schemas,
             sql::list_tables,
             sql::describe_table,
+            sql::referencing_keys,
             sql::metadata,
             sql::transaction_state,
             sql::begin_transaction,

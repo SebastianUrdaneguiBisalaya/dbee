@@ -14,8 +14,8 @@ use serde::Serialize;
 
 use crate::{
     ChangeSet, CsvImport, Error, ExecutionContext, ExportFormat, ExportSource, Metadata,
-    PageRequest, PlannedStatement, Result, ResultPage, SqlDialect, TableQuery, TableRef,
-    TableStructure, TableSummary,
+    PageRequest, PlannedStatement, ReferencingKey, Result, ResultPage, SqlDialect, TableQuery,
+    TableRef, TableStructure, TableSummary,
 };
 
 /// What every database connection can do.
@@ -170,6 +170,18 @@ pub trait SqlDriver: Driver {
         table: &TableRef,
         context: &ExecutionContext,
     ) -> Result<TableStructure>;
+
+    /// Lists the foreign keys that point at a table. Apart from
+    /// [`SqlDriver::describe_table`], because reading rows does not need them.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the catalog cannot be read within `context`.
+    async fn referencing_keys(
+        &self,
+        table: &TableRef,
+        context: &ExecutionContext,
+    ) -> Result<Vec<ReferencingKey>>;
 
     /// Executes one statement and returns the requested page of its result.
     ///

@@ -5,7 +5,7 @@
 
 use dbee_core::{
     ColumnInfo, ForeignKey, IndexInfo, Metadata, MetadataColumn, MetadataFunction, MetadataTable,
-    TableKind, TableRef, TableStructure, TableSummary,
+    ReferencingKey, TableKind, TableRef, TableStructure, TableSummary,
 };
 use tokio_postgres::{Client, Error, Row, types::Type};
 
@@ -177,6 +177,17 @@ pub(crate) async fn describe_table(
     client: &Client,
     table: &TableRef,
 ) -> Result<Option<TableStructure>, Error> {
+    let Some(oid) = relation(client, table).await? else {
+        return Ok(None);
+    };
+    Ok(Some(TableStructure {
+        columns: columns(client, oid).await?,
+        indexes: indexes(client, oid).await?,
+        foreign_keys: foreign_keys(client, oid).await?,
+    }))
+}
+
+async fn relation(client: &Client, table: &TableRef) -> Result<Option<u32>, Error> {
     let sql = format!(
         "SELECT c.oid FROM pg_catalog.pg_class c
          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -190,15 +201,52 @@ pub(crate) async fn describe_table(
             &[(&table.schema, Type::TEXT), (&table.name, Type::TEXT)],
         )
         .await?;
-    let Some(row) = found.first() else {
-        return Ok(None);
+    found.first().map(|row| row.try_get(0)).transpose()
+}
+
+/// Returns no keys if the table does not exist.
+pub(crate) async fn referencing_keys(
+    client: &Client,
+    table: &TableRef,
+) -> Result<Vec<ReferencingKey>, Error> {
+    let Some(oid) = relation(client, table).await? else {
+        return Ok(Vec::new());
     };
-    let oid: u32 = row.try_get(0)?;
-    Ok(Some(TableStructure {
-        columns: columns(client, oid).await?,
-        indexes: indexes(client, oid).await?,
-        foreign_keys: foreign_keys(client, oid).await?,
-    }))
+    // `conparentid = 0` skips the copies made for each partition.
+    let rows = rows_of(
+        client,
+        "SELECT con.conname, n.nspname, c.relname,
+                ARRAY(SELECT a.attname::text
+                      FROM unnest(con.conkey) WITH ORDINALITY AS k(attnum, position)
+                      JOIN pg_catalog.pg_attribute a
+                        ON a.attrelid = con.conrelid AND a.attnum = k.attnum
+                      ORDER BY k.position),
+                ARRAY(SELECT a.attname::text
+                      FROM unnest(con.confkey) WITH ORDINALITY AS k(attnum, position)
+                      JOIN pg_catalog.pg_attribute a
+                        ON a.attrelid = con.confrelid AND a.attnum = k.attnum
+                      ORDER BY k.position)
+         FROM pg_catalog.pg_constraint con
+         JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
+         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         WHERE con.confrelid = $1 AND con.contype = 'f' AND con.conparentid = 0
+         ORDER BY n.nspname, c.relname, con.conname",
+        oid,
+    )
+    .await?;
+    rows.iter()
+        .map(|row| {
+            Ok(ReferencingKey {
+                name: Some(row.try_get(0)?),
+                table: TableRef {
+                    schema: Some(row.try_get(1)?),
+                    name: row.try_get(2)?,
+                },
+                columns: row.try_get(3)?,
+                referenced_columns: row.try_get(4)?,
+            })
+        })
+        .collect()
 }
 
 async fn rows_of(client: &Client, sql: &str, oid: u32) -> Result<Vec<Row>, Error> {

@@ -41,7 +41,8 @@ pub use metadata::{Metadata, MetadataCache, MetadataColumn, MetadataFunction, Me
 pub use page::PageRequest;
 pub use result::{Column, ResultPage};
 pub use schema::{
-    ColumnInfo, ForeignKey, IndexInfo, TableKind, TableRef, TableStructure, TableSummary,
+    ColumnInfo, ForeignKey, IndexInfo, ReferencingKey, TableKind, TableRef, TableStructure,
+    TableSummary,
 };
 pub use sql::SqlDialect;
 pub use statement::Destructive;

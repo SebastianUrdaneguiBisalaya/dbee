@@ -4,8 +4,8 @@ use std::{path::PathBuf, time::Instant};
 
 use dbee_core::{
     ChangeSet, Column, CsvImport, Error, ExecutionContext, ExportFormat, ExportSource, Metadata,
-    PageRequest, PlannedStatement, Result, ResultPage, TableQuery, TableRef, TableStructure,
-    TableSummary, TransactionState, Value,
+    PageRequest, PlannedStatement, ReferencingKey, Result, ResultPage, TableQuery, TableRef,
+    TableStructure, TableSummary, TransactionState, Value,
 };
 use serde::Serialize;
 use tauri::{State, ipc::Channel};
@@ -261,6 +261,19 @@ pub(crate) async fn describe_table(
     let running = state.begin(&operation, ExecutionContext::default());
     let driver = session.database.sql()?;
     driver.describe_table(&table, &running.context).await
+}
+
+#[tauri::command]
+pub(crate) async fn referencing_keys(
+    state: State<'_, AppState>,
+    operation: String,
+    session: String,
+    table: TableRef,
+) -> Result<Vec<ReferencingKey>> {
+    let session = state.session(&session)?;
+    let running = state.begin(&operation, ExecutionContext::default());
+    let driver = session.database.sql()?;
+    driver.referencing_keys(&table, &running.context).await
 }
 
 #[tauri::command]

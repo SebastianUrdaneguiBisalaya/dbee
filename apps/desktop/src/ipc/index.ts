@@ -18,6 +18,7 @@ import type {
   Metadata,
   PageRequest,
   PlannedStatement,
+  ReferencingKey,
   ResultEvent,
   SavedSecrets,
   SecretInput,
@@ -141,6 +142,10 @@ export const listTables = (args: Call & { system: boolean }) =>
 
 export const describeTable = (args: Call & { table: TableRef }) =>
   invoke<TableStructure>("describe_table", args);
+
+/** Foreign keys that point at the table. */
+export const referencingKeys = (args: Call & { table: TableRef }) =>
+  invoke<ReferencingKey[]>("referencing_keys", args);
 
 /** Names to autocomplete, cached by the session unless `refresh`. */
 export const metadata = (args: Call & { refresh: boolean }) => invoke<Metadata>("metadata", args);

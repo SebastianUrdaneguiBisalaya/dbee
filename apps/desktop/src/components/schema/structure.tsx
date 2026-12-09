@@ -13,8 +13,8 @@ import {
 } from "@dbee/ui/components/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@dbee/ui/components/tabs";
 
-import { cancelOperation, type ConnectionId, type TableRef, type TableStructure } from "../../ipc";
-import { useSchema, type Explorer } from "../../stores/schema";
+import { cancelOperation, type ConnectionId, type TableRef } from "../../ipc";
+import { useSchema, type Details, type Explorer } from "../../stores/schema";
 
 const fullName = ({ schema, name }: TableRef) => (schema ? `${schema}.${name}` : name);
 
@@ -44,13 +44,15 @@ function Grid({ headers, rows }: { headers: string[]; rows: GridRow[] }) {
   );
 }
 
-function Details({ columns, indexes, foreignKeys }: TableStructure) {
+function StructureTabs({ columns, indexes, foreignKeys, referencingKeys }: Details) {
   return (
     <Tabs defaultValue="columns" className="min-h-0 flex-1 px-3 pt-2">
       <TabsList>
         <TabsTrigger value="columns">Columns ({columns.length})</TabsTrigger>
         <TabsTrigger value="indexes">Indexes ({indexes.length})</TabsTrigger>
-        <TabsTrigger value="relations">Relations ({foreignKeys.length})</TabsTrigger>
+        <TabsTrigger value="relations">
+          Relations ({foreignKeys.length + referencingKeys.length})
+        </TabsTrigger>
       </TabsList>
       <TabsContent value="columns" className="min-h-0 overflow-auto">
         <Grid
@@ -83,6 +85,7 @@ function Details({ columns, indexes, foreignKeys }: TableStructure) {
         />
       </TabsContent>
       <TabsContent value="relations" className="min-h-0 overflow-auto">
+        <h2 className="px-2 py-2 text-sm font-medium">Outgoing</h2>
         <Grid
           headers={["Name", "Columns", "References"]}
           rows={foreignKeys.map((key) => ({
@@ -91,6 +94,18 @@ function Details({ columns, indexes, foreignKeys }: TableStructure) {
               key.name,
               key.columns.join(", "),
               `${fullName(key.referencedTable)} (${key.referencedColumns.join(", ")})`,
+            ],
+          }))}
+        />
+        <h2 className="px-2 pt-6 pb-2 text-sm font-medium">Incoming</h2>
+        <Grid
+          headers={["Name", "From", "References"]}
+          rows={referencingKeys.map((key) => ({
+            key: JSON.stringify(key),
+            cells: [
+              key.name,
+              `${fullName(key.table)} (${key.columns.join(", ")})`,
+              key.referencedColumns.join(", "),
             ],
           }))}
         />
@@ -116,7 +131,7 @@ export function Structure({
       </h1>
       {structure.status === "ready" ? (
         // A new table starts on its columns.
-        <Details key={fullName(table)} {...structure.data} />
+        <StructureTabs key={fullName(table)} {...structure.data} />
       ) : (
         <div className="flex flex-col items-start gap-2 p-3 text-sm text-muted-foreground">
           {structure.status === "loading" ? (
