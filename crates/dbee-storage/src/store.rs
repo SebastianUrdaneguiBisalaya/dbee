@@ -23,6 +23,14 @@ const MIGRATIONS: &[&str] = &[
     succeeded     INTEGER NOT NULL
 );
 CREATE INDEX history_by_connection ON history (connection_id, id);",
+    "CREATE TABLE saved_queries (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    connection_id TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    statement     TEXT NOT NULL,
+    saved_at      INTEGER NOT NULL,
+    UNIQUE (connection_id, name)
+);",
 ];
 
 /// Handle to the local data of dbee.
