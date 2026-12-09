@@ -1,0 +1,104 @@
+import { ChevronRight, KeyRound, Link } from "lucide-react";
+import { useEffect, type ReactNode } from "react";
+
+import { fullName, Structure } from "#components/schema/structure";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@dbee/ui/components/collapsible";
+
+import { useTabs, type Details, type Tab } from "../../stores/tabs";
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Collapsible defaultOpen>
+      <CollapsibleTrigger className="group/section flex w-full items-center gap-1 px-3 py-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+        <ChevronRight className="size-3.5 transition-transform group-data-[panel-open]/section:rotate-90" />
+        {title}
+      </CollapsibleTrigger>
+      <CollapsibleContent className="pb-1">{children}</CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+const line = "flex items-center gap-2 px-3 py-0.5 text-xs";
+
+function Summary({ columns, indexes, foreignKeys, referencingKeys }: Details) {
+  const keyed = new Set(foreignKeys.flatMap((key) => key.columns));
+  return (
+    <>
+      <Section title={`Columns (${columns.length})`}>
+        {columns.map((column) => {
+          const Icon =
+            column.primaryKeyPosition !== null ? KeyRound : keyed.has(column.name) ? Link : null;
+          return (
+            <div key={column.name} className={line} title={column.default ?? undefined}>
+              <span className="flex size-3.5 shrink-0 items-center text-muted-foreground">
+                {Icon && <Icon className="size-3.5" />}
+              </span>
+              <span className="truncate select-text">{column.name}</span>
+              <span className="ml-auto shrink-0 truncate text-muted-foreground">
+                {column.typeName}
+                {!column.nullable && " not null"}
+              </span>
+            </div>
+          );
+        })}
+      </Section>
+      <Section title={`Indexes (${indexes.length})`}>
+        {indexes.map((index) => (
+          <div key={index.name} className={line} title={index.columns.join(", ")}>
+            <span className="truncate select-text">{index.name}</span>
+            <span className="ml-auto shrink-0 text-muted-foreground">
+              {index.primary ? "primary" : index.unique ? "unique" : ""}
+            </span>
+          </div>
+        ))}
+      </Section>
+      <Section title={`Relations (${foreignKeys.length + referencingKeys.length})`}>
+        {foreignKeys.map((key) => (
+          <div key={JSON.stringify(key)} className={line}>
+            <span className="truncate select-text">
+              {key.columns.join(", ")} → {fullName(key.referencedTable)}
+            </span>
+          </div>
+        ))}
+        {referencingKeys.map((key) => (
+          <div key={JSON.stringify(key)} className={line}>
+            <span className="truncate select-text">
+              {fullName(key.table)} ({key.columns.join(", ")}) →
+            </span>
+          </div>
+        ))}
+      </Section>
+    </>
+  );
+}
+
+/** Columns, indexes and relations of the table of the active tab. */
+export function StructurePanel({ tab }: { tab: Tab }) {
+  const describe = useTabs((state) => state.describe);
+  const { id, table, session, structure } = tab;
+  // The same structure the Structure view of the tab shows, read once.
+  useEffect(() => {
+    if (table && session && !structure) void describe(id);
+  }, [table, session, structure, describe, id]);
+  if (!table || !structure) return null;
+
+  return (
+    <section aria-label="Structure" className="flex max-h-[45%] min-h-0 flex-col border-t">
+      <h2 className="px-3 pt-2 text-sm font-medium">Structure</h2>
+      <p className="truncate px-3 pb-1 text-xs text-muted-foreground" title={fullName(table)}>
+        {table.name}
+      </p>
+      <div className="min-h-0 overflow-auto pb-2">
+        {structure.status === "ready" ? (
+          <Summary {...structure.data} />
+        ) : (
+          <Structure structure={structure} retry={() => void describe(id)} />
+        )}
+      </div>
+    </section>
+  );
+}
