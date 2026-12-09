@@ -108,7 +108,13 @@ const stream = async (
 
 /** Rejects with `unconfirmed` until a destructive statement is sent as `confirmed`. */
 export const execute = (
-  args: Call & { sql: string; page: PageRequest; confirmed: boolean },
+  args: Call & {
+    sql: string;
+    page: PageRequest;
+    confirmed: boolean;
+    /** Null keeps the timeout of the connection; 0 removes the limit. */
+    timeoutSeconds: number | null;
+  },
   onEvent: (event: ResultEvent) => void,
 ) => stream("execute", args, onEvent);
 

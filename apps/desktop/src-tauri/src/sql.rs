@@ -1,6 +1,9 @@
 //! Commands of the PostgreSQL and SQLite sessions.
 
-use std::{path::PathBuf, time::Instant};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use dbee_core::{
     ChangeSet, Column, CsvImport, Error, ExecutionContext, ExportFormat, ExportSource, Metadata,
@@ -87,6 +90,16 @@ fn send(channel: &Channel<ResultEvent>, page: ResultPage, started: Instant) -> R
     })
 }
 
+// `None` keeps the timeout of the connection and `Some(0)` removes the limit,
+// so the editor can change it for one statement without saving the connection.
+fn statement_context(session: &Session, timeout_seconds: Option<u32>) -> ExecutionContext {
+    match timeout_seconds {
+        None => session.settings.query_context(),
+        Some(0) => ExecutionContext::with_timeout(None),
+        Some(seconds) => ExecutionContext::with_timeout(Some(Duration::from_secs(seconds.into()))),
+    }
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn execute(
@@ -96,10 +109,11 @@ pub(crate) async fn execute(
     sql: String,
     page: PageRequest,
     confirmed: bool,
+    timeout_seconds: Option<u32>,
     on_result: Channel<ResultEvent>,
 ) -> Result<()> {
     let session = state.session(&session)?;
-    let running = state.begin(&operation, session.settings.query_context());
+    let running = state.begin(&operation, statement_context(&session, timeout_seconds));
     let started = Instant::now();
     let outcome = session
         .execute(&sql, page, confirmed, &running.context)
