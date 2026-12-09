@@ -1,81 +1,135 @@
-/** English copy of the landing page. It is the source of truth for the `Messages` shape. */
+/**
+ * English copy of the landing page. It is the source of truth for the `Messages` shape.
+ * Support values are `true`, `false`, `null` (does not apply) or a short note.
+ */
 export const landing = {
   meta: {
-    title: "dbee: a minimal database client",
-    description: "A minimal, fast, local-first desktop client for PostgreSQL, SQLite and Redis.",
+    title: "dbee: a desktop client for PostgreSQL, SQLite and Redis",
+    description:
+      "A native desktop client for PostgreSQL, SQLite and Redis. Rust core, no account, passwords in your OS keychain.",
   },
   nav: {
-    anatomy: "anatomy",
-    window: "the window",
-    limits: "limits",
-    github: "github",
+    support: "Support",
+    features: "Features",
     download: "Download",
+    github: "GitHub",
     language: "Language",
   },
   hero: {
-    title: "Query first.",
-    subtitle: "Everything else, later.",
-    lead: "A minimal desktop client for PostgreSQL, SQLite and Redis. Local-first, with a Rust core.",
-    download: "Download dbee",
-    source: "Read the source",
-  },
-  anatomy: {
-    label: "ANATOMY OF A QUERY",
-    title: "Five steps. Each one built so it cannot hurt you.",
-    steps: [
-      {
-        title: "Connect",
-        body: "Passwords go to the OS keychain and nowhere else. TLS and SSH tunnels are built in.",
-      },
-      {
-        title: "Write",
-        body: "An SQL editor that completes table and column names from your schema.",
-      },
-      {
-        title: "Run",
-        body: "Every operation can be cancelled. Group statements in a transaction and commit or roll back.",
-      },
-      {
-        title: "Read",
-        body: "A virtualized grid draws only what is on screen. Filter, sort and export a whole table.",
-      },
-      {
-        title: "Change",
-        body: "Edit cells in place, review the SQL, then apply. Destructive statements ask first, and read-only connections refuse writes.",
-      },
-    ],
+    status: "Early development · Source-available ·",
+    license: "Apache 2.0 + Commons Clause",
+    title: "A desktop client for PostgreSQL, SQLite and Redis.",
+    lead: "Native window, Rust core, no account. Passwords stay in your OS keychain, results load one page at a time, and nothing writes to your database until you have read the SQL.",
+    download: "Download",
+    source: "Source on GitHub",
   },
   window: {
-    label: "THE WINDOW",
-    title: "This is all of it.",
+    label: "The dbee window",
   },
-  limits: {
-    label: "LIMITS",
-    title: "A short list of refusals.",
-    neverLabel: "NEVER",
-    alwaysLabel: "ALWAYS",
-    never: [
-      "Ask you to sign up",
-      "Store a password in a file",
-      "Load a whole table into memory",
-      "Run a destructive statement without asking",
+  support: {
+    title: "What works on each engine",
+    note: "Three engines, each with its own driver. No generic layer that does all of them halfway.",
+    feature: "Feature",
+    yes: "Yes",
+    no: "No",
+    notApplicable: "Does not apply",
+    rows: [
+      { feature: "TLS, through rustls", postgres: true, sqlite: null, redis: true },
+      { feature: "SSH tunnel", postgres: true, sqlite: null, redis: true },
+      { feature: "Import a connection URL", postgres: true, sqlite: true, redis: true },
+      { feature: "Read-only connection", postgres: true, sqlite: true, redis: true },
+      {
+        feature: "Schema or key explorer",
+        postgres: "Tables, views, indexes",
+        sqlite: "Tables, views, indexes",
+        redis: "Pattern search",
+      },
+      {
+        feature: "Editor with autocomplete",
+        postgres: true,
+        sqlite: true,
+        redis: "Command console",
+      },
+      { feature: "Cancel a running query", postgres: true, sqlite: true, redis: true },
+      {
+        feature: "Edit in place, preview, commit",
+        postgres: true,
+        sqlite: true,
+        redis: "Per type",
+      },
+      { feature: "Transactions", postgres: true, sqlite: true, redis: false },
+      { feature: "Export CSV and JSON", postgres: true, sqlite: true, redis: false },
+      { feature: "Import CSV", postgres: true, sqlite: true, redis: false },
+      { feature: "TTL management", postgres: null, sqlite: null, redis: true },
     ],
-    always: [
-      "Keep secrets in the OS keychain",
-      "Load results one page at a time",
-      "Work from the keyboard",
-      "Check for updates, and only that",
+    redisTypes: "Redis types: String, Hash, List, Set, Sorted set, Stream.",
+  },
+  timeline: {
+    title: "Each feature, as it looks in the app",
+    lead: "Built from the same components as the desktop app, with its own copy. No renders, no screenshots from a future version.",
+    items: [
+      {
+        title: "Connect in one paste",
+        body: "Paste a postgres:// or redis:// URL and the form fills itself. Test before you save, reach private hosts through an SSH tunnel, and mark production read-only.",
+        facts: ["TLS up to verify full", "SSH password or key", "Secrets in the OS keychain"],
+      },
+      {
+        title: "Notices a changed server",
+        body: "A new SSH host is approved by its fingerprint. If a known host later presents a different key, dbee refuses to connect: there is no button to click through.",
+        facts: ["SHA256 fingerprint", "Changed key: refused"],
+      },
+      {
+        title: "Write, run, cancel",
+        body: "The editor completes tables and columns from your schema. Any statement can be cancelled, each connection can set a query timeout, and transactions are explicit.",
+        facts: ["⌘↵", "Query timeout", "BEGIN · COMMIT · ROLLBACK"],
+      },
+      {
+        title: "Filter the whole table",
+        body: "Filters and sorting run on the server, over every row, and results come back one page at a time. Export everything to CSV or JSON, or import a CSV.",
+        facts: ["Paged results", "Virtualized grid", "CSV · JSON"],
+      },
+      {
+        title: "Read the SQL before it runs",
+        body: "Edit cells, add rows, delete rows. Nothing reaches the database until you review the generated statements and commit them together, and a row someone else changed meanwhile is left alone.",
+        facts: ["Values as parameters", "Only if the row is unchanged", "One transaction"],
+      },
+      {
+        title: "Asks before it destroys",
+        body: "DELETE, DROP, TRUNCATE, ALTER … DROP and UPDATE without WHERE stop and ask. On a read-only connection, writes are refused by the session itself.",
+        facts: ["8 kinds detected", "Redis commands too"],
+      },
+      {
+        title: "Redis, by type",
+        body: "Browse keys with SCAN, never KEYS. Read and edit strings, hashes, lists, sets, sorted sets and streams, set a TTL, or drop to the console.",
+        facts: ["Pattern search", "TTL", "Command console"],
+      },
+      {
+        title: "Everything is a keystroke away",
+        body: "One palette for connections and actions, a history of every statement per connection, and a key for each action in the app.",
+        facts: ["⌘K", "⌘⇧H", "⌘."],
+      },
     ],
   },
-  cta: {
-    title: "Start with",
-    accent: "a query.",
-    download: "Download dbee",
-    platforms: "macOS · Windows · Linux",
+  download: {
+    title: "Point it at a database you already run.",
+    lead: "No account and nothing to configure first. Free to use, including at work. Pick your platform and the installer you prefer.",
+    status: "Early development ·",
+    releases: "All releases",
+    files: {
+      appleSilicon: "Apple Silicon",
+      intel: "Intel",
+      installer: "Installer",
+      msi: "Windows Installer",
+      appImage: "AppImage",
+      deb: "Debian, Ubuntu",
+      rpm: "Fedora, openSUSE",
+    },
   },
   footer: {
     github: "GitHub",
     releases: "Releases",
     license: "License",
+    licenseName: "Apache 2.0 + Commons Clause",
+    createdBy: "Created by",
   },
 };

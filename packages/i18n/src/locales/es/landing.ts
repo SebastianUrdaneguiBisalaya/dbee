@@ -3,82 +3,132 @@ import type { Messages } from "../../types";
 /** Spanish copy of the landing page. */
 export const landing: Messages["landing"] = {
   meta: {
-    title: "dbee: un cliente de bases de datos minimalista",
+    title: "dbee: un cliente de escritorio para PostgreSQL, SQLite y Redis",
     description:
-      "Un cliente de escritorio minimalista, rápido y local para PostgreSQL, SQLite y Redis.",
+      "Un cliente de escritorio nativo para PostgreSQL, SQLite y Redis. Núcleo en Rust, sin cuenta, contraseñas en el llavero del sistema.",
   },
   nav: {
-    anatomy: "anatomía",
-    window: "la ventana",
-    limits: "límites",
-    github: "github",
+    support: "Soporte",
+    features: "Funciones",
     download: "Descargar",
+    github: "GitHub",
     language: "Idioma",
   },
   hero: {
-    title: "Primero, la query.",
-    subtitle: "Todo lo demás, después.",
-    lead: "Un cliente de escritorio minimalista para PostgreSQL, SQLite y Redis. Local primero, con núcleo en Rust.",
-    download: "Descargar dbee",
-    source: "Ver el código",
-  },
-  anatomy: {
-    label: "ANATOMÍA DE UNA QUERY",
-    title: "Cinco pasos. Cada uno hecho para que no te haga daño.",
-    steps: [
-      {
-        title: "Conectar",
-        body: "Las contraseñas van al llavero del sistema y a ningún otro lugar. TLS y túneles SSH ya vienen incluidos.",
-      },
-      {
-        title: "Escribir",
-        body: "Un editor SQL que completa nombres de tablas y columnas a partir de tu esquema.",
-      },
-      {
-        title: "Ejecutar",
-        body: "Toda operación se puede cancelar. Agrupa sentencias en una transacción y confirma o revierte.",
-      },
-      {
-        title: "Leer",
-        body: "Una grilla virtualizada dibuja solo lo que se ve. Filtra, ordena y exporta una tabla completa.",
-      },
-      {
-        title: "Cambiar",
-        body: "Edita celdas en su sitio, revisa el SQL y luego aplica. Las sentencias destructivas preguntan antes, y las conexiones de solo lectura rechazan escrituras.",
-      },
-    ],
+    status: "En desarrollo temprano · Código disponible ·",
+    license: "Apache 2.0 + Commons Clause",
+    title: "Un cliente de escritorio para PostgreSQL, SQLite y Redis.",
+    lead: "Ventana nativa, núcleo en Rust, sin cuenta. Las contraseñas quedan en el llavero del sistema, los resultados cargan página a página y nada se escribe en tu base de datos hasta que hayas leído el SQL.",
+    download: "Descargar",
+    source: "Código en GitHub",
   },
   window: {
-    label: "LA VENTANA",
-    title: "Esto es todo.",
+    label: "La ventana de dbee",
   },
-  limits: {
-    label: "LÍMITES",
-    title: "Una lista corta de negativas.",
-    neverLabel: "NUNCA",
-    alwaysLabel: "SIEMPRE",
-    never: [
-      "Pedirte que te registres",
-      "Guardar una contraseña en un archivo",
-      "Cargar una tabla entera en memoria",
-      "Ejecutar una sentencia destructiva sin preguntar",
+  support: {
+    title: "Qué funciona en cada motor",
+    note: "Tres motores, cada uno con su propio driver. Sin una capa genérica que los haga todos a medias.",
+    feature: "Función",
+    yes: "Sí",
+    no: "No",
+    notApplicable: "No aplica",
+    rows: [
+      { feature: "TLS, con rustls", postgres: true, sqlite: null, redis: true },
+      { feature: "Túnel SSH", postgres: true, sqlite: null, redis: true },
+      { feature: "Importar una URL de conexión", postgres: true, sqlite: true, redis: true },
+      { feature: "Conexión de solo lectura", postgres: true, sqlite: true, redis: true },
+      {
+        feature: "Explorador de esquema o claves",
+        postgres: "Tablas, vistas, índices",
+        sqlite: "Tablas, vistas, índices",
+        redis: "Búsqueda por patrón",
+      },
+      {
+        feature: "Editor con autocompletado",
+        postgres: true,
+        sqlite: true,
+        redis: "Consola de comandos",
+      },
+      { feature: "Cancelar una query en curso", postgres: true, sqlite: true, redis: true },
+      {
+        feature: "Editar en sitio, revisar, confirmar",
+        postgres: true,
+        sqlite: true,
+        redis: "Por tipo",
+      },
+      { feature: "Transacciones", postgres: true, sqlite: true, redis: false },
+      { feature: "Exportar CSV y JSON", postgres: true, sqlite: true, redis: false },
+      { feature: "Importar CSV", postgres: true, sqlite: true, redis: false },
+      { feature: "Gestión de TTL", postgres: null, sqlite: null, redis: true },
     ],
-    always: [
-      "Guardar los secretos en el llavero del sistema",
-      "Cargar los resultados de a una página",
-      "Funcionar desde el teclado",
-      "Buscar actualizaciones, y solo eso",
+    redisTypes: "Tipos de Redis: String, Hash, List, Set, Sorted set, Stream.",
+  },
+  timeline: {
+    title: "Cada función, tal como se ve en la app",
+    lead: "Hecho con los mismos componentes que la app de escritorio y con sus propios textos. Sin renders ni capturas de una versión futura.",
+    items: [
+      {
+        title: "Conecta pegando una URL",
+        body: "Pega una URL postgres:// o redis:// y el formulario se completa solo. Prueba antes de guardar, llega a hosts privados por un túnel SSH y marca producción como solo lectura.",
+        facts: ["TLS hasta verify full", "SSH con contraseña o clave", "Secretos en el llavero"],
+      },
+      {
+        title: "Detecta un servidor cambiado",
+        body: "Un host SSH nuevo se aprueba por su huella. Si un host conocido presenta después otra clave, dbee se niega a conectar: no hay botón para saltárselo.",
+        facts: ["Huella SHA256", "Clave cambiada: rechazada"],
+      },
+      {
+        title: "Escribe, ejecuta, cancela",
+        body: "El editor completa tablas y columnas desde tu esquema. Cualquier sentencia se puede cancelar, cada conexión puede fijar un tiempo límite y las transacciones son explícitas.",
+        facts: ["⌘↵", "Tiempo límite", "BEGIN · COMMIT · ROLLBACK"],
+      },
+      {
+        title: "Filtra la tabla entera",
+        body: "Los filtros y el orden se aplican en el servidor, sobre todas las filas, y los resultados llegan página a página. Exporta todo a CSV o JSON, o importa un CSV.",
+        facts: ["Resultados paginados", "Grilla virtualizada", "CSV · JSON"],
+      },
+      {
+        title: "Lee el SQL antes de ejecutarlo",
+        body: "Edita celdas, añade filas, borra filas. Nada llega a la base de datos hasta que revisas las sentencias generadas y las confirmas juntas, y una fila que otro cambió mientras tanto no se toca.",
+        facts: ["Valores como parámetros", "Solo si la fila no cambió", "Una transacción"],
+      },
+      {
+        title: "Pregunta antes de destruir",
+        body: "DELETE, DROP, TRUNCATE, ALTER … DROP y UPDATE sin WHERE se detienen y preguntan. En una conexión de solo lectura, la propia sesión rechaza las escrituras.",
+        facts: ["8 tipos detectados", "También comandos de Redis"],
+      },
+      {
+        title: "Redis, por tipo",
+        body: "Recorre las claves con SCAN, nunca con KEYS. Lee y edita strings, hashes, lists, sets, sorted sets y streams, fija un TTL o usa la consola.",
+        facts: ["Búsqueda por patrón", "TTL", "Consola de comandos"],
+      },
+      {
+        title: "Todo a una tecla",
+        body: "Una paleta para conexiones y acciones, un historial de cada sentencia por conexión y un atajo para cada acción de la app.",
+        facts: ["⌘K", "⌘⇧H", "⌘."],
+      },
     ],
   },
-  cta: {
-    title: "Empieza con",
-    accent: "una query.",
-    download: "Descargar dbee",
-    platforms: "macOS · Windows · Linux",
+  download: {
+    title: "Apúntalo a una base de datos que ya usas.",
+    lead: "Sin cuenta y sin nada que configurar antes. Gratis, también en el trabajo. Elige tu sistema y el instalador que prefieras.",
+    status: "En desarrollo temprano ·",
+    releases: "Todas las versiones",
+    files: {
+      appleSilicon: "Apple Silicon",
+      intel: "Intel",
+      installer: "Instalador",
+      msi: "Windows Installer",
+      appImage: "AppImage",
+      deb: "Debian, Ubuntu",
+      rpm: "Fedora, openSUSE",
+    },
   },
   footer: {
     github: "GitHub",
     releases: "Versiones",
     license: "Licencia",
+    licenseName: "Apache 2.0 + Commons Clause",
+    createdBy: "Creado por",
   },
 };

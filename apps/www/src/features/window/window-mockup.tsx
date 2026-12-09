@@ -54,7 +54,13 @@ import { Switch } from "@dbee/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 import { cn } from "@dbee/ui/lib/utils";
 
+import { ScaleToFit } from "./scale-to-fit";
+
 const COLUMN_WIDTH = 180;
+
+/** The size the window is drawn at, before it is scaled to the page. */
+const WINDOW_WIDTH = 1180;
+const WINDOW_HEIGHT = 760;
 
 /** The copy of the app, in the language of the page. */
 type Copy = { t: Messages["desktop"] };
@@ -616,8 +622,12 @@ export function WindowMockup({ locale }: { locale: Locale }) {
   // Resolved here: the copy has functions, which cannot be passed from the server.
   const t = getMessages(locale).desktop;
   return (
-    <div className="overflow-x-auto rounded-xl border bg-background shadow-2xl">
-      <div aria-hidden inert className="flex h-[760px] min-w-[1180px] flex-col overflow-hidden">
+    <ScaleToFit width={WINDOW_WIDTH} height={WINDOW_HEIGHT}>
+      <div
+        aria-hidden
+        inert
+        className="flex size-full flex-col overflow-hidden rounded-xl border bg-background"
+      >
         <Header t={t} />
         <div className="flex min-h-0 flex-1">
           <Rail t={t} />
@@ -640,6 +650,6 @@ export function WindowMockup({ locale }: { locale: Locale }) {
           </main>
         </div>
       </div>
-    </div>
+    </ScaleToFit>
   );
 }

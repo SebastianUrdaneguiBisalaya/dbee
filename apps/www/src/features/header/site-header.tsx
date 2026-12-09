@@ -1,5 +1,5 @@
 import { LocaleSwitcher } from "@/features/i18n/locale-switcher";
-import { releases, repository } from "@/lib/links";
+import { repository } from "@/lib/links";
 
 import type { Messages } from "@dbee/i18n";
 import { buttonVariants } from "@dbee/ui/components/button";
@@ -7,30 +7,37 @@ import { buttonVariants } from "@dbee/ui/components/button";
 /** Brand, section links, language switch and the download button. */
 export function SiteHeader({ nav }: { nav: Messages["landing"]["nav"] }) {
   return (
-    <header className="border-b">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-8 py-4">
-        <a href="#top" className="flex items-center gap-2 font-heading text-xl font-bold">
-          <img src="/dbee-logo.png" alt="" className="size-6" />
+    <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-6 px-6">
+        <a href="#top" className="flex items-center gap-2.5 font-heading text-lg font-bold">
+          <img src="/dbee-logo.png" alt="" className="size-8" />
           dbee
         </a>
-        <nav className="flex flex-wrap items-center gap-6 font-mono text-sm text-muted-foreground">
-          <a href="#anatomy" className="hover:text-foreground">
-            {nav.anatomy}
+        <nav className="hidden items-center gap-6 text-sm text-muted-foreground md:flex">
+          <a href="#support" className="hover:text-foreground">
+            {nav.support}
           </a>
-          <a href="#window" className="hover:text-foreground">
-            {nav.window}
+          <a href="#features" className="hover:text-foreground">
+            {nav.features}
           </a>
-          <a href="#limits" className="hover:text-foreground">
-            {nav.limits}
-          </a>
-          <a href={repository} className="hover:text-foreground">
-            {nav.github}
-          </a>
-          <LocaleSwitcher label={nav.language} />
-          <a href={releases} className={buttonVariants()}>
+          <a href="#download" className="hover:text-foreground">
             {nav.download}
           </a>
+          <a
+            href={repository}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-foreground"
+          >
+            {nav.github}
+          </a>
         </nav>
+        <div className="flex items-center gap-3">
+          <LocaleSwitcher label={nav.language} />
+          <a href="#download" className={buttonVariants()}>
+            {nav.download}
+          </a>
+        </div>
       </div>
     </header>
   );
