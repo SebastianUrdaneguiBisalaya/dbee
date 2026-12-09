@@ -140,6 +140,12 @@ export const applyChanges = (args: Call & { changes: ChangeSet }) =>
 export const listDatabases = (args: Call) => invoke<string[]>("list_databases", args);
 
 /** `system` adds PostgreSQL's own schemas. */
+/** The schema unqualified names resolve to; null in SQLite, which has none. */
+export const currentSchema = (args: Call) => invoke<string | null>("current_schema", args);
+
+/** Makes unqualified names of the session resolve to `schema`. PostgreSQL only. */
+export const setSchema = (args: Call & { schema: string }) => invoke<void>("set_schema", args);
+
 export const listSchemas = (args: Call & { system: boolean }) =>
   invoke<string[]>("list_schemas", args);
 

@@ -36,6 +36,18 @@ pub(crate) async fn list_schemas(client: &Client) -> Result<Vec<String>, Error> 
     .await
 }
 
+pub(crate) async fn current_schema(client: &Client) -> Result<Option<String>, Error> {
+    let rows = client.query_typed("SELECT current_schema()", &[]).await?;
+    rows.first().map_or(Ok(None), |row| row.try_get(0))
+}
+
+// `false` keeps it for the session instead of the current transaction.
+pub(crate) async fn set_search_path(client: &Client, path: &str) -> Result<(), Error> {
+    let sql = "SELECT set_config('search_path', $1, false)";
+    client.query_typed(sql, &[(&path, Type::TEXT)]).await?;
+    Ok(())
+}
+
 // PostgreSQL's own schemas, without the temporary ones of each session.
 const SYSTEM: &str = r"(n.nspname = 'information_schema' OR n.nspname LIKE 'pg\_%')
     AND n.nspname NOT LIKE 'pg\_temp\_%' AND n.nspname NOT LIKE 'pg\_toast\_temp\_%'";

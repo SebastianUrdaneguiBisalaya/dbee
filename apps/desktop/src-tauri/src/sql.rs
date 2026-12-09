@@ -226,6 +226,42 @@ pub(crate) async fn list_databases(
     }
 }
 
+// SQLite resolves unqualified names to `temp`, then `main`, then the attached
+// databases, and cannot change that order: it has no default schema.
+#[tauri::command]
+pub(crate) async fn current_schema(
+    state: State<'_, AppState>,
+    operation: String,
+    session: String,
+) -> Result<Option<String>> {
+    let session = state.session(&session)?;
+    let running = state.begin(&operation, ExecutionContext::default());
+    match &session.database {
+        Database::Postgres(driver) => driver.current_schema(&running.context).await,
+        Database::Sqlite(_) => Ok(None),
+        Database::Redis(_) => Err(Error::InvalidInput {
+            message: "Redis does not speak SQL".into(),
+        }),
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn set_schema(
+    state: State<'_, AppState>,
+    operation: String,
+    session: String,
+    schema: String,
+) -> Result<()> {
+    let session = state.session(&session)?;
+    let running = state.begin(&operation, ExecutionContext::default());
+    match &session.database {
+        Database::Postgres(driver) => driver.set_schema(&schema, &running.context).await,
+        _ => Err(Error::InvalidInput {
+            message: "only PostgreSQL has a default schema".into(),
+        }),
+    }
+}
+
 // SQLite names its schemas in `list_tables`. `system` adds PostgreSQL's own.
 #[tauri::command]
 pub(crate) async fn list_schemas(

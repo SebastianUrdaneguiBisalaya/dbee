@@ -25,6 +25,8 @@
     "allow-apply-changes",
     "allow-list-databases",
     "allow-list-schemas",
+    "allow-current-schema",
+    "allow-set-schema",
     "allow-list-tables",
     "allow-describe-table",
     "allow-referencing-keys",
