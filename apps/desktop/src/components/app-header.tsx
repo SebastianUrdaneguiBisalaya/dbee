@@ -1,5 +1,6 @@
 import { History, Moon, Search, Settings, Sun } from "lucide-react";
 
+import { CurrentConnection } from "#components/connections/current";
 import { isMac, modifier } from "#lib/platform";
 import { Button } from "@dbee/ui/components/button";
 import { Kbd } from "@dbee/ui/components/kbd";
@@ -23,6 +24,8 @@ export function AppHeader() {
     >
       <img src={logo} alt="" className="pointer-events-none size-5" />
       <span className="pointer-events-none font-heading text-sm font-semibold">dbee</span>
+      <div data-tauri-drag-region className="h-full flex-1" />
+      <CurrentConnection />
       <div data-tauri-drag-region className="h-full flex-1" />
       {/* Enabled by the command palette, history and settings features. */}
       <Button

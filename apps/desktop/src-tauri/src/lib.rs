@@ -21,6 +21,7 @@ use tauri::Manager;
 /// Returns an error if Tauri cannot start the application.
 pub fn run() -> tauri::Result<()> {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let directory = app.path().app_data_dir()?;
             app.manage(state::AppState::open(&directory)?);

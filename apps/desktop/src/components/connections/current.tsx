@@ -1,0 +1,60 @@
+import { ChevronDown, Lock } from "lucide-react";
+
+import { databaseNames } from "#components/connections/database-icon";
+import { colorClasses } from "#lib/colors";
+import { Badge } from "@dbee/ui/components/badge";
+import { Button } from "@dbee/ui/components/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@dbee/ui/components/dropdown-menu";
+import { cn } from "@dbee/ui/lib/utils";
+
+import { useConnections } from "../../stores/connections";
+
+/** The selected connection in the header, with the actions reachable by keyboard. */
+export function CurrentConnection() {
+  const connection = useConnections((state) =>
+    state.connections.find(({ id }) => id === state.selected),
+  );
+  const open = useConnections((state) => connection && state.links[connection.id] !== undefined);
+  const disconnect = useConnections((state) => state.disconnect);
+  if (!connection) return null;
+  const { id, name, color, params, readOnly } = connection;
+
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="min-w-0" />}>
+          {color && <span className={cn("size-2 shrink-0 rounded-full", colorClasses[color])} />}
+          <span className="truncate">
+            {name} · {databaseNames[params.kind]}
+          </span>
+          <ChevronDown data-icon="inline-end" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent>
+          {open && (
+            <DropdownMenuItem onClick={() => void disconnect(id)}>Disconnect</DropdownMenuItem>
+          )}
+          <DropdownMenuItem onClick={() => useConnections.setState({ editing: connection })}>
+            Edit
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => useConnections.setState({ deleting: connection })}
+          >
+            Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {readOnly && (
+        <Badge variant="outline">
+          <Lock data-icon="inline-start" />
+          Read-only
+        </Badge>
+      )}
+    </div>
+  );
+}

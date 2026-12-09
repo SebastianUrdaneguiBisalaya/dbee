@@ -1,0 +1,84 @@
+import { Plus } from "lucide-react";
+
+import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
+import { colorClasses } from "#lib/colors";
+import { Button } from "@dbee/ui/components/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@dbee/ui/components/context-menu";
+import { cn } from "@dbee/ui/lib/utils";
+
+import { useConnections } from "../../stores/connections";
+
+/** One button per saved connection. Right click for more actions. */
+export function ConnectionRail() {
+  const { connections, links, selected, open, disconnect } = useConnections();
+
+  return (
+    <nav
+      aria-label="Connections"
+      className="flex w-14 shrink-0 flex-col items-center gap-2 overflow-y-auto border-r bg-sidebar py-2"
+    >
+      {connections.map((connection) => {
+        const { id, name, color, params } = connection;
+        const connected = links[id]?.status === "connected";
+        const label = `${name} · ${databaseNames[params.kind]}`;
+        return (
+          <ContextMenu key={id}>
+            <ContextMenuTrigger
+              render={
+                <button
+                  type="button"
+                  title={label}
+                  aria-label={connected ? `${label}, connected` : label}
+                  aria-current={selected === id}
+                  onClick={() => void open(id)}
+                />
+              }
+              className="relative flex size-10 shrink-0 items-center justify-center rounded-lg border border-transparent outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-current:border-border aria-current:bg-muted"
+            >
+              <DatabaseIcon
+                kind={params.kind}
+                className={cn("size-5", !connected && "opacity-50 grayscale")}
+              />
+              {color && (
+                <span
+                  className={cn(
+                    "absolute right-1 bottom-1 size-2 rounded-full",
+                    colorClasses[color],
+                  )}
+                />
+              )}
+            </ContextMenuTrigger>
+            <ContextMenuContent>
+              {links[id] && (
+                <ContextMenuItem onClick={() => void disconnect(id)}>Disconnect</ContextMenuItem>
+              )}
+              <ContextMenuItem onClick={() => useConnections.setState({ editing: connection })}>
+                Edit
+              </ContextMenuItem>
+              <ContextMenuItem
+                variant="destructive"
+                onClick={() => useConnections.setState({ deleting: connection })}
+              >
+                Delete
+              </ContextMenuItem>
+            </ContextMenuContent>
+          </ContextMenu>
+        );
+      })}
+      <Button
+        variant="outline"
+        size="icon-lg"
+        aria-label="New connection"
+        title="New connection"
+        onClick={() => useConnections.setState({ editing: "new" })}
+      >
+        <Plus />
+      </Button>
+    </nav>
+  );
+}
