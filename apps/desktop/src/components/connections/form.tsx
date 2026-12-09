@@ -21,6 +21,7 @@ import { errorMessage } from "#lib/errors";
 import { Button } from "@dbee/ui/components/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -73,11 +74,10 @@ export function ConnectionDialog() {
   return (
     // An accidental click outside must not discard what was typed.
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && closeDialog()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{connection ? "Edit connection" : "New connection"}</DialogTitle>
         </DialogHeader>
-        {!connection && <UrlImport />}
         <ConnectionForm key={connection?.id ?? "new"} connection={connection} close={closeDialog} />
       </DialogContent>
     </Dialog>
@@ -110,6 +110,12 @@ function UrlImport() {
           placeholder="postgres://… or redis://…"
           value={url}
           onChange={(event) => setUrl(event.target.value)}
+          // Enter would otherwise save the form around it.
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            if (url) void importUrl();
+          }}
         />
         <Button type="button" variant="outline" disabled={!url} onClick={() => void importUrl()}>
           Import
@@ -181,25 +187,34 @@ function ConnectionForm({
 
   return (
     <FormProvider {...form}>
-      <form onSubmit={(event) => void save(event)} noValidate>
-        <FieldGroup>
-          <KindPicker />
-          <TextField name="name" label="Name" required />
-          <ColorPicker />
-          {kind === "sqlite" ? (
-            <FileField name="path" label="Database file" required />
-          ) : (
-            <ServerFields secrets={secrets} />
-          )}
-          <SwitchField name="readOnly" label="Read-only" />
-          <Timeout />
-          {status && (
-            <output className={cn("block text-sm", status.type === "error" && "text-destructive")}>
-              {status.message}
-            </output>
-          )}
-        </FieldGroup>
-        <DialogFooter className="mt-4">
+      <form
+        onSubmit={(event) => void save(event)}
+        noValidate
+        className="flex min-h-0 flex-col gap-4"
+      >
+        <DialogBody className="flex flex-col gap-4">
+          {!connection && <UrlImport />}
+          <FieldGroup className="shrink-0">
+            <KindPicker />
+            <TextField name="name" label="Name" required />
+            <ColorPicker />
+            {kind === "sqlite" ? (
+              <FileField name="path" label="Database file" required />
+            ) : (
+              <ServerFields secrets={secrets} />
+            )}
+            <SwitchField name="readOnly" label="Read-only" />
+            <Timeout />
+            {status && (
+              <output
+                className={cn("block text-sm", status.type === "error" && "text-destructive")}
+              >
+                {status.message}
+              </output>
+            )}
+          </FieldGroup>
+        </DialogBody>
+        <DialogFooter>
           {testing ? (
             <Button type="button" variant="outline" onClick={() => void cancelOperation(testing)}>
               <Spinner data-icon="inline-start" />

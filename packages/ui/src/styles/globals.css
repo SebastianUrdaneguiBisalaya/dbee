@@ -116,4 +116,16 @@
   body {
     @apply bg-background font-sans text-foreground;
   }
+
+  /* The wide scrollbars of Windows and Linux crowd the content. */
+  * {
+    scrollbar-width: thin;
+  }
+
+  :is(button, [role="button"], [role="tab"], [role="switch"], [role="checkbox"]):not(
+      :disabled,
+      [data-disabled]
+    ) {
+    cursor: pointer;
+  }
 }

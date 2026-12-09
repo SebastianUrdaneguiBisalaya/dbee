@@ -28,12 +28,12 @@ export function HostKeyDialog() {
           <AlertDialogTitle>
             {changed ? "The SSH host key changed" : "Unknown SSH host"}
           </AlertDialogTitle>
-          <AlertDialogDescription>
-            {changed
-              ? `${error.host}:${error.port} presented a different key than before. Someone may be intercepting the connection, so dbee will not connect.`
-              : `${error.host}:${error.port} is new. Trust it only if this fingerprint matches the server's.`}
-          </AlertDialogDescription>
         </AlertDialogHeader>
+        <AlertDialogDescription>
+          {changed
+            ? `${error.host}:${error.port} presented a different key than before. Someone may be intercepting the connection, so dbee will not connect.`
+            : `${error.host}:${error.port} is new. Trust it only if this fingerprint matches the server's.`}
+        </AlertDialogDescription>
         <code className="rounded-lg bg-muted p-2 text-xs break-all select-text">
           {error.fingerprint}
         </code>
@@ -72,10 +72,10 @@ export function DeleteConnectionDialog() {
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete “{deleting.name}”?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Its saved settings and secrets are removed. The database is not touched.
-          </AlertDialogDescription>
         </AlertDialogHeader>
+        <AlertDialogDescription>
+          Its saved settings and secrets are removed. The database is not touched.
+        </AlertDialogDescription>
         {error && <p className="text-sm text-destructive">{error}</p>}
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
