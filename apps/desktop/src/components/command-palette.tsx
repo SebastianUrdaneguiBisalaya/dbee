@@ -13,6 +13,7 @@ import {
 } from "@dbee/ui/components/command";
 
 import { useConnections } from "../stores/connections";
+import { useMessages } from "../stores/locale";
 import { usePalette } from "../stores/palette";
 import { showShortcuts, toggleHistory } from "../stores/panels";
 import { useTheme } from "../stores/theme";
@@ -26,15 +27,16 @@ const run = (action: () => void) => () => {
 /** Search of connections and actions. */
 export function CommandPalette() {
   const connections = useConnections((state) => state.connections);
+  const t = useMessages().app.palette;
 
   return (
     <CommandDialog open onOpenChange={(open) => usePalette.setState({ open })}>
       <Command>
-        <CommandInput placeholder="Search connections and actions…" />
+        <CommandInput placeholder={t.placeholder} />
         <CommandList>
-          <CommandEmpty>Nothing found.</CommandEmpty>
+          <CommandEmpty>{t.empty}</CommandEmpty>
           {connections.length > 0 && (
-            <CommandGroup heading="Connections">
+            <CommandGroup heading={t.connections}>
               {connections.map(({ id, name, params }) => (
                 <CommandItem
                   key={id}
@@ -48,30 +50,30 @@ export function CommandPalette() {
               ))}
             </CommandGroup>
           )}
-          <CommandGroup heading="Actions">
+          <CommandGroup heading={t.actions}>
             <CommandItem onSelect={run(() => useConnections.setState({ editing: "new" }))}>
               <Plus />
-              New connection
+              {t.newConnection}
             </CommandItem>
             <CommandItem onSelect={run(newQuery)}>
               <SquareTerminal />
-              New query
+              {t.newQuery}
             </CommandItem>
             <CommandItem onSelect={run(toggleHistory)}>
               <History />
-              Show or hide the history
+              {t.history}
             </CommandItem>
             <CommandItem onSelect={run(showShortcuts)}>
               <Keyboard />
-              Keyboard shortcuts
+              {t.shortcuts}
             </CommandItem>
             <CommandItem onSelect={run(() => void useUpdates.getState().check())}>
               <CircleArrowUp />
-              Check for updates
+              {t.updates}
             </CommandItem>
             <CommandItem onSelect={run(() => useTheme.getState().toggle())}>
               <SunMoon />
-              Switch theme
+              {t.theme}
             </CommandItem>
           </CommandGroup>
         </CommandList>

@@ -50,30 +50,15 @@ import {
 import { Separator } from "@dbee/ui/components/separator";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 
-import {
-  cancelOperation,
-  metadata as loadMetadata,
-  type Destructive,
-  type Metadata,
-} from "../../ipc";
+import { cancelOperation, metadata as loadMetadata, type Metadata } from "../../ipc";
 import { useConnections } from "../../stores/connections";
+import { useMessages } from "../../stores/locale";
 import { showsStatement, useTabs, type QueryState, type Split, type Tab } from "../../stores/tabs";
 
-const destroys: Record<Destructive, string> = {
-  delete: "It removes rows.",
-  drop: "It removes a table or another object.",
-  truncate: "It empties a table.",
-  updateAll: "It updates every row, because it has no WHERE.",
-  alterDrop: "It removes part of an object.",
-  replace: "It replaces existing rows.",
-  script: "It has several statements, which are not checked one by one.",
-  server: "It affects the server.",
-};
+type QueryMessages = ReturnType<typeof useMessages>["query"];
 
-const transactionLabels = { active: "In transaction", failed: "Transaction failed" };
-
-const seconds = (value: number) =>
-  value === 0 ? "No limit" : value % 60 === 0 ? `${value / 60}m` : `${value}s`;
+const seconds = (value: number, t: QueryMessages) =>
+  value === 0 ? t.noLimit : value % 60 === 0 ? `${value / 60}m` : `${value}s`;
 
 const limits = [5, 15, 30, 60, 300, 0];
 
@@ -84,9 +69,10 @@ function TimeoutSelect({ tab, editor }: { tab: Tab; editor: QueryState }) {
     (state) => state.connections.find(({ id }) => id === tab.connection)?.queryTimeoutSeconds,
   );
   const fallback = saved ?? 0;
+  const t = useMessages().query;
   const items = [
-    { value: "connection", label: `${seconds(fallback)} (connection)` },
-    ...limits.map((value) => ({ value: String(value), label: seconds(value) })),
+    { value: "connection", label: t.connectionTimeout(seconds(fallback, t)) },
+    ...limits.map((value) => ({ value: String(value), label: seconds(value, t) })),
   ];
   return (
     <Select
@@ -96,7 +82,7 @@ function TimeoutSelect({ tab, editor }: { tab: Tab; editor: QueryState }) {
         if (next) limit(tab.id, next === "connection" ? null : Number(next));
       }}
     >
-      <SelectTrigger size="sm" aria-label="Statement timeout" title="Statement timeout">
+      <SelectTrigger size="sm" aria-label={t.timeout} title={t.timeout}>
         <Timer />
         <SelectValue />
       </SelectTrigger>
@@ -111,20 +97,21 @@ function TimeoutSelect({ tab, editor }: { tab: Tab; editor: QueryState }) {
   );
 }
 
-const splits: { value: Split; label: string; icon: typeof Rows2 }[] = [
-  { value: "editor", label: "Editor only", icon: PanelTop },
-  { value: "both", label: "Editor and rows", icon: Rows2 },
-  { value: "results", label: "Rows only", icon: PanelBottom },
+const splits: { value: Split; icon: typeof Rows2 }[] = [
+  { value: "editor", icon: PanelTop },
+  { value: "both", icon: Rows2 },
+  { value: "results", icon: PanelBottom },
 ];
 
 /** Shows the editor, the rows or both. One of them is always pressed. */
 function SplitControl({ id, split }: { id: string; split: Split }) {
   const arrange = useTabs((state) => state.arrange);
+  const t = useMessages().query.split;
   return (
     <ToggleGroup
       size="sm"
       variant="outline"
-      aria-label="Layout"
+      aria-label={t.label}
       value={[split]}
       onValueChange={([next]) => {
         if (next === "both" || next === "editor" || next === "results") {
@@ -132,8 +119,8 @@ function SplitControl({ id, split }: { id: string; split: Split }) {
         }
       }}
     >
-      {splits.map(({ value, label, icon: Icon }) => (
-        <ToggleGroupItem key={value} value={value} aria-label={label} title={label}>
+      {splits.map(({ value, icon: Icon }) => (
+        <ToggleGroupItem key={value} value={value} aria-label={t[value]} title={t[value]}>
           <Icon />
         </ToggleGroupItem>
       ))}
@@ -150,11 +137,12 @@ const toggled = (split: Split, side: "editor" | "results"): Split => {
 function Results({ tab }: { tab: Tab }) {
   const load = useTabs((state) => state.load);
   const { page, error, table, loading } = tab;
+  const t = useMessages().query;
   return (
     <div className="flex h-full flex-col">
       {table && (
         <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1">
-          <span className="mr-auto text-xs text-muted-foreground">Rows of the statement</span>
+          <span className="mr-auto text-xs text-muted-foreground">{t.statementRows}</span>
           <Button
             variant="ghost"
             size="sm"
@@ -162,7 +150,7 @@ function Results({ tab }: { tab: Tab }) {
             onClick={() => void load(tab.id, 0)}
           >
             <ArrowLeft data-icon="inline-start" />
-            Back to {table.name}
+            {t.back(table.name)}
           </Button>
         </div>
       )}
@@ -197,6 +185,8 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
   const readable = ran && rowsAffected === null && (tab.page?.columns.length ?? 0) > 0;
   const busy = loading !== null;
   const statement = showsStatement(tab);
+  const t = useMessages();
+  const q = t.query;
 
   // Read again after a statement that may have changed the names.
   useEffect(() => {
@@ -256,9 +246,9 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
   return (
     <section ref={container} aria-label={editor.title} className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
-        <Button size="sm" disabled={busy} onClick={execute} title="Run the selection or everything">
+        <Button size="sm" disabled={busy} onClick={execute} title={q.runHint}>
           <Play data-icon="inline-start" />
-          Run
+          {q.run}
           <Kbd className="bg-transparent text-current">{keysOf("run")}</Kbd>
         </Button>
         <Button
@@ -268,7 +258,7 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
           onClick={() => loading && void cancelOperation(loading)}
         >
           <Ban data-icon="inline-start" />
-          Cancel
+          {t.common.cancel}
         </Button>
         <Separator orientation="vertical" className="h-4" />
         <Button
@@ -278,7 +268,7 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
           onClick={() => void transact(id, "begin")}
         >
           <Lock data-icon="inline-start" />
-          Begin
+          {q.begin}
         </Button>
         <Button
           variant="ghost"
@@ -287,7 +277,7 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
           onClick={() => void transact(id, "commit")}
         >
           <Check data-icon="inline-start" />
-          Commit
+          {q.commit}
         </Button>
         <Button
           variant="ghost"
@@ -296,7 +286,7 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
           onClick={() => void transact(id, "rollback")}
         >
           <RotateCcw data-icon="inline-start" />
-          Rollback
+          {q.rollback}
         </Button>
         {transaction !== "idle" && (
           <Badge variant={transaction === "failed" ? "destructive" : "secondary"}>
@@ -304,7 +294,7 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
               aria-hidden
               className={`size-1.5 rounded-full ${transaction === "failed" ? "bg-destructive" : "bg-primary"}`}
             />
-            {transactionLabels[transaction]}
+            {q.transaction[transaction]}
           </Badge>
         )}
         <TimeoutSelect tab={tab} editor={editor} />
@@ -360,19 +350,19 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
         <AlertDialog open onOpenChange={(open) => !open && useTabs.getState().dismiss(id)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Run this statement?</AlertDialogTitle>
+              <AlertDialogTitle>{q.confirmTitle}</AlertDialogTitle>
             </AlertDialogHeader>
-            <AlertDialogDescription>{destroys[confirm.reason]}</AlertDialogDescription>
+            <AlertDialogDescription>{q.destroys[confirm.reason]}</AlertDialogDescription>
             <pre className="max-h-40 overflow-auto rounded-lg bg-muted p-2 text-xs whitespace-pre-wrap select-text">
               {confirm.sql}
             </pre>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
                 onClick={() => void run(id, confirm.sql, 0, true)}
               >
-                Run
+                {q.run}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

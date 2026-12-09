@@ -13,6 +13,7 @@ import {
 import { cn } from "@dbee/ui/lib/utils";
 
 import { useConnections } from "../../stores/connections";
+import { useMessages } from "../../stores/locale";
 import { useTabs } from "../../stores/tabs";
 
 /** The selected connection in the header, with the actions reachable by keyboard. */
@@ -23,6 +24,7 @@ export function CurrentConnection() {
   const open = useConnections((state) => connection && state.links[connection.id] !== undefined);
   const disconnect = useConnections((state) => state.disconnect);
   const guard = useTabs((state) => state.guard);
+  const t = useMessages().common;
   if (!connection) return null;
   const { id, name, color, params, readOnly } = connection;
 
@@ -46,24 +48,24 @@ export function CurrentConnection() {
                 )
               }
             >
-              Disconnect
+              {t.disconnect}
             </DropdownMenuItem>
           )}
           <DropdownMenuItem onClick={() => useConnections.setState({ editing: connection })}>
-            Edit
+            {t.edit}
           </DropdownMenuItem>
           <DropdownMenuItem
             variant="destructive"
             onClick={() => useConnections.setState({ deleting: connection })}
           >
-            Delete
+            {t.delete}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       {readOnly && (
         <Badge variant="outline">
           <Lock data-icon="inline-start" />
-          Read-only
+          {t.readOnly}
         </Badge>
       )}
     </div>

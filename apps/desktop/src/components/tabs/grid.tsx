@@ -7,6 +7,7 @@ import type { Pending } from "#lib/changes";
 import { cn } from "@dbee/ui/lib/utils";
 
 import type { Sort, Value } from "../../ipc";
+import { useMessages } from "../../stores/locale";
 import type { Page, RowRef } from "../../stores/tabs";
 
 const ROW_HEIGHT = 28;
@@ -47,6 +48,7 @@ export function Grid({
   const numbers = numberWidth(page.offset + rows.length);
   const gutter = editing ? GUTTER_WIDTH : 0;
   const scroller = useRef<HTMLDivElement>(null);
+  const t = useMessages().tabs.grid;
   // The React Compiler is not used, so nothing memoizes what they return.
   // oxlint-disable-next-line react/incompatible-library
   const vertical = useVirtualizer({
@@ -89,7 +91,7 @@ export function Grid({
             style={{ height: ROW_HEIGHT }}
           >
             <th
-              aria-label="Row number"
+              aria-label={t.rowNumber}
               className="sticky left-0 z-20 block h-full border-r bg-muted"
               style={{ width: numbers + gutter }}
             />
@@ -108,7 +110,7 @@ export function Grid({
                   {column && onSort && (
                     <button
                       type="button"
-                      title={`${column.name} · ${column.typeName}. Shift to sort by several.`}
+                      title={t.sortHint(`${column.name} · ${column.typeName}`)}
                       onClick={(event) => onSort(column.name, event.shiftKey)}
                       className="flex size-full items-center gap-1 px-2 outline-none hover:bg-background/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
                     >
@@ -171,8 +173,8 @@ export function Grid({
                       {removable && (
                         <button
                           type="button"
-                          aria-label={deleted ? "Keep row" : "Delete row"}
-                          title={deleted ? "Keep row" : "Delete row"}
+                          aria-label={deleted ? t.keepRow : t.deleteRow}
+                          title={deleted ? t.keepRow : t.deleteRow}
                           onClick={() => editing.toggleDelete(row)}
                           className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
                         >

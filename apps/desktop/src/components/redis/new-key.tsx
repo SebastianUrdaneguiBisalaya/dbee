@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-import { FIELDS, INVALID_FIELDS } from "#components/redis/dialog";
 import { parseFields, parseScore } from "#lib/redis";
 import { Button } from "@dbee/ui/components/button";
 import {
@@ -22,23 +21,27 @@ import {
 import { Textarea } from "@dbee/ui/components/textarea";
 
 import type { ConnectionId, NewValue, Value } from "../../ipc";
+import { useMessages } from "../../stores/locale";
 import { useRedis } from "../../stores/redis";
 
 type Kind = NewValue["type"];
 
-const kinds: { value: Kind; label: string; inputs: string[] }[] = [
-  { value: "string", label: "String", inputs: ["Value"] },
-  { value: "hash", label: "Hash", inputs: ["Field", "Value"] },
-  { value: "list", label: "List", inputs: ["Element"] },
-  { value: "set", label: "Set", inputs: ["Member"] },
-  { value: "sortedSet", label: "Sorted set", inputs: ["Member", "Score"] },
-  { value: "stream", label: "Stream", inputs: [FIELDS] },
+type RedisMessages = ReturnType<typeof useMessages>["redis"];
+type Input = keyof RedisMessages["inputs"];
+
+const kinds: { value: Kind; inputs: Input[] }[] = [
+  { value: "string", inputs: ["value"] },
+  { value: "hash", inputs: ["field", "value"] },
+  { value: "list", inputs: ["element"] },
+  { value: "set", inputs: ["member"] },
+  { value: "sortedSet", inputs: ["member", "score"] },
+  { value: "stream", inputs: ["fields"] },
 ];
 
 const text = (value: string): Value => ({ type: "text", value });
 
 // A string says why the inputs are not valid.
-const build = (kind: Kind, first: string, second: string): NewValue | string => {
+const build = (kind: Kind, first: string, second: string, t: RedisMessages): NewValue | string => {
   switch (kind) {
     case "string":
     case "list":
@@ -49,11 +52,11 @@ const build = (kind: Kind, first: string, second: string): NewValue | string => 
       return { type: kind, member: text(first) };
     case "sortedSet": {
       const score = parseScore(second);
-      return score ? { type: kind, member: text(first), score } : "The score is a number.";
+      return score ? { type: kind, member: text(first), score } : t.invalidScore;
     }
     case "stream": {
       const fields = parseFields(first);
-      return fields ? { type: kind, fields } : INVALID_FIELDS;
+      return fields ? { type: kind, fields } : t.invalidFields;
     }
   }
 };
@@ -66,11 +69,14 @@ export function NewKeyDialog({ id, close }: { id: ConnectionId; close: () => voi
   const [values, setValues] = useState(["", ""]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const t = useMessages();
+  const r = t.redis;
   const inputs = kinds.find(({ value }) => value === kind)?.inputs ?? [];
+  const items = kinds.map(({ value }) => ({ value, label: r.kinds[value] }));
 
   const submit = async () => {
     const [first = "", second = ""] = values;
-    const value = build(kind, first, second);
+    const value = build(kind, first, second, r);
     if (typeof value === "string") return setError(value);
     setBusy(true);
     const failure = await create(id, text(name), value);
@@ -83,11 +89,11 @@ export function NewKeyDialog({ id, close }: { id: ConnectionId; close: () => voi
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && !busy && close()}>
       <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>New key</DialogTitle>
+          <DialogTitle>{r.keys.newKey}</DialogTitle>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
           <Label className="flex flex-col items-stretch gap-1">
-            Name
+            {r.name}
             <Textarea
               className="max-h-24 font-mono"
               value={name}
@@ -95,7 +101,7 @@ export function NewKeyDialog({ id, close }: { id: ConnectionId; close: () => voi
             />
           </Label>
           <Select
-            items={kinds}
+            items={items}
             value={kind}
             onValueChange={(next) => {
               if (next === null) return;
@@ -104,20 +110,20 @@ export function NewKeyDialog({ id, close }: { id: ConnectionId; close: () => voi
               setError(null);
             }}
           >
-            <SelectTrigger aria-label="Type" className="w-full">
+            <SelectTrigger aria-label={r.type} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {kinds.map(({ value, label }) => (
+              {items.map(({ value, label }) => (
                 <SelectItem key={value} value={value}>
                   {label}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          {inputs.map((label, index) => (
-            <Label key={label} className="flex flex-col items-stretch gap-1">
-              {label}
+          {inputs.map((input, index) => (
+            <Label key={input} className="flex flex-col items-stretch gap-1">
+              {r.inputs[input]}
               <Textarea
                 className="max-h-60 font-mono"
                 value={values[index]}
@@ -131,10 +137,10 @@ export function NewKeyDialog({ id, close }: { id: ConnectionId; close: () => voi
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={close}>
-            Cancel
+            {t.common.cancel}
           </Button>
           <Button disabled={busy || name === ""} onClick={() => void submit()}>
-            Create
+            {r.create}
           </Button>
         </DialogFooter>
       </DialogContent>

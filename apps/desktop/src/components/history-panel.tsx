@@ -18,6 +18,7 @@ import { toast } from "@dbee/ui/components/sonner";
 
 import { clearHistory, listHistory, type Connection, type HistoryEntry } from "../ipc";
 import { useConnections } from "../stores/connections";
+import { messages, useMessages } from "../stores/locale";
 import { usePanels } from "../stores/panels";
 import { useTabs } from "../stores/tabs";
 
@@ -28,7 +29,7 @@ const when = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle:
 
 const copy = (statement: string) =>
   navigator.clipboard.writeText(statement).then(
-    () => toast.success("Copied"),
+    () => toast.success(messages().common.copied),
     (failure: unknown) => toast.error(errorMessage(failure)),
   );
 
@@ -38,6 +39,7 @@ function Entries({ connection }: { connection: Connection }) {
   const runnable = useConnections(
     (state) => params.kind !== "redis" && state.links[id]?.status === "connected",
   );
+  const t = useMessages();
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [more, setMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,8 +87,8 @@ function Entries({ connection }: { connection: Connection }) {
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label="Reload history"
-          title="Reload"
+          aria-label={t.app.history.reload}
+          title={t.common.reload}
           onClick={() => void load(0)}
         >
           <RefreshCw />
@@ -94,8 +96,8 @@ function Entries({ connection }: { connection: Connection }) {
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label="Clear history"
-          title="Clear"
+          aria-label={t.app.history.clear}
+          title={t.common.clear}
           disabled={entries.length === 0}
           onClick={() => setConfirming(true)}
         >
@@ -104,7 +106,7 @@ function Entries({ connection }: { connection: Connection }) {
       </div>
       {error && <p className="p-3 text-sm text-destructive select-text">{error}</p>}
       {entries.length === 0 && !error && (
-        <p className="p-3 text-sm text-muted-foreground">Nothing has run yet.</p>
+        <p className="p-3 text-sm text-muted-foreground">{t.app.history.empty}</p>
       )}
       <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
         <ul className="relative" style={{ height: virtualizer.getTotalSize() }}>
@@ -130,14 +132,16 @@ function Entries({ connection }: { connection: Connection }) {
                   </span>
                   <span className="text-xs text-muted-foreground">
                     {when.format(executedAt)} · {durationMs} ms
-                    {!succeeded && <span className="text-destructive"> · failed</span>}
+                    {!succeeded && (
+                      <span className="text-destructive"> · {t.app.history.failed}</span>
+                    )}
                   </span>
                 </button>
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label="Copy statement"
-                  title="Copy"
+                  aria-label={t.app.history.copy}
+                  title={t.common.copy}
                   onClick={() => void copy(statement)}
                 >
                   <Copy />
@@ -150,22 +154,22 @@ function Entries({ connection }: { connection: Connection }) {
       {more && (
         <footer className="border-t p-2">
           <Button variant="outline" size="xs" onClick={() => void load(entries.length)}>
-            Load more
+            {t.common.loadMore}
           </Button>
         </footer>
       )}
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Clear the history?</AlertDialogTitle>
+            <AlertDialogTitle>{t.app.history.confirmTitle}</AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogDescription>
-            Every statement of {connection.name} is forgotten. This cannot be undone.
+            {t.app.history.confirmBody(connection.name)}
           </AlertDialogDescription>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={() => void clear()}>
-              Clear
+              {t.common.clear}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -179,16 +183,20 @@ export function HistoryPanel() {
   const connection = useConnections((state) =>
     state.connections.find(({ id }) => id === state.selected),
   );
+  const t = useMessages();
 
   return (
-    <aside aria-label="History" className="flex w-80 shrink-0 flex-col border-l bg-sidebar">
+    <aside
+      aria-label={t.app.history.title}
+      className="flex w-80 shrink-0 flex-col border-l bg-sidebar"
+    >
       <div className="flex items-center border-b px-3 py-1">
-        <h2 className="mr-auto text-sm font-medium">History</h2>
+        <h2 className="mr-auto text-sm font-medium">{t.app.history.title}</h2>
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label="Close history"
-          title="Close"
+          aria-label={t.app.history.close}
+          title={t.common.close}
           onClick={() => usePanels.setState({ history: false })}
         >
           <X />
@@ -197,7 +205,7 @@ export function HistoryPanel() {
       {connection ? (
         <Entries key={connection.id} connection={connection} />
       ) : (
-        <p className="p-3 text-sm text-muted-foreground">Choose a connection to see its history.</p>
+        <p className="p-3 text-sm text-muted-foreground">{t.app.history.none}</p>
       )}
     </aside>
   );

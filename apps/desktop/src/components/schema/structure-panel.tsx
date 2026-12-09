@@ -8,6 +8,7 @@ import {
   CollapsibleTrigger,
 } from "@dbee/ui/components/collapsible";
 
+import { useMessages } from "../../stores/locale";
 import { useTabs, type Details, type Tab } from "../../stores/tabs";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -26,9 +27,10 @@ const line = "flex items-center gap-2 px-3 py-0.5 text-xs";
 
 function Summary({ columns, indexes, foreignKeys, referencingKeys }: Details) {
   const keyed = new Set(foreignKeys.flatMap((key) => key.columns));
+  const t = useMessages().schema.structure;
   return (
     <>
-      <Section title={`Columns (${columns.length})`}>
+      <Section title={t.columns(columns.length)}>
         {columns.map((column) => {
           const Icon =
             column.primaryKeyPosition !== null ? KeyRound : keyed.has(column.name) ? Link : null;
@@ -46,17 +48,17 @@ function Summary({ columns, indexes, foreignKeys, referencingKeys }: Details) {
           );
         })}
       </Section>
-      <Section title={`Indexes (${indexes.length})`}>
+      <Section title={t.indexes(indexes.length)}>
         {indexes.map((index) => (
           <div key={index.name} className={line} title={index.columns.join(", ")}>
             <span className="truncate select-text">{index.name}</span>
             <span className="ml-auto shrink-0 text-muted-foreground">
-              {index.primary ? "primary" : index.unique ? "unique" : ""}
+              {index.primary ? t.primaryShort : index.unique ? t.uniqueShort : ""}
             </span>
           </div>
         ))}
       </Section>
-      <Section title={`Relations (${foreignKeys.length + referencingKeys.length})`}>
+      <Section title={t.relations(foreignKeys.length + referencingKeys.length)}>
         {foreignKeys.map((key) => (
           <div key={JSON.stringify(key)} className={line}>
             <span className="truncate select-text">
@@ -80,6 +82,7 @@ function Summary({ columns, indexes, foreignKeys, referencingKeys }: Details) {
 export function StructurePanel({ tab }: { tab: Tab }) {
   const describe = useTabs((state) => state.describe);
   const { id, table, session, structure } = tab;
+  const t = useMessages().schema.structure;
   // The same structure the Structure view of the tab shows, read once.
   useEffect(() => {
     if (table && session && !structure) void describe(id);
@@ -87,8 +90,8 @@ export function StructurePanel({ tab }: { tab: Tab }) {
   if (!table || !structure) return null;
 
   return (
-    <section aria-label="Structure" className="flex max-h-[45%] min-h-0 flex-col border-t">
-      <h2 className="px-3 pt-2 text-sm font-medium">Structure</h2>
+    <section aria-label={t.title} className="flex max-h-[45%] min-h-0 flex-col border-t">
+      <h2 className="px-3 pt-2 text-sm font-medium">{t.title}</h2>
       <p className="truncate px-3 pb-1 text-xs text-muted-foreground" title={fullName(table)}>
         {table.name}
       </p>

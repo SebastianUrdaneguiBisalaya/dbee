@@ -36,6 +36,7 @@ import {
 } from "../ipc";
 import { applySchema, followSchema, readSchema } from "./default-schema";
 import { withHostKey } from "./host-key";
+import { messages } from "./locale";
 
 export const PAGE_SIZE = 500;
 
@@ -246,10 +247,11 @@ export const useTabs = create<State>()((set, get) => {
   // Loading replaces the rows the pending changes refer to.
   const refuse = (tab: Tab) => {
     if (!isDirty(tab)) return false;
-    toast.warning("You have unapplied changes", {
+    const t = messages().tabs;
+    toast.warning(t.unapplied, {
       id: tab.id,
-      description: "Apply or discard them to run this action.",
-      action: { label: "Discard changes", onClick: () => get().discard(tab.id) },
+      description: t.unappliedAction,
+      action: { label: t.discardChanges, onClick: () => get().discard(tab.id) },
     });
     return true;
   };
@@ -335,7 +337,7 @@ export const useTabs = create<State>()((set, get) => {
 
     newQuery: async (connection, sql = "") => {
       queries += 1;
-      const base = blank(connection, `Query ${queries}`, sql);
+      const base = blank(connection, messages().tabs.queryTitle(queries), sql);
       const tab = { ...base, editor: { ...base.editor, editorSize: 40 } };
       add(tab);
       const operation = crypto.randomUUID();
@@ -502,7 +504,7 @@ export const useTabs = create<State>()((set, get) => {
       // Without a session, cancelling would abort the connection being opened.
       if (!tab?.session || !tab.page || refuse(tab)) return;
       if (tab.exporting) {
-        toast.warning("Wait for the export to finish, or cancel it.");
+        toast.warning(messages().tabs.export.busy);
         return;
       }
       if (tab.loading) void cancelOperation(tab.loading);
@@ -597,7 +599,7 @@ export const useTabs = create<State>()((set, get) => {
 
     exportRows: async (id, source, format) => {
       try {
-        const name = find(id)?.table?.name ?? "query";
+        const name = find(id)?.table?.name ?? messages().tabs.export.fileName;
         const path = await saveFile(`${name}.${format}`, format);
         const tab = find(id);
         if (!path || !tab?.session || tab.loading) return;
@@ -611,7 +613,7 @@ export const useTabs = create<State>()((set, get) => {
             format,
             path,
           });
-          toast.success(`${count} rows exported`);
+          toast.success(messages().tabs.export.exported(count));
         } finally {
           patch(id, { loading: null, exporting: false });
         }

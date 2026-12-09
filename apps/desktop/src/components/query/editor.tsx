@@ -18,6 +18,7 @@ import { EditorView, keymap, lineNumbers, placeholder } from "@codemirror/view";
 import { useEffect, useRef, type RefObject } from "react";
 
 import type { Metadata } from "../../ipc";
+import { messages } from "../../stores/locale";
 
 // The default colors are made for white, so dark mode lightens them.
 const highlight = HighlightStyle.define(
@@ -131,7 +132,7 @@ export function Editor({
             ...searchKeymap,
             indentWithTab,
           ]),
-          placeholder("Write SQL…"),
+          placeholder(messages().query.placeholder),
           EditorView.contentAttributes.of({ "aria-label": "SQL" }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) changed.current(update.state.doc.toString());

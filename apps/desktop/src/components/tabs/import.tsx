@@ -24,6 +24,7 @@ import { Spinner } from "@dbee/ui/components/spinner";
 import { Switch } from "@dbee/ui/components/switch";
 
 import { cancelOperation, csvSample, importCsv, pickFile, type TableRef } from "../../ipc";
+import { messages, useMessages } from "../../stores/locale";
 import { isDirty, useTabs, type Tab } from "../../stores/tabs";
 
 // Records shown to tell the fields apart.
@@ -59,8 +60,10 @@ function ImportDialog({
   const [mapping, setMapping] = useState(() => guess(source, columns, true));
   const [importing, setImporting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const t = useMessages();
+  const i = t.tabs.import;
   const items = [
-    { value: SKIP, label: "Do not import" },
+    { value: SKIP, label: i.skip },
     ...columns.map((name) => ({ value: name, label: name })),
   ];
   const example = source.records[header ? 1 : 0];
@@ -76,7 +79,7 @@ function ImportDialog({
         import: { table, columns: mapping.map((column) => column || null), header },
         path: source.path,
       });
-      toast.success(`${count} rows imported`);
+      toast.success(i.imported(count));
       close();
       void load(tab.id, 0);
     } catch (failure) {
@@ -90,7 +93,7 @@ function ImportDialog({
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && !importing && close()}>
       <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Import into {table.name}</DialogTitle>
+          <DialogTitle>{i.title(table.name)}</DialogTitle>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
           <p className="break-all text-muted-foreground select-text">{source.path}</p>
@@ -102,10 +105,10 @@ function ImportDialog({
                 setMapping(guess(source, columns, checked));
               }}
             />
-            The first line holds names
+            {i.header}
           </Label>
           {mapping.map((column, index) => {
-            const name = (header && source.records[0]?.[index]) || `Field ${index + 1}`;
+            const name = (header && source.records[0]?.[index]) || i.field(index + 1);
             return (
               // The fields of a file never move.
               // oxlint-disable-next-line react/no-array-index-key
@@ -123,7 +126,7 @@ function ImportDialog({
                     )
                   }
                 >
-                  <SelectTrigger aria-label={`Column for ${name}`} className="w-full">
+                  <SelectTrigger aria-label={i.column(name)} className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -143,18 +146,18 @@ function ImportDialog({
           {importing ? (
             <Button variant="outline" onClick={() => void cancelOperation(importing)}>
               <Spinner data-icon="inline-start" />
-              Cancel
+              {t.common.cancel}
             </Button>
           ) : (
             <Button variant="outline" onClick={close}>
-              Close
+              {t.common.close}
             </Button>
           )}
           <Button
             disabled={importing !== null || mapping.every((column) => column === SKIP)}
             onClick={() => void run()}
           >
-            Import
+            {i.confirm}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -166,18 +169,17 @@ function ImportDialog({
 export function ImportButton({ tab }: { tab: Tab }) {
   const [source, setSource] = useState<Source | null>(null);
   const { table, session, loading } = tab;
+  const t = useMessages().tabs;
   if (!table || !session) return null;
 
   const pick = async () => {
     // The rows are loaded again afterwards, which pending changes prevent.
     if (isDirty(tab)) {
-      toast.warning("You have unapplied changes", {
-        description: "Apply or discard them before importing.",
-      });
+      toast.warning(t.unapplied, { description: t.import.unapplied });
       return;
     }
     try {
-      const path = await pickFile("Import CSV", ["csv", "tsv", "txt"]);
+      const path = await pickFile(messages().tabs.import.button, ["csv", "tsv", "txt"]);
       if (!path) return;
       setSource({ path, records: await csvSample(path, SAMPLE) });
     } catch (error) {
@@ -189,7 +191,7 @@ export function ImportButton({ tab }: { tab: Tab }) {
     <>
       <Button variant="outline" size="sm" disabled={loading !== null} onClick={() => void pick()}>
         <Upload data-icon="inline-start" />
-        Import CSV
+        {t.import.button}
       </Button>
       {source && (
         <ImportDialog

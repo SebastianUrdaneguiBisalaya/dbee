@@ -12,8 +12,7 @@ import {
 import { Label } from "@dbee/ui/components/label";
 import { Textarea } from "@dbee/ui/components/textarea";
 
-export const FIELDS = "Fields, one per line as name=value";
-export const INVALID_FIELDS = "Write at least one line as name=value.";
+import { useMessages } from "../../stores/locale";
 
 export type Prompt = {
   title: string;
@@ -31,6 +30,7 @@ export function PromptDialog({ prompt, close }: { prompt: Prompt; close: () => v
   const [values, setValues] = useState(() => prompt.fields.map(({ initial }) => initial));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const t = useMessages().common;
 
   const submit = async () => {
     setBusy(true);
@@ -64,7 +64,7 @@ export function PromptDialog({ prompt, close }: { prompt: Prompt; close: () => v
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={close}>
-            Cancel
+            {t.cancel}
           </Button>
           <Button
             variant={prompt.destructive ? "destructive" : "default"}

@@ -17,24 +17,27 @@ import { Separator } from "@dbee/ui/components/separator";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 
 import type { Column, Condition, Filter, Value } from "../../ipc";
+import { useMessages } from "../../stores/locale";
 import { useTabs, type Tab } from "../../stores/tabs";
 
 type Operator = Condition["operator"];
 
-const operators: { value: Operator; label: string }[] = [
-  { value: "equals", label: "=" },
-  { value: "notEquals", label: "≠" },
-  { value: "lessThan", label: "<" },
-  { value: "lessOrEqual", label: "≤" },
-  { value: "greaterThan", label: ">" },
-  { value: "greaterOrEqual", label: "≥" },
-  { value: "contains", label: "contains" },
-  { value: "startsWith", label: "starts with" },
-  { value: "endsWith", label: "ends with" },
-  { value: "in", label: "in" },
-  { value: "isNull", label: "is null" },
-  { value: "isNotNull", label: "is not null" },
+const operators: Operator[] = [
+  "equals",
+  "notEquals",
+  "lessThan",
+  "lessOrEqual",
+  "greaterThan",
+  "greaterOrEqual",
+  "contains",
+  "startsWith",
+  "endsWith",
+  "in",
+  "isNull",
+  "isNotNull",
 ];
+
+type Labels = Record<Operator, string>;
 
 const takesNoValue = (operator: Operator) => operator === "isNull" || operator === "isNotNull";
 
@@ -60,8 +63,8 @@ const toCondition = (operator: Operator, input: string): Condition => {
 const shown = (value: string | Value) =>
   typeof value === "string" ? value : "value" in value ? String(value.value) : "NULL";
 
-const describe = ({ column, condition }: Filter) => {
-  const label = operators.find(({ value }) => value === condition.operator)?.label;
+const describe = ({ column, condition }: Filter, labels: Labels) => {
+  const label = labels[condition.operator];
   if (!("operand" in condition)) return `${column} ${label}`;
   const { operand } = condition;
   const text = Array.isArray(operand) ? operand.map(shown).join(", ") : shown(operand);
@@ -76,12 +79,14 @@ function AddFilter({ columns, add }: { columns: Column[]; add: (filter: Filter) 
   // The first column until another one is chosen.
   const chosen = column || (columns[0]?.name ?? "");
   const items = columns.map(({ name }) => ({ value: name, label: name }));
+  const t = useMessages().tabs.filters;
+  const operatorItems = operators.map((value) => ({ value, label: t.operators[value] }));
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={<Button variant="outline" size="sm" />}>
         <Plus data-icon="inline-start" />
-        Add filter
+        {t.add}
       </PopoverTrigger>
       <PopoverContent align="start">
         <form
@@ -94,7 +99,7 @@ function AddFilter({ columns, add }: { columns: Column[]; add: (filter: Filter) 
           }}
         >
           <Select items={items} value={chosen} onValueChange={(next) => setColumn(next ?? "")}>
-            <SelectTrigger aria-label="Column" className="w-full">
+            <SelectTrigger aria-label={t.column} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -106,15 +111,15 @@ function AddFilter({ columns, add }: { columns: Column[]; add: (filter: Filter) 
             </SelectContent>
           </Select>
           <Select
-            items={operators}
+            items={operatorItems}
             value={operator}
             onValueChange={(next) => next && setOperator(next)}
           >
-            <SelectTrigger aria-label="Operator" className="w-full">
+            <SelectTrigger aria-label={t.operator} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {operators.map(({ value, label }) => (
+              {operatorItems.map(({ value, label }) => (
                 <SelectItem key={value} value={value}>
                   {label}
                 </SelectItem>
@@ -123,14 +128,14 @@ function AddFilter({ columns, add }: { columns: Column[]; add: (filter: Filter) 
           </Select>
           {!takesNoValue(operator) && (
             <Input
-              aria-label="Value"
-              placeholder={operator === "in" ? "Values separated by commas" : "Value"}
+              aria-label={t.value}
+              placeholder={operator === "in" ? t.values : t.value}
               value={input}
               onChange={(event) => setInput(event.target.value)}
             />
           )}
           <Button type="submit" size="sm">
-            Add filter
+            {t.add}
           </Button>
         </form>
       </PopoverContent>
@@ -146,13 +151,14 @@ export function Filters({ tab, actions }: { tab: Tab; actions?: ReactNode }) {
   const refine = useTabs((state) => state.refine);
   const { id, page, query, session } = tab;
   const { filters, mode } = query;
+  const t = useMessages().tabs.filters;
   if (!session || !page) return null;
 
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
       <ListFilter aria-hidden className="size-4 text-muted-foreground" />
       {filters.map((filter) => {
-        const label = describe(filter);
+        const label = describe(filter, t.operators);
         return (
           <Badge key={JSON.stringify(filter)} variant="outline" className="h-7 max-w-64">
             <span className="truncate" title={label}>
@@ -160,7 +166,7 @@ export function Filters({ tab, actions }: { tab: Tab; actions?: ReactNode }) {
             </span>
             <button
               type="button"
-              aria-label={`Remove filter ${label}`}
+              aria-label={t.remove(label)}
               onClick={() =>
                 void refine(id, { filters: filters.filter((other) => other !== filter) })
               }
@@ -174,14 +180,14 @@ export function Filters({ tab, actions }: { tab: Tab; actions?: ReactNode }) {
         <ToggleGroup
           size="sm"
           variant="outline"
-          aria-label="Match"
+          aria-label={t.match}
           value={[mode]}
           onValueChange={([next]) => {
             if (next === "all" || next === "any") void refine(id, { mode: next });
           }}
         >
-          <ToggleGroupItem value="all">Match all</ToggleGroupItem>
-          <ToggleGroupItem value="any">any</ToggleGroupItem>
+          <ToggleGroupItem value="all">{t.matchAll}</ToggleGroupItem>
+          <ToggleGroupItem value="any">{t.matchAny}</ToggleGroupItem>
         </ToggleGroup>
       )}
       <AddFilter

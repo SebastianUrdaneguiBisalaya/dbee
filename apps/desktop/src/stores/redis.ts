@@ -27,6 +27,7 @@ import {
   type ValueEdit,
 } from "../ipc";
 import { withHostKey } from "./host-key";
+import { messages } from "./locale";
 
 const PAGE = 500;
 // Enough keys to fill the list before a scan stops by itself.
@@ -128,7 +129,7 @@ const release = ({ session, owned, scanning, reading, running }: Browser) => {
 
 const explain = (error: unknown) =>
   isDbError(error) && error.kind === "rowMismatch"
-    ? "The value changed since it was loaded. Reload it and try again."
+    ? messages().redis.errors.changed
     : errorMessage(error);
 
 export const useRedis = create<State>()((set, get) => {
@@ -154,7 +155,7 @@ export const useRedis = create<State>()((set, get) => {
       const ttl = page && (await keyTtl({ operation, session, key }));
       if (!current()) return;
       if (!page || !ttl) {
-        patch(id, { reading: null, value: null, error: "The key no longer exists." });
+        patch(id, { reading: null, value: null, error: messages().redis.errors.gone });
         return;
       }
       const pages = [...(previous?.pages ?? []), page.content];
@@ -172,7 +173,7 @@ export const useRedis = create<State>()((set, get) => {
     apply: (session: string, key: Value, operation: string) => Promise<void>,
   ) => {
     const { session, selected } = get().browsers[id] ?? {};
-    if (!session || !selected) return "No key is selected.";
+    if (!session || !selected) return messages().redis.errors.noKey;
     try {
       await apply(session, selected, crypto.randomUUID());
     } catch (error) {
@@ -284,12 +285,12 @@ export const useRedis = create<State>()((set, get) => {
 
     create: async (id, key, value) => {
       const session = get().browsers[id]?.session;
-      if (!session) return "The database is not open.";
+      if (!session) return messages().redis.errors.closed;
       try {
         await createKey({ operation: crypto.randomUUID(), session, key, value });
       } catch (error) {
         return isDbError(error) && error.kind === "rowMismatch"
-          ? "A key with that name already exists."
+          ? messages().redis.errors.exists
           : errorMessage(error);
       }
       const browser = get().browsers[id];
@@ -303,7 +304,7 @@ export const useRedis = create<State>()((set, get) => {
 
     remove: async (id) => {
       const { session, selected, reading } = get().browsers[id] ?? {};
-      if (!session || !selected) return "No key is selected.";
+      if (!session || !selected) return messages().redis.errors.noKey;
       try {
         await deleteKey({ operation: crypto.randomUUID(), session, key: selected });
       } catch (error) {

@@ -12,6 +12,7 @@ import {
 import { cn } from "@dbee/ui/lib/utils";
 
 import { useConnections } from "../../stores/connections";
+import { useMessages } from "../../stores/locale";
 import { useTabs } from "../../stores/tabs";
 
 /** One button per saved connection. Right click for more actions. */
@@ -19,10 +20,11 @@ export function ConnectionRail() {
   const { connections, links, selected, open, disconnect } = useConnections();
 
   const guard = useTabs((state) => state.guard);
+  const t = useMessages();
 
   return (
     <nav
-      aria-label="Connections"
+      aria-label={t.connections.rail}
       className="flex w-14 shrink-0 flex-col items-center gap-2 overflow-y-auto border-r bg-sidebar py-2"
     >
       {connections.map((connection) => {
@@ -36,7 +38,7 @@ export function ConnectionRail() {
                 <button
                   type="button"
                   title={label}
-                  aria-label={connected ? `${label}, connected` : label}
+                  aria-label={connected ? t.connections.connected(label) : label}
                   aria-current={selected === id}
                   onClick={() => void open(id)}
                 />
@@ -66,17 +68,17 @@ export function ConnectionRail() {
                     )
                   }
                 >
-                  Disconnect
+                  {t.common.disconnect}
                 </ContextMenuItem>
               )}
               <ContextMenuItem onClick={() => useConnections.setState({ editing: connection })}>
-                Edit
+                {t.common.edit}
               </ContextMenuItem>
               <ContextMenuItem
                 variant="destructive"
                 onClick={() => useConnections.setState({ deleting: connection })}
               >
-                Delete
+                {t.common.delete}
               </ContextMenuItem>
             </ContextMenuContent>
           </ContextMenu>
@@ -85,8 +87,8 @@ export function ConnectionRail() {
       <Button
         variant="outline"
         size="icon-lg"
-        aria-label="New connection"
-        title="New connection"
+        aria-label={t.common.newConnection}
+        title={t.common.newConnection}
         onClick={() => useConnections.setState({ editing: "new" })}
       >
         <Plus />

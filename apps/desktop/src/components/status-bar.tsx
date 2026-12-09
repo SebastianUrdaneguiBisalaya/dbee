@@ -16,19 +16,22 @@ import { Switch } from "@dbee/ui/components/switch";
 
 import { cancelOperation } from "../ipc";
 import { useConnections } from "../stores/connections";
+import { useMessages } from "../stores/locale";
 import { toggleHistory, usePanels } from "../stores/panels";
 import { activeTab, PAGE_SIZE, showsStatement, useTabs, type Tab } from "../stores/tabs";
 
 const count = new Intl.NumberFormat();
 
+type StatusMessages = ReturnType<typeof useMessages>["app"]["status"];
+
 /** What the active tab shows: rows and time, or rows affected by a write. */
-function summary({ page, editor }: Tab) {
+function summary({ page, editor }: Tab, t: StatusMessages) {
   if (!page) return null;
   const affected = editor.rowsAffected;
   const rows =
     affected === null || affected === undefined
-      ? `${count.format(page.rows.length)} ${page.rows.length === 1 ? "row" : "rows"}`
-      : `${count.format(affected)} rows affected`;
+      ? t.rows(page.rows.length, count.format(page.rows.length))
+      : t.affected(affected, count.format(affected));
   return page.durationMs === null ? rows : `${rows} · ${count.format(page.durationMs)} ms`;
 }
 
@@ -47,14 +50,15 @@ function Pagination({ tab }: { tab: Tab }) {
   const current = Math.floor(offset / PAGE_SIZE) + 1;
   const pages = total === null ? null : Math.max(1, Math.ceil(total / PAGE_SIZE));
   const last = pages === null ? null : (pages - 1) * PAGE_SIZE;
+  const t = useMessages().app.status;
 
   return (
     <div className="flex items-center gap-1">
       <Button
         variant="ghost"
         size="icon-xs"
-        aria-label="First page"
-        title="First page"
+        aria-label={t.first}
+        title={t.first}
         disabled={busy || offset === 0}
         onClick={() => go(0)}
       >
@@ -63,8 +67,8 @@ function Pagination({ tab }: { tab: Tab }) {
       <Button
         variant="ghost"
         size="icon-xs"
-        aria-label="Previous page"
-        title="Previous page"
+        aria-label={t.previous}
+        title={t.previous}
         disabled={busy || offset === 0}
         onClick={() => go(Math.max(0, offset - PAGE_SIZE))}
       >
@@ -76,8 +80,8 @@ function Pagination({ tab }: { tab: Tab }) {
       <Button
         variant="ghost"
         size="icon-xs"
-        aria-label="Next page"
-        title="Next page"
+        aria-label={t.next}
+        title={t.next}
         disabled={busy || !page?.hasMore}
         onClick={() => go(offset + PAGE_SIZE)}
       >
@@ -86,8 +90,8 @@ function Pagination({ tab }: { tab: Tab }) {
       <Button
         variant="ghost"
         size="icon-xs"
-        aria-label="Last page"
-        title="Last page"
+        aria-label={t.last}
+        title={t.last}
         disabled={busy || last === null || offset >= last}
         onClick={() => last !== null && go(last)}
       >
@@ -104,12 +108,13 @@ export function StatusBar() {
   );
   const tab = useTabs((state) => connection && activeTab(state, connection.id));
   const history = usePanels((state) => state.history);
+  const t = useMessages();
   const params = connection?.params;
   // "Prefer" may end up unencrypted, so it is not claimed.
   const encrypted =
     (params?.kind === "postgres" && (params.tls === "require" || params.tls === "verify-full")) ||
     (params?.kind === "redis" && params.tls);
-  const result = tab && summary(tab);
+  const result = tab && summary(tab, t.app.status);
 
   return (
     <footer className="flex h-9 shrink-0 items-center gap-3 border-t bg-sidebar px-3 text-xs text-muted-foreground">
@@ -134,7 +139,7 @@ export function StatusBar() {
             size="xs"
             onClick={() => tab.loading && void cancelOperation(tab.loading)}
           >
-            Cancel
+            {t.common.cancel}
           </Button>
         </>
       )}
@@ -146,7 +151,7 @@ export function StatusBar() {
       {connection?.params.kind === "postgres" && <SchemaPicker connection={connection.id} />}
       <Label className="gap-1.5 text-xs font-normal text-muted-foreground">
         <History className="size-3.5" />
-        History
+        {t.app.status.history}
         <Switch size="sm" checked={history} onCheckedChange={toggleHistory} />
       </Label>
     </footer>

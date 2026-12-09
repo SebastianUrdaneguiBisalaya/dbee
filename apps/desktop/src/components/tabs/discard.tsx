@@ -9,6 +9,7 @@ import {
   AlertDialogTitle,
 } from "@dbee/ui/components/alert-dialog";
 
+import { useMessages } from "../../stores/locale";
 import { useTabs } from "../../stores/tabs";
 
 const close = () => useTabs.setState({ discarding: null });
@@ -16,18 +17,17 @@ const close = () => useTabs.setState({ discarding: null });
 /** Asks before an action that would lose pending changes. */
 export function DiscardDialog() {
   const discarding = useTabs((state) => state.discarding);
+  const t = useMessages();
 
   return (
     <AlertDialog open={discarding !== null} onOpenChange={(open) => !open && close()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Discard unsaved work?</AlertDialogTitle>
+          <AlertDialogTitle>{t.tabs.discard.title}</AlertDialogTitle>
         </AlertDialogHeader>
-        <AlertDialogDescription>
-          Pending changes and open transactions are not saved in the database and will be lost.
-        </AlertDialogDescription>
+        <AlertDialogDescription>{t.tabs.discard.body}</AlertDialogDescription>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
             onClick={() => {
@@ -35,7 +35,7 @@ export function DiscardDialog() {
               discarding?.();
             }}
           >
-            Discard
+            {t.tabs.discard.confirm}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

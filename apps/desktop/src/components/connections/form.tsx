@@ -53,22 +53,19 @@ import {
 } from "../../ipc";
 import { useConnections } from "../../stores/connections";
 import { withHostKey } from "../../stores/host-key";
+import { useMessages } from "../../stores/locale";
 import { useTabs } from "../../stores/tabs";
 
 const kinds = ["postgres", "sqlite", "redis"] as const;
 
-const tlsModes: { value: TlsMode; label: string }[] = [
-  { value: "disable", label: "Disable" },
-  { value: "prefer", label: "Prefer" },
-  { value: "require", label: "Require" },
-  { value: "verify-full", label: "Verify full" },
-];
+const tlsModes: TlsMode[] = ["disable", "prefer", "require", "verify-full"];
 
 const closeDialog = () => useConnections.setState({ editing: null });
 
 /** Dialog to create or edit a connection, open while the store says so. */
 export function ConnectionDialog() {
   const editing = useConnections((state) => state.editing);
+  const t = useMessages().connections.form;
   if (!editing) return null;
   const connection = editing === "new" ? null : editing;
 
@@ -77,7 +74,7 @@ export function ConnectionDialog() {
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && closeDialog()}>
       <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{connection ? "Edit connection" : "New connection"}</DialogTitle>
+          <DialogTitle>{connection ? t.editTitle : t.newTitle}</DialogTitle>
         </DialogHeader>
         <ConnectionForm key={connection?.id ?? "new"} connection={connection} close={closeDialog} />
       </DialogContent>
@@ -89,6 +86,7 @@ export function ConnectionDialog() {
 function UrlImport() {
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const t = useMessages().connections.form;
   const importUrl = async () => {
     try {
       const connection = await importConnection(url);
@@ -101,14 +99,14 @@ function UrlImport() {
 
   return (
     <Field>
-      <FieldLabel htmlFor="url">Import from URL</FieldLabel>
+      <FieldLabel htmlFor="url">{t.importUrl}</FieldLabel>
       <div className="flex gap-2">
         <Input
           id="url"
           // It may hold a password.
           type="password"
           autoComplete="off"
-          placeholder="postgres://… or redis://…"
+          placeholder={t.urlPlaceholder}
           value={url}
           onChange={(event) => setUrl(event.target.value)}
           // Enter would otherwise save the form around it.
@@ -119,7 +117,7 @@ function UrlImport() {
           }}
         />
         <Button type="button" variant="outline" disabled={!url} onClick={() => void importUrl()}>
-          Import
+          {t.import}
         </Button>
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
@@ -143,6 +141,8 @@ function ConnectionForm({
   const [status, setStatus] = useState<Status>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const id = connection?.id ?? null;
+  const t = useMessages();
+  const f = t.connections.form;
 
   useEffect(() => {
     if (!id) return;
@@ -177,7 +177,7 @@ function ConnectionForm({
       await withHostKey((approvedFingerprint) =>
         testConnection({ operation, id, ...toRequest(values), approvedFingerprint }),
       );
-      setStatus({ type: "success", message: "The connection works." });
+      setStatus({ type: "success", message: f.works });
     } catch (error) {
       setStatus({ type: "error", message: errorMessage(error) });
     }
@@ -205,14 +205,14 @@ function ConnectionForm({
           {!connection && <UrlImport />}
           <FieldGroup className="shrink-0">
             <KindPicker />
-            <TextField name="name" label="Name" required />
+            <TextField name="name" label={f.name} required />
             <ColorPicker />
             {kind === "sqlite" ? (
-              <FileField name="path" label="Database file" required />
+              <FileField name="path" label={f.file} required />
             ) : (
               <ServerFields secrets={secrets} />
             )}
-            <SwitchField name="readOnly" label="Read-only" />
+            <SwitchField name="readOnly" label={t.common.readOnly} />
             <Timeout />
             {status && (
               <output
@@ -227,15 +227,15 @@ function ConnectionForm({
           {testing ? (
             <Button type="button" variant="outline" onClick={() => void cancelOperation(testing)}>
               <Spinner data-icon="inline-start" />
-              Cancel test
+              {f.cancelTest}
             </Button>
           ) : (
             <Button type="button" variant="outline" onClick={() => void test()}>
-              Test
+              {f.test}
             </Button>
           )}
           <Button type="submit" disabled={form.formState.isSubmitting}>
-            Save
+            {t.common.save}
           </Button>
         </DialogFooter>
       </form>
@@ -246,10 +246,11 @@ function ConnectionForm({
 function KindPicker() {
   const { field } = useController<FormValues, "kind">({ name: "kind" });
   const { setValue } = useFormContext<FormValues>();
+  const t = useMessages().connections.form;
 
   return (
     <ToggleGroup
-      aria-label="Database"
+      aria-label={t.kind}
       variant="outline"
       value={[field.value]}
       onValueChange={([value]) => {
@@ -274,16 +275,17 @@ function KindPicker() {
 function ColorPicker() {
   const { field } = useController<FormValues, "color">({ name: "color" });
   const colors = Object.keys(colorClasses) as EnvironmentColor[];
+  const t = useMessages().connections.form;
 
   return (
     <Field>
-      <FieldLabel>Environment color</FieldLabel>
+      <FieldLabel>{t.color}</FieldLabel>
       <div className="flex gap-2">
         {colors.map((color) => (
           <button
             key={color}
             type="button"
-            aria-label={color}
+            aria-label={t.colors[color]}
             aria-pressed={field.value === color}
             // Pressing the chosen color again removes it.
             onClick={() => field.onChange(field.value === color ? null : color)}
@@ -304,46 +306,46 @@ function ServerFields({ secrets }: { secrets: SavedSecrets }) {
     ["kind", "host", "tls", "redisTls", "useSsh"]
   >({ name: ["kind", "host", "tls", "redisTls", "useSsh"] });
   const postgres = kind === "postgres";
+  const t = useMessages().connections.form;
 
   return (
     <>
       <div className="grid grid-cols-[1fr_7rem] gap-3">
-        <TextField name="host" label="Host" required />
-        <NumberField name="port" label="Port" min={1} max={65535} />
+        <TextField name="host" label={t.host} required />
+        <NumberField name="port" label={t.port} min={1} max={65535} />
       </div>
       {postgres && host.includes("-pooler") && (
         <p role="alert" className="rounded-lg bg-primary/15 p-2 text-sm">
-          This looks like a connection pooler. It can lose session state between queries; use the
-          direct host instead.
+          {t.pooler}
         </p>
       )}
       <div className="grid grid-cols-2 gap-3">
-        <TextField name="user" label="User" />
+        <TextField name="user" label={t.user} />
         <SecretField
           name="password"
           remove="removePassword"
-          label="Password"
+          label={t.password}
           saved={secrets.password}
         />
       </div>
-      <TextField name="database" label={postgres ? "Database" : "Database number (0–255)"} />
-      {postgres ? <TlsPicker /> : <SwitchField name="redisTls" label="Use TLS" />}
+      <TextField name="database" label={postgres ? t.database : t.databaseNumber} />
+      {postgres ? <TlsPicker /> : <SwitchField name="redisTls" label={t.useTls} />}
       {(postgres ? tls === "verify-full" : redisTls) && (
-        <FileField name="rootCertificate" label="Root certificate (optional)" />
+        <FileField name="rootCertificate" label={t.rootCertificate} />
       )}
-      <SwitchField name="useSsh" label="Connect through SSH" />
+      <SwitchField name="useSsh" label={t.useSsh} />
       {useSsh && (
         <>
           <div className="grid grid-cols-[1fr_7rem] gap-3">
-            <TextField name="sshHost" label="SSH host" required />
-            <NumberField name="sshPort" label="SSH port" min={1} max={65535} />
+            <TextField name="sshHost" label={t.sshHost} required />
+            <NumberField name="sshPort" label={t.sshPort} min={1} max={65535} />
           </div>
-          <TextField name="sshUser" label="SSH user" required />
-          <FileField name="sshKey" label="Private key (empty to use a password)" />
+          <TextField name="sshUser" label={t.sshUser} required />
+          <FileField name="sshKey" label={t.sshKey} />
           <SecretField
             name="sshSecret"
             remove="removeSshSecret"
-            label="SSH password or key passphrase"
+            label={t.sshSecret}
             saved={secrets.ssh}
           />
         </>
@@ -354,15 +356,17 @@ function ServerFields({ secrets }: { secrets: SavedSecrets }) {
 
 function TlsPicker() {
   const { field } = useController<FormValues, "tls">({ name: "tls" });
+  const t = useMessages().connections.form;
+  const items = tlsModes.map((value) => ({ value, label: t.tlsModes[value] }));
   return (
     <Field>
-      <FieldLabel htmlFor="tls">TLS</FieldLabel>
-      <Select items={tlsModes} value={field.value} onValueChange={field.onChange}>
+      <FieldLabel htmlFor="tls">{t.tls}</FieldLabel>
+      <Select items={items} value={field.value} onValueChange={field.onChange}>
         <SelectTrigger id="tls">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {tlsModes.map(({ value, label }) => (
+          {items.map(({ value, label }) => (
             <SelectItem key={value} value={value}>
               {label}
             </SelectItem>
@@ -375,12 +379,11 @@ function TlsPicker() {
 
 function Timeout() {
   const noTimeout = useWatch<FormValues, "noTimeout">({ name: "noTimeout" });
+  const t = useMessages().connections.form;
   return (
     <div className="grid grid-cols-2 items-end gap-3">
-      {!noTimeout && (
-        <NumberField name="timeout" label="Query timeout (seconds)" min={1} max={86400} />
-      )}
-      <SwitchField name="noTimeout" label="No query time limit" />
+      {!noTimeout && <NumberField name="timeout" label={t.timeout} min={1} max={86400} />}
+      <SwitchField name="noTimeout" label={t.noTimeout} />
     </div>
   );
 }

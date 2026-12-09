@@ -4,6 +4,7 @@ import { errorMessage } from "#lib/errors";
 import { toast } from "@dbee/ui/components/sonner";
 
 import { currentSchema, setSchema, type ConnectionId } from "../ipc";
+import { messages } from "./locale";
 
 /**
  * The schema unqualified names resolve to, per connection. Null for SQLite,
@@ -41,7 +42,7 @@ export const followSchema = async (connection: ConnectionId, session: string) =>
   try {
     await setSchema({ operation: crypto.randomUUID(), session, schema });
   } catch (error) {
-    toast.warning(`Could not use the schema ${schema}`, { description: errorMessage(error) });
+    toast.warning(messages().schema.useFailed(schema), { description: errorMessage(error) });
   }
 };
 
@@ -53,6 +54,6 @@ export const applySchema = async (connection: ConnectionId, sessions: string[], 
   );
   const failed = results.find((result) => result.status === "rejected");
   if (failed) {
-    toast.error(`Could not use the schema ${schema}`, { description: errorMessage(failed.reason) });
+    toast.error(messages().schema.useFailed(schema), { description: errorMessage(failed.reason) });
   }
 };

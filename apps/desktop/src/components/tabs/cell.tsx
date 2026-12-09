@@ -4,6 +4,7 @@ import { fromHex, MAX_TYPED_BYTES, toHex } from "#lib/bytes";
 import { cn } from "@dbee/ui/lib/utils";
 
 import type { Value } from "../../ipc";
+import { useMessages } from "../../stores/locale";
 
 // Longer values are cut, so a huge one cannot freeze the layout.
 const MAX_TEXT = 1000;
@@ -59,6 +60,7 @@ export function Cell({
   // The pending value from before editing, which Escape brings back.
   const [editing, setEditing] = useState<{ before: Value | undefined } | null>(null);
   const [invalid, setInvalid] = useState(false);
+  const t = useMessages().tabs.cell;
   const value = change ?? original;
   const shown = value ? display(value) : "DEFAULT";
   const binary = isBinary(original, typeName);
@@ -110,7 +112,7 @@ export function Cell({
             // Editing was just asked for on this cell.
             // oxlint-disable-next-line jsx-a11y/no-autofocus
             autoFocus
-            aria-label="Value. Enter to keep, Shift and Enter for a new line."
+            aria-label={t.editor}
             aria-invalid={invalid}
             readOnly={tooLarge}
             defaultValue={tooLarge ? shown : editable(value)}
@@ -130,7 +132,7 @@ export function Cell({
           {binary && attach && (
             <button
               type="button"
-              title="Load a file"
+              title={t.loadFile}
               // WebKit does not focus a clicked button, so the editor would close first.
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
@@ -139,12 +141,12 @@ export function Cell({
               }}
               className={action}
             >
-              File
+              {t.file}
             </button>
           )}
           <button
             type="button"
-            title="Set NULL"
+            title={t.setNull}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
               edit(original?.type === "null" ? undefined : { type: "null" });

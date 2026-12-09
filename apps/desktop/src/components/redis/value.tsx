@@ -2,7 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { FIELDS, INVALID_FIELDS, PromptDialog, type Prompt } from "#components/redis/dialog";
+import { PromptDialog, type Prompt } from "#components/redis/dialog";
 import { joinPieces, parseFields, parseScore, parseValue, showValue } from "#lib/redis";
 import { Button } from "@dbee/ui/components/button";
 import { Spinner } from "@dbee/ui/components/spinner";
@@ -14,12 +14,14 @@ import {
   type Value,
   type ValueEdit,
 } from "../../ipc";
+import { useMessages } from "../../stores/locale";
 import { useRedis, type Browser, type Loaded } from "../../stores/redis";
 
 const ROW_HEIGHT = 28;
 // Longer values are cut in the list, so a huge one cannot freeze it.
 const MAX_TEXT = 1000;
-const INVALID = "Binary data is written in hexadecimal, like \\x0aff.";
+
+type Messages = ReturnType<typeof useMessages>;
 
 type Row = {
   id: string;
@@ -37,31 +39,32 @@ const binary = (value: Value) => value.type === "bytes";
 
 // One field holding a value, turned into an edit.
 const one = (
+  t: Messages,
   title: string,
   original: Value,
   send: Send,
   toEdit: (value: Value) => ValueEdit,
 ): Prompt => ({
   title,
-  fields: [{ label: "Value", initial: showValue(original) }],
-  confirm: "Save",
+  fields: [{ label: t.redis.inputs.value, initial: showValue(original) }],
+  confirm: t.common.save,
   submit: async ([text = ""]) => {
     const value = parseValue(text, binary(original));
-    return value ? send(toEdit(value)) : INVALID;
+    return value ? send(toEdit(value)) : t.redis.invalidBinary;
   },
 });
 
-const removal = (name: string, edit: ValueEdit, send: Send): Prompt => ({
-  title: "Remove this element?",
+const removal = (t: Messages, name: string, edit: ValueEdit, send: Send): Prompt => ({
+  title: t.redis.value.removeTitle,
   warning: name.slice(0, MAX_TEXT),
   fields: [],
-  confirm: "Remove",
+  confirm: t.redis.value.remove,
   destructive: true,
   submit: () => send(edit),
 });
 
 // Pages of hashes and sets can repeat elements, and the last one wins.
-const rowsOf = (pages: Content[], send: Send): Row[] => {
+const rowsOf = (t: Messages, pages: Content[], send: Send): Row[] => {
   const rows = new Map<string, Row>();
   let position = 0;
   for (const page of pages) {
@@ -73,13 +76,13 @@ const rowsOf = (pages: Content[], send: Send): Row[] => {
           id,
           name,
           value: showValue(value),
-          change: one(`Edit ${name.slice(0, 80)}`, value, send, (next) => ({
+          change: one(t, t.redis.value.editField(name.slice(0, 80)), value, send, (next) => ({
             type: "setField",
             field,
             expected: value,
             value: next,
           })),
-          remove: removal(name, { type: "removeField", field, expected: value }, send),
+          remove: removal(t, name, { type: "removeField", field, expected: value }, send),
         });
       }
     } else if (page.type === "list") {
@@ -89,13 +92,13 @@ const rowsOf = (pages: Content[], send: Send): Row[] => {
           id: String(index),
           name: String(index),
           value: showValue(item),
-          change: one(`Edit element ${index}`, item, send, (next) => ({
+          change: one(t, t.redis.value.editElement(index), item, send, (next) => ({
             type: "setItem",
             index,
             expected: item,
             value: next,
           })),
-          remove: removal(showValue(item), { type: "removeItem", index, expected: item }, send),
+          remove: removal(t, showValue(item), { type: "removeItem", index, expected: item }, send),
         });
       }
     } else if (page.type === "set") {
@@ -105,7 +108,7 @@ const rowsOf = (pages: Content[], send: Send): Row[] => {
         rows.set(id, {
           id,
           name,
-          remove: removal(name, { type: "removeMember", member }, send),
+          remove: removal(t, name, { type: "removeMember", member }, send),
         });
       }
     } else if (page.type === "sortedSet") {
@@ -117,17 +120,17 @@ const rowsOf = (pages: Content[], send: Send): Row[] => {
           name,
           value: showValue(current),
           change: {
-            title: "Edit score",
+            title: t.redis.value.editScore,
             warning: name.slice(0, MAX_TEXT),
-            fields: [{ label: "Score", initial: showValue(current) }],
-            confirm: "Save",
+            fields: [{ label: t.redis.inputs.score, initial: showValue(current) }],
+            confirm: t.common.save,
             submit: async ([text = ""]) => {
               const next = parseScore(text);
-              if (!next) return "The score is a number.";
+              if (!next) return t.redis.invalidScore;
               return send({ type: "setScore", member, expected: current, score: next });
             },
           },
-          remove: removal(name, { type: "removeScored", member }, send),
+          remove: removal(t, name, { type: "removeScored", member }, send),
         });
       }
     } else if (page.type === "stream") {
@@ -139,7 +142,7 @@ const rowsOf = (pages: Content[], send: Send): Row[] => {
           id,
           name: id,
           value: shown,
-          remove: removal(`${id}  ${shown}`, { type: "removeEntry", id }, send),
+          remove: removal(t, `${id}  ${shown}`, { type: "removeEntry", id }, send),
         });
       }
     }
@@ -150,18 +153,23 @@ const rowsOf = (pages: Content[], send: Send): Row[] => {
 const asText = (value = ""): Value => ({ type: "text", value });
 
 // New elements of a collection.
-const additions = (type: Content["type"], send: Send): { label: string; prompt: Prompt }[] => {
+const additions = (
+  t: Messages,
+  type: Content["type"],
+  send: Send,
+): { label: string; prompt: Prompt }[] => {
+  const { inputs, value: v } = t.redis;
   const add = (
     label: string,
     fields: string[],
     toEdit: (values: string[]) => ValueEdit | null,
-    invalid = "The score is a number.",
+    invalid = t.redis.invalidScore,
   ) => ({
     label,
     prompt: {
       title: label,
       fields: fields.map((field) => ({ label: field, initial: "" })),
-      confirm: "Add",
+      confirm: v.add,
       submit: async (values: string[]) => {
         const edit = toEdit(values);
         return edit ? send(edit) : invalid;
@@ -171,7 +179,7 @@ const additions = (type: Content["type"], send: Send): { label: string; prompt: 
   switch (type) {
     case "hash":
       return [
-        add("Add field", ["Field", "Value"], ([field, value]) => ({
+        add(v.addField, [inputs.field, inputs.value], ([field, value]) => ({
           type: "setField",
           field: asText(field),
           expected: null,
@@ -180,7 +188,7 @@ const additions = (type: Content["type"], send: Send): { label: string; prompt: 
       ];
     case "list":
       return [true, false].map((front) =>
-        add(front ? "Add first" : "Add last", ["Value"], ([value]) => ({
+        add(front ? v.addFirst : v.addLast, [inputs.value], ([value]) => ({
           type: "pushItem",
           value: asText(value),
           front,
@@ -188,14 +196,14 @@ const additions = (type: Content["type"], send: Send): { label: string; prompt: 
       );
     case "set":
       return [
-        add("Add member", ["Member"], ([member]) => ({
+        add(v.addMember, [inputs.member], ([member]) => ({
           type: "addMember",
           member: asText(member),
         })),
       ];
     case "sortedSet":
       return [
-        add("Add member", ["Member", "Score"], ([member, number = ""]) => {
+        add(v.addMember, [inputs.member, inputs.score], ([member, number = ""]) => {
           const next = parseScore(number);
           return next && { type: "setScore", member: asText(member), expected: null, score: next };
         }),
@@ -203,13 +211,13 @@ const additions = (type: Content["type"], send: Send): { label: string; prompt: 
     case "stream":
       return [
         add(
-          "Add entry",
-          [FIELDS],
+          v.addEntry,
+          [inputs.fields],
           ([text = ""]) => {
             const fields = parseFields(text);
             return fields && { type: "addEntry", fields };
           },
-          INVALID_FIELDS,
+          t.redis.invalidFields,
         ),
       ];
     case "string":
@@ -219,6 +227,7 @@ const additions = (type: Content["type"], send: Send): { label: string; prompt: 
 
 function Rows({ rows, ask }: { rows: Row[]; ask?: ((prompt: Prompt) => void) | undefined }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const t = useMessages();
   // The React Compiler is not used, so nothing memoizes what it returns.
   // oxlint-disable-next-line react/incompatible-library
   const virtualizer = useVirtualizer({
@@ -251,8 +260,8 @@ function Rows({ rows, ask }: { rows: Row[]; ask?: ((prompt: Prompt) => void) | u
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label="Edit"
-                  title="Edit"
+                  aria-label={t.common.edit}
+                  title={t.common.edit}
                   onClick={() => ask(change)}
                 >
                   <Pencil />
@@ -262,8 +271,8 @@ function Rows({ rows, ask }: { rows: Row[]; ask?: ((prompt: Prompt) => void) | u
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label="Remove"
-                  title="Remove"
+                  aria-label={t.redis.value.remove}
+                  title={t.redis.value.remove}
                   onClick={() => ask(remove)}
                 >
                   <Trash2 />
@@ -284,6 +293,7 @@ function Text({ value, send, editable }: { value: Loaded; send: Send; editable: 
   const initial = showValue(whole);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const t = useMessages();
   // Saving part of a string would cut the rest of it.
   const canEdit = editable && value.cursor === null;
 
@@ -291,7 +301,7 @@ function Text({ value, send, editable }: { value: Loaded; send: Send; editable: 
     const next = parseValue(draft ?? initial, binary(whole));
     const failure = next
       ? await send({ type: "setString", expected: whole, value: next })
-      : INVALID;
+      : t.redis.invalidBinary;
     setError(failure);
     if (!failure) setDraft(null);
   };
@@ -299,7 +309,7 @@ function Text({ value, send, editable }: { value: Loaded; send: Send; editable: 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <textarea
-        aria-label="Value"
+        aria-label={t.redis.inputs.value}
         readOnly={!canEdit}
         value={draft ?? initial}
         onChange={(event) => setDraft(event.target.value)}
@@ -309,10 +319,10 @@ function Text({ value, send, editable }: { value: Loaded; send: Send; editable: 
       {draft !== null && (
         <div className="flex justify-end gap-2 border-t p-2">
           <Button variant="ghost" size="sm" onClick={() => setDraft(null)}>
-            Discard
+            {t.redis.value.discard}
           </Button>
           <Button size="sm" onClick={() => void save()}>
-            Save
+            {t.common.save}
           </Button>
         </div>
       )}
@@ -320,8 +330,10 @@ function Text({ value, send, editable }: { value: Loaded; send: Send; editable: 
   );
 }
 
-const showTtl = ({ ttl }: Loaded) =>
-  ttl.type === "persistent" ? "No expiry" : `Expires in ${Math.ceil(ttl.milliseconds / 1000)} s`;
+const showTtl = ({ ttl }: Loaded, t: Messages) =>
+  ttl.type === "persistent"
+    ? t.redis.value.noExpiry
+    : t.redis.value.expiresIn(Math.ceil(ttl.milliseconds / 1000));
 
 /** The value and expiration of the selected key. */
 export function RedisValue({
@@ -340,8 +352,10 @@ export function RedisValue({
   const remove = useRedis((state) => state.remove);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const { selected, value, reading, error } = browser;
+  const t = useMessages();
+  const v = t.redis.value;
   if (!selected) {
-    return <p className="p-3 text-sm text-muted-foreground">Select a key to see its value.</p>;
+    return <p className="p-3 text-sm text-muted-foreground">{v.select}</p>;
   }
 
   const name = showValue(selected);
@@ -350,22 +364,22 @@ export function RedisValue({
 
   const askTtl = (loaded: Loaded) =>
     setPrompt({
-      title: "Expiration",
-      warning: "Seconds from now. Leave empty to never expire.",
+      title: v.expiration,
+      warning: v.expirationHint,
       fields: [
         {
-          label: "Seconds",
+          label: v.seconds,
           initial:
             loaded.ttl.type === "expiresIn"
               ? String(Math.ceil(loaded.ttl.milliseconds / 1000))
               : "",
         },
       ],
-      confirm: "Save",
+      confirm: t.common.save,
       submit: async ([text = ""]) => {
         const seconds = text.trim() === "" ? null : Number(text);
         if (seconds !== null && !(Number.isInteger(seconds) && seconds > 0 && seconds < 2 ** 32)) {
-          return "Write a whole number of seconds above zero.";
+          return v.invalidSeconds;
         }
         return expire(id, seconds);
       },
@@ -373,10 +387,10 @@ export function RedisValue({
 
   const askDelete = () =>
     setPrompt({
-      title: "Delete this key?",
+      title: v.deleteTitle,
       warning: name.slice(0, MAX_TEXT),
       fields: [],
-      confirm: "Delete",
+      confirm: t.common.delete,
       destructive: true,
       submit: () => remove(id),
     });
@@ -388,16 +402,17 @@ export function RedisValue({
         {value && (
           <>
             <span className="text-xs text-muted-foreground">
-              {value.length} {type === "string" ? "bytes" : "elements"} · {showTtl(value)}
+              {type === "string" ? v.bytes(value.length) : v.elements(value.length)} ·{" "}
+              {showTtl(value, t)}
             </span>
             {editable && (
               <Button variant="ghost" size="sm" onClick={() => askTtl(value)}>
-                Expiration
+                {v.expiration}
               </Button>
             )}
             {editable &&
               type &&
-              additions(type, send).map(({ label, prompt: next }) => (
+              additions(t, type, send).map(({ label, prompt: next }) => (
                 <Button key={label} variant="ghost" size="sm" onClick={() => setPrompt(next)}>
                   <Plus data-icon="inline-start" />
                   {label}
@@ -409,8 +424,8 @@ export function RedisValue({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Delete key"
-            title="Delete key"
+            aria-label={v.deleteKey}
+            title={v.deleteKey}
             onClick={askDelete}
           >
             <Trash2 />
@@ -419,8 +434,8 @@ export function RedisValue({
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Reload"
-          title="Reload"
+          aria-label={t.common.reload}
+          title={t.common.reload}
           onClick={() => void open(id, selected)}
         >
           <RefreshCw />
@@ -431,7 +446,7 @@ export function RedisValue({
         <Text key={name} value={value} send={send} editable={editable} />
       )}
       {value && type !== "string" && (
-        <Rows rows={rowsOf(value.pages, send)} ask={editable ? setPrompt : undefined} />
+        <Rows rows={rowsOf(t, value.pages, send)} ask={editable ? setPrompt : undefined} />
       )}
       {(reading || value?.cursor) && (
         <footer className="flex shrink-0 items-center gap-2 border-t px-3 py-1">
@@ -439,12 +454,12 @@ export function RedisValue({
             <>
               <Spinner />
               <Button variant="outline" size="xs" onClick={() => void cancelOperation(reading)}>
-                Cancel
+                {t.common.cancel}
               </Button>
             </>
           ) : (
             <Button variant="outline" size="xs" onClick={() => void loadMore(id)}>
-              Load more
+              {t.common.loadMore}
             </Button>
           )}
         </footer>
