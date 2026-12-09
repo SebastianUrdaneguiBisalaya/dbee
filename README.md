@@ -105,8 +105,21 @@ To publish a new version:
 ## Project layout
 
 ```
-apps/desktop/   React interface and Tauri shell (src-tauri/)
-crates/         Rust business logic (boundaries: crates/dbee-core/src/lib.rs)
+apps/
+  desktop/            React interface
+    src-tauri/        Tauri shell: commands and wiring, no business logic
+  www/                Landing page (Next.js)
+crates/               Rust business logic, no Tauri dependency
+  dbee-core/          Shared types, errors and driver traits (boundaries: src/lib.rs)
+  dbee-postgres/      PostgreSQL driver
+  dbee-sqlite/        SQLite driver
+  dbee-redis/         Redis driver
+  dbee-ssh/           SSH tunnels
+  dbee-storage/       Saved connections, query history, OS keychain
+packages/
+  ui/                 Shared components and theme
+  i18n/               English and Spanish texts for the app and the landing
+.github/workflows/    Release builds (GitHub Actions)
 ```
 
 ## Contributing
