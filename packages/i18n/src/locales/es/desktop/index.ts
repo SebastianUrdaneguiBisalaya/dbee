@@ -1,0 +1,19 @@
+import type { Messages } from "../../../types";
+import { app } from "./app";
+import { common } from "./common";
+import { connections } from "./connections";
+import { query } from "./query";
+import { redis } from "./redis";
+import { schema } from "./schema";
+import { tabs } from "./tabs";
+
+/** Textos en español de la app de escritorio. */
+export const desktop: Messages["desktop"] = {
+  common,
+  app,
+  connections,
+  schema,
+  tabs,
+  query,
+  redis,
+};

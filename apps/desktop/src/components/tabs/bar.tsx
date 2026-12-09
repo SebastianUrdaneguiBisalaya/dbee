@@ -4,6 +4,7 @@ import { fullName } from "#components/schema/structure";
 import { cn } from "@dbee/ui/lib/utils";
 
 import type { ConnectionId } from "../../ipc";
+import { useMessages } from "../../stores/locale";
 import { hasUnsaved, tabTitle, useTabs, type Tab } from "../../stores/tabs";
 
 // The same icons as the sidebar, so a tab is easy to match with its table.
@@ -20,9 +21,13 @@ export function TabBar({ connection }: { connection: ConnectionId }) {
   const close = useTabs((state) => state.close);
   const guard = useTabs((state) => state.guard);
   const newQuery = useTabs((state) => state.newQuery);
+  const t = useMessages();
 
   return (
-    <nav aria-label="Tabs" className="flex shrink-0 overflow-x-auto border-b bg-sidebar">
+    <nav
+      aria-label={t.tabs.bar.label}
+      className="flex shrink-0 overflow-x-auto border-b bg-sidebar"
+    >
       {tabs
         .filter((tab) => tab.connection === connection)
         .map((tab) => {
@@ -49,13 +54,13 @@ export function TabBar({ connection }: { connection: ConnectionId }) {
                 <span className="truncate">{title}</span>
                 {hasUnsaved(tab) && (
                   <span className="size-1.5 shrink-0 rounded-full bg-primary">
-                    <span className="sr-only">has unsaved changes</span>
+                    <span className="sr-only">{t.tabs.bar.unsaved}</span>
                   </span>
                 )}
               </button>
               <button
                 type="button"
-                aria-label={`Close ${name}`}
+                aria-label={t.tabs.bar.close(name)}
                 onClick={() =>
                   guard(
                     (other) => other.id === id,
@@ -71,8 +76,8 @@ export function TabBar({ connection }: { connection: ConnectionId }) {
         })}
       <button
         type="button"
-        aria-label="New query"
-        title="New query"
+        aria-label={t.common.newQuery}
+        title={t.common.newQuery}
         onClick={() => void newQuery(connection)}
         className={cn("shrink-0 px-2 text-muted-foreground hover:text-foreground", focus)}
       >

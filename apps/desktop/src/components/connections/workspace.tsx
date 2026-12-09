@@ -12,6 +12,7 @@ import {
 import { Spinner } from "@dbee/ui/components/spinner";
 
 import { useConnections } from "../../stores/connections";
+import { useMessages } from "../../stores/locale";
 import { activeTab, useTabs } from "../../stores/tabs";
 
 // The editor and its libraries load with the first tab.
@@ -31,6 +32,8 @@ export function Workspace() {
   const connection = connections.find(({ id }) => id === selected);
   const link = connection && links[connection.id];
   const tab = useTabs((state) => connection && activeTab(state, connection.id));
+  const t = useMessages();
+  const w = t.connections.workspace;
 
   if (connection?.params.kind === "redis" && link?.status === "connected") {
     return (
@@ -51,39 +54,43 @@ export function Workspace() {
     );
   }
 
-  let title = "No connection open";
-  let description = "Choose a connection on the left.";
+  let title = w.noneOpen;
+  let description = w.choose;
   let action = null;
   if (loadError) {
-    title = "Connections could not be loaded";
+    title = w.loadFailed;
     description = loadError;
-    action = <Button onClick={() => void load()}>Retry</Button>;
+    action = <Button onClick={() => void load()}>{t.common.retry}</Button>;
   } else if (connections.length === 0) {
-    title = "No connections yet";
-    description = "Add a PostgreSQL, SQLite or Redis database.";
+    title = w.noneYet;
+    description = w.add;
     action = (
-      <Button onClick={() => useConnections.setState({ editing: "new" })}>New connection</Button>
+      <Button onClick={() => useConnections.setState({ editing: "new" })}>
+        {t.common.newConnection}
+      </Button>
     );
   } else if (connection) {
     title = connection.name;
-    description = "Disconnected.";
-    action = <Button onClick={() => void open(connection.id)}>Connect</Button>;
+    description = w.disconnected;
+    action = <Button onClick={() => void open(connection.id)}>{t.common.connect}</Button>;
     if (link?.status === "connected") {
-      description = "Select a table or view to open it.";
+      description = w.select;
       action = (
-        <Button onClick={() => void useTabs.getState().newQuery(connection.id)}>New query</Button>
+        <Button onClick={() => void useTabs.getState().newQuery(connection.id)}>
+          {t.common.newQuery}
+        </Button>
       );
     } else if (link?.status === "connecting") {
-      description = "Connecting…";
+      description = w.connecting;
       action = (
         <Button variant="outline" onClick={() => void disconnect(connection.id)}>
           <Spinner data-icon="inline-start" />
-          Cancel
+          {t.common.cancel}
         </Button>
       );
     } else if (link?.status === "failed") {
       description = link.message;
-      action = <Button onClick={() => void open(connection.id)}>Retry</Button>;
+      action = <Button onClick={() => void open(connection.id)}>{t.common.retry}</Button>;
     }
   }
 

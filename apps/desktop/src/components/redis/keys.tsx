@@ -16,6 +16,7 @@ import {
 import { Spinner } from "@dbee/ui/components/spinner";
 
 import { cancelOperation, type ConnectionId, type KeyKind } from "../../ipc";
+import { useMessages } from "../../stores/locale";
 import { sameKey, useRedis, type Browser } from "../../stores/redis";
 
 const ROW_HEIGHT = 28;
@@ -97,6 +98,8 @@ export function RedisKeys({
   const scan = useRedis((state) => state.scan);
   const setPattern = useRedis((state) => state.setPattern);
   const [creating, setCreating] = useState(false);
+  const t = useMessages();
+  const k = t.redis.keys;
   useEffect(() => {
     if (!useRedis.getState().browsers[id]) start(id, session);
   }, [id, session, start]);
@@ -105,7 +108,7 @@ export function RedisKeys({
 
   const count = Math.max(browser.databases ?? DATABASES, database + 1);
   const numbers = Array.from({ length: count }, (_, index) => index);
-  const items = numbers.map((number) => ({ value: number, label: `Database ${number}` }));
+  const items = numbers.map((number) => ({ value: number, label: k.database(number) }));
 
   return (
     <>
@@ -117,7 +120,7 @@ export function RedisKeys({
             if (next !== null) void select(id, next === database ? null : next, session);
           }}
         >
-          <SelectTrigger aria-label="Database" className="w-full">
+          <SelectTrigger aria-label={k.databaseLabel} className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -136,12 +139,12 @@ export function RedisKeys({
           }}
         >
           <Input
-            aria-label="Key pattern"
-            placeholder="Pattern, like user:*"
+            aria-label={k.patternLabel}
+            placeholder={k.pattern}
             value={pattern}
             onChange={(event) => setPattern(id, event.target.value)}
           />
-          <Button type="submit" variant="ghost" size="icon" aria-label="Search" title="Search">
+          <Button type="submit" variant="ghost" size="icon" aria-label={k.search} title={k.search}>
             <RefreshCw />
           </Button>
           {editable && (
@@ -149,8 +152,8 @@ export function RedisKeys({
               type="button"
               variant="ghost"
               size="icon"
-              aria-label="New key"
-              title="New key"
+              aria-label={k.newKey}
+              title={k.newKey}
               disabled={!browser.session}
               onClick={() => setCreating(true)}
             >
@@ -162,18 +165,18 @@ export function RedisKeys({
       {scanError && <p className="p-3 text-sm text-destructive select-text">{scanError}</p>}
       <KeyList id={id} browser={browser} />
       <footer className="flex items-center gap-2 border-t p-2 text-xs text-muted-foreground">
-        <span className="mr-auto">{keys.length} keys</span>
+        <span className="mr-auto">{k.count(keys.length)}</span>
         {scanning ? (
           <>
             <Spinner />
             <Button variant="outline" size="xs" onClick={() => void cancelOperation(scanning)}>
-              Cancel
+              {t.common.cancel}
             </Button>
           </>
         ) : (
           cursor !== null && (
             <Button variant="outline" size="xs" onClick={() => void scan(id, true)}>
-              Load more
+              {t.common.loadMore}
             </Button>
           )
         )}

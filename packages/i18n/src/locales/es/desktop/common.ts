@@ -1,0 +1,21 @@
+import type { Messages } from "../../../types";
+
+/** Palabras que comparten muchas vistas de la app de escritorio. */
+export const common: Messages["desktop"]["common"] = {
+  cancel: "Cancelar",
+  close: "Cerrar",
+  save: "Guardar",
+  delete: "Eliminar",
+  edit: "Editar",
+  retry: "Reintentar",
+  reload: "Recargar",
+  clear: "Vaciar",
+  copy: "Copiar",
+  copied: "Copiado",
+  loadMore: "Cargar más",
+  disconnect: "Desconectar",
+  connect: "Conectar",
+  newConnection: "Nueva conexión",
+  newQuery: "Nueva consulta",
+  readOnly: "Solo lectura",
+};

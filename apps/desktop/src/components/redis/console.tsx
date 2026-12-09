@@ -15,6 +15,7 @@ import { Input } from "@dbee/ui/components/input";
 import { Spinner } from "@dbee/ui/components/spinner";
 
 import { cancelOperation, type ConnectionId } from "../../ipc";
+import { useMessages } from "../../stores/locale";
 import { useRedis, type Browser } from "../../stores/redis";
 
 const reveal = (node: HTMLDivElement | null) => node?.scrollIntoView({ block: "nearest" });
@@ -25,6 +26,8 @@ export function RedisConsole({ id, browser }: { id: ConnectionId; browser: Brows
   const dismiss = useRedis((state) => state.dismiss);
   const [line, setLine] = useState("");
   const { log, running, confirm } = browser;
+  const t = useMessages();
+  const c = t.redis.console;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -33,7 +36,7 @@ export function RedisConsole({ id, browser }: { id: ConnectionId; browser: Brows
           <div key={entry.id} className="mb-3">
             <p className="text-muted-foreground">&gt; {entry.line}</p>
             <pre className={entry.failed ? "text-destructive" : undefined}>{entry.output}</pre>
-            {entry.truncated && <p className="text-muted-foreground">The reply was cut short.</p>}
+            {entry.truncated && <p className="text-muted-foreground">{c.truncated}</p>}
           </div>
         ))}
         {/* A new node for each reply, so it is scrolled into sight. */}
@@ -49,8 +52,8 @@ export function RedisConsole({ id, browser }: { id: ConnectionId; browser: Brows
         }}
       >
         <Input
-          aria-label="Command"
-          placeholder="Command, like GET key"
+          aria-label={c.label}
+          placeholder={c.placeholder}
           autoComplete="off"
           spellCheck={false}
           className="font-mono"
@@ -60,29 +63,29 @@ export function RedisConsole({ id, browser }: { id: ConnectionId; browser: Brows
         {running ? (
           <Button type="button" variant="outline" onClick={() => void cancelOperation(running)}>
             <Spinner data-icon="inline-start" />
-            Cancel
+            {t.common.cancel}
           </Button>
         ) : (
-          <Button type="submit">Run</Button>
+          <Button type="submit">{c.run}</Button>
         )}
       </form>
       {confirm && (
         <AlertDialog open onOpenChange={(open) => !open && dismiss(id)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Run this command?</AlertDialogTitle>
+              <AlertDialogTitle>{c.confirmTitle}</AlertDialogTitle>
             </AlertDialogHeader>
-            <AlertDialogDescription>It removes or replaces data.</AlertDialogDescription>
+            <AlertDialogDescription>{c.confirmBody}</AlertDialogDescription>
             <pre className="max-h-40 overflow-auto rounded-lg bg-muted p-2 text-xs whitespace-pre-wrap select-text">
               {confirm.line}
             </pre>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
                 onClick={() => void run(id, confirm.line, true)}
               >
-                Run
+                {c.run}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

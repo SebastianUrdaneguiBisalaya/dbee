@@ -9,6 +9,7 @@ import { Switch } from "@dbee/ui/components/switch";
 import { cn } from "@dbee/ui/lib/utils";
 
 import { pickFile } from "../../ipc";
+import { useMessages } from "../../stores/locale";
 
 type TextName = FieldPathByValue<FormValues, string>;
 type NumberName = FieldPathByValue<FormValues, number>;
@@ -28,6 +29,7 @@ export function TextField({
 }: InputProps & { name: TextName }) {
   const { register, getFieldState, formState } = useFormContext<FormValues>();
   const { error } = getFieldState(name, formState);
+  const t = useMessages().connections.form;
   return (
     <Field className={className} data-invalid={!!error}>
       <FieldLabel htmlFor={name}>{label}</FieldLabel>
@@ -38,7 +40,7 @@ export function TextField({
         spellCheck={false}
         aria-invalid={!!error}
         {...props}
-        {...register(name, { required: required ? `${label} is required` : false })}
+        {...register(name, { required: required ? t.required(label) : false })}
       />
       <FieldError errors={[error]} />
     </Field>
@@ -55,7 +57,7 @@ export function NumberField({
 }: InputProps & { name: NumberName; min: number; max: number }) {
   const { register, getFieldState, formState } = useFormContext<FormValues>();
   const { error } = getFieldState(name, formState);
-  const range = `Between ${min} and ${max}`;
+  const range = useMessages().connections.form.range(min, max);
   return (
     <Field className={className} data-invalid={!!error}>
       <FieldLabel htmlFor={name}>{label}</FieldLabel>
@@ -98,6 +100,7 @@ export function FileField({
 }) {
   const { register, setValue, getFieldState, formState } = useFormContext<FormValues>();
   const { error } = getFieldState(name, formState);
+  const t = useMessages().connections.form;
   const browse = async () => {
     const path = await pickFile(label);
     if (path) setValue(name, path, { shouldValidate: true });
@@ -111,10 +114,10 @@ export function FileField({
           autoComplete="off"
           spellCheck={false}
           aria-invalid={!!error}
-          {...register(name, { required: required ? `${label} is required` : false })}
+          {...register(name, { required: required ? t.required(label) : false })}
         />
         <Button type="button" variant="outline" onClick={() => void browse()}>
-          Browse…
+          {t.browse}
         </Button>
       </div>
       <FieldError errors={[error]} />
@@ -136,6 +139,7 @@ export function SecretField({
 }) {
   const { register, setValue } = useFormContext<FormValues>();
   const removing = useWatch<FormValues, typeof remove>({ name: remove });
+  const t = useMessages().connections.form;
   return (
     <Field>
       <FieldLabel htmlFor={name}>{label}</FieldLabel>
@@ -144,7 +148,7 @@ export function SecretField({
           id={name}
           type="password"
           autoComplete="new-password"
-          placeholder={saved && !removing ? "Saved — type to replace" : ""}
+          placeholder={saved && !removing ? t.savedSecret : ""}
           {...register(name)}
         />
         {saved && (
@@ -156,7 +160,7 @@ export function SecretField({
               setValue(name, "");
             }}
           >
-            {removing ? "Keep" : "Remove"}
+            {removing ? t.keep : t.remove}
           </Button>
         )}
       </div>

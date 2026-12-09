@@ -5,6 +5,7 @@ import { useMemo, useRef } from "react";
 import { cn } from "@dbee/ui/lib/utils";
 
 import type { ConnectionId, TableSummary } from "../../ipc";
+import { useMessages } from "../../stores/locale";
 import { useSchema, type Explorer } from "../../stores/schema";
 import { activeTab, sameTable, useTabs } from "../../stores/tabs";
 
@@ -47,6 +48,7 @@ export function SchemaTree({ id, explorer }: { id: ConnectionId; explorer: Explo
   const toggle = useSchema((state) => state.toggle);
   const scroller = useRef<HTMLDivElement>(null);
   const rows = useMemo(() => toRows(explorer), [explorer]);
+  const t = useMessages().schema.tree;
   // The React Compiler is not used, so nothing memoizes what it returns.
   // oxlint-disable-next-line react/incompatible-library
   const virtualizer = useVirtualizer({
@@ -58,9 +60,7 @@ export function SchemaTree({ id, explorer }: { id: ConnectionId; explorer: Explo
 
   if (rows.length === 0) {
     return (
-      <p className="p-3 text-sm text-muted-foreground">
-        {explorer.search ? "Nothing found." : "No tables or views."}
-      </p>
+      <p className="p-3 text-sm text-muted-foreground">{explorer.search ? t.notFound : t.empty}</p>
     );
   }
 
@@ -81,7 +81,7 @@ export function SchemaTree({ id, explorer }: { id: ConnectionId; explorer: Explo
             >
               <button
                 type="button"
-                title={schema || row.summary.kind === "table" ? label : `${label} (view)`}
+                title={schema || row.summary.kind === "table" ? label : t.view(label)}
                 aria-expanded={schema ? row.expanded : undefined}
                 aria-current={!schema && selected && sameTable(selected, row.summary.table)}
                 onClick={() =>

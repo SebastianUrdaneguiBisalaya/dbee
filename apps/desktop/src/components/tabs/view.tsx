@@ -12,6 +12,7 @@ import { Button } from "@dbee/ui/components/button";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 
 import { useConnections } from "../../stores/connections";
+import { useMessages } from "../../stores/locale";
 import { useTabs, type Tab } from "../../stores/tabs";
 
 /** The rows or the structure of the table of a tab. */
@@ -28,6 +29,8 @@ export function TabView({ tab }: { tab: Tab }) {
     (state) => state.connections.find(({ id }) => id === tab.connection)?.readOnly ?? true,
   );
   const { id, table, kind, view, session, query, page, pending, loading, error, structure } = tab;
+  const t = useMessages();
+  const v = t.tabs.view;
   const canEdit = !readOnly && kind === "table" && session !== null && page !== null;
 
   const refresh = () => {
@@ -50,28 +53,28 @@ export function TabView({ tab }: { tab: Tab }) {
         <h1 className="mr-auto truncate text-sm font-medium select-text">{fullName(table)}</h1>
         <ToggleGroup
           size="sm"
-          aria-label="View"
+          aria-label={v.label}
           value={[view]}
           onValueChange={([next]) => {
             if (next === "data" || next === "structure") show(id, next);
           }}
         >
-          <ToggleGroupItem value="data">Data</ToggleGroupItem>
+          <ToggleGroupItem value="data">{v.data}</ToggleGroupItem>
           <ToggleGroupItem value="structure" disabled={!session}>
-            Structure
+            {v.structure}
           </ToggleGroupItem>
         </ToggleGroup>
         {canEdit && view === "data" && (
           <Button variant="ghost" size="sm" disabled={loading !== null} onClick={() => addRow(id)}>
             <Plus data-icon="inline-start" />
-            Add row
+            {v.addRow}
           </Button>
         )}
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Refresh"
-          title="Refresh"
+          aria-label={v.refresh}
+          title={v.refresh}
           onClick={refresh}
         >
           <RefreshCw />
@@ -96,15 +99,13 @@ export function TabView({ tab }: { tab: Tab }) {
             }
           />
           {canEdit && !tab.key && !loading && (
-            <p className="border-b px-3 py-1 text-xs text-muted-foreground">
-              Without a primary key or unique index, rows can only be added.
-            </p>
+            <p className="border-b px-3 py-1 text-xs text-muted-foreground">{v.noKey}</p>
           )}
           {error && (
             <div className="flex items-center gap-2 border-b px-3 py-2 text-sm">
               <p className="mr-auto text-destructive select-text">{error}</p>
               <Button size="sm" variant="outline" onClick={refresh}>
-                Retry
+                {t.common.retry}
               </Button>
             </div>
           )}

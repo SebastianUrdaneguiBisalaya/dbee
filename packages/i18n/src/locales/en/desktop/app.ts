@@ -1,0 +1,83 @@
+/** The window around the views: header, palette, panels, dialogs and errors. */
+export const app = {
+  header: {
+    search: "Search",
+    history: "History",
+    theme: "Switch theme",
+    updates: "Check for updates",
+    shortcuts: "Keyboard shortcuts",
+    settings: "Settings",
+  },
+  palette: {
+    placeholder: "Search connections and actions…",
+    empty: "Nothing found.",
+    connections: "Connections",
+    actions: "Actions",
+    newConnection: "New connection",
+    newQuery: "New query",
+    history: "Show or hide the history",
+    shortcuts: "Keyboard shortcuts",
+    updates: "Check for updates",
+    theme: "Switch theme",
+  },
+  shortcuts: {
+    title: "Keyboard shortcuts",
+    groups: {
+      general: "General",
+      connections: "Connections",
+      tabs: "Tabs",
+    },
+    actions: {
+      search: "Search connections and actions",
+      history: "Show or hide the history",
+      shortcuts: "Show the keyboard shortcuts",
+      newConnection: "New connection",
+      newQuery: "New query",
+      closeTab: "Close the tab",
+      reload: "Reload the table",
+      run: "Run the SQL",
+      toggleEditor: "Show or hide the SQL editor",
+      toggleResults: "Show or hide the rows",
+    },
+  },
+  history: {
+    title: "History",
+    close: "Close history",
+    reload: "Reload history",
+    clear: "Clear history",
+    copy: "Copy statement",
+    empty: "Nothing has run yet.",
+    none: "Choose a connection to see its history.",
+    failed: "failed",
+    confirmTitle: "Clear the history?",
+    confirmBody: (connection: string) =>
+      `Every statement of ${connection} is forgotten. This cannot be undone.`,
+  },
+  status: {
+    rows: (count: number, formatted: string) => `${formatted} ${count === 1 ? "row" : "rows"}`,
+    affected: (count: number, formatted: string) =>
+      `${formatted} ${count === 1 ? "row" : "rows"} affected`,
+    first: "First page",
+    previous: "Previous page",
+    next: "Next page",
+    last: "Last page",
+    history: "History",
+  },
+  updates: {
+    title: "Updates",
+    installing: "Installing…",
+    downloading: (percent: number) => `Downloading… ${percent}%`,
+    checking: "Checking for updates…",
+    available: (version: string, current: string) =>
+      `Version ${version} is available. You have ${current}.`,
+    latest: (current: string) => `You have the latest version, ${current}.`,
+    install: "Install and restart",
+    checkAgain: "Check again",
+  },
+  errors: {
+    cancelled: "Cancelled.",
+    timeout: "The operation timed out.",
+    hostKeyChanged: (host: string) => `The SSH host key of ${host} changed.`,
+    unknownHostKey: (host: string) => `The SSH host key of ${host} was not approved.`,
+  },
+};

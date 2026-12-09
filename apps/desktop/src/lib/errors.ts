@@ -1,4 +1,5 @@
 import type { Error as DbError } from "../ipc";
+import { messages } from "../stores/locale";
 
 export const isDbError = (error: unknown): error is DbError =>
   typeof error === "object" && error !== null && "kind" in error;
@@ -6,15 +7,16 @@ export const isDbError = (error: unknown): error is DbError =>
 /** Text to show for a rejected command. */
 export const errorMessage = (error: unknown): string => {
   if (!isDbError(error)) return String(error);
+  const t = messages().app.errors;
   switch (error.kind) {
     case "cancelled":
-      return "Cancelled.";
+      return t.cancelled;
     case "timeout":
-      return "The operation timed out.";
+      return t.timeout;
     case "hostKeyChanged":
-      return `The SSH host key of ${error.host}:${error.port} changed.`;
+      return t.hostKeyChanged(`${error.host}:${error.port}`);
     case "unknownHostKey":
-      return `The SSH host key of ${error.host}:${error.port} was not approved.`;
+      return t.unknownHostKey(`${error.host}:${error.port}`);
     default:
       return "message" in error ? error.message : error.kind;
   }

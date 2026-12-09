@@ -14,6 +14,7 @@ import {
 } from "@dbee/ui/components/dropdown-menu";
 
 import type { Column, Sort } from "../../ipc";
+import { useMessages } from "../../stores/locale";
 
 /**
  * The first sort column and its direction. Choosing a column replaces the
@@ -30,18 +31,19 @@ export function SortMenu({
 }) {
   const [first, ...rest] = sort;
   const Arrow = first ? (first.descending ? ArrowDown : ArrowUp) : ArrowUpDown;
+  const t = useMessages().tabs.sort;
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
         <Arrow data-icon="inline-start" />
-        <span className="max-w-40 truncate">{first?.column ?? "Sort"}</span>
+        <span className="max-w-40 truncate">{first?.column ?? t.label}</span>
         {rest.length > 0 && <span className="text-muted-foreground">+{rest.length}</span>}
         <ChevronDown data-icon="inline-end" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="max-h-80 min-w-48">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+          <DropdownMenuLabel>{t.by}</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={first?.column ?? ""}
             onValueChange={(column: string) =>
@@ -65,12 +67,12 @@ export function SortMenu({
                   onChange([{ ...first, descending: direction === "descending" }, ...rest])
                 }
               >
-                <DropdownMenuRadioItem value="ascending">Ascending</DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="descending">Descending</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="ascending">{t.ascending}</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="descending">{t.descending}</DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => onChange([])}>Clear sort</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onChange([])}>{t.clear}</DropdownMenuItem>
           </>
         )}
       </DropdownMenuContent>

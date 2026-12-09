@@ -13,6 +13,7 @@ import { Switch } from "@dbee/ui/components/switch";
 
 import { cancelOperation, type ConnectionId } from "../../ipc";
 import { useConnections } from "../../stores/connections";
+import { useMessages } from "../../stores/locale";
 import { useSchema } from "../../stores/schema";
 import { activeTab, useTabs } from "../../stores/tabs";
 
@@ -30,6 +31,7 @@ function Browser({
   const load = useSchema((state) => state.load);
   const setSearch = useSchema((state) => state.setSearch);
   const tab = useTabs((state) => activeTab(state, id));
+  const t = useMessages();
   const stale = explorer?.session !== session || explorer.system !== showSystem;
   useEffect(() => {
     if (stale) void load(id, session);
@@ -40,22 +42,22 @@ function Browser({
   return (
     <>
       <div className="flex flex-col gap-2 px-2 pt-3">
-        <h2 className="px-1 text-sm font-medium">Database</h2>
+        <h2 className="px-1 text-sm font-medium">{t.schema.sidebar.title}</h2>
         {postgres && <SchemaPicker connection={id} place="sidebar" />}
       </div>
       <div className="flex gap-1 border-b p-2">
         <Input
           type="search"
-          aria-label="Search tables and views"
-          placeholder="Search…"
+          aria-label={t.schema.sidebar.searchLabel}
+          placeholder={t.schema.sidebar.search}
           value={search}
           onChange={(event) => setSearch(id, event.target.value)}
         />
         <Button
           variant="ghost"
           size="icon"
-          aria-label="Refresh"
-          title="Refresh"
+          aria-label={t.schema.sidebar.refresh}
+          title={t.schema.sidebar.refresh}
           onClick={() => void load(id, session)}
         >
           <RefreshCw />
@@ -73,7 +75,7 @@ function Browser({
                 size="sm"
                 onClick={() => void cancelOperation(objects.operation)}
               >
-                Cancel
+                {t.common.cancel}
               </Button>
             </>
           ) : (
@@ -88,7 +90,7 @@ function Browser({
             checked={showSystem}
             onCheckedChange={(checked) => useSchema.setState({ showSystem: checked })}
           />
-          System schemas
+          {t.schema.sidebar.system}
         </Label>
       )}
       {tab && <StructurePanel key={tab.id} tab={tab} />}
@@ -103,9 +105,10 @@ export function Sidebar() {
   );
   const link = useConnections((state) => connection && state.links[connection.id]);
   const kind = connection?.params.kind;
+  const t = useMessages().schema.sidebar;
 
   return (
-    <aside aria-label="Database" className="flex w-64 shrink-0 flex-col border-r bg-sidebar">
+    <aside aria-label={t.title} className="flex w-64 shrink-0 flex-col border-r bg-sidebar">
       {connection?.params.kind === "redis" && link?.status === "connected" && (
         <RedisKeys
           key={link.session}

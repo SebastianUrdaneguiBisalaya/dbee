@@ -13,6 +13,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@dbee/ui/components/pop
 
 import type { ConnectionId } from "../../ipc";
 import { useDefaultSchema } from "../../stores/default-schema";
+import { useMessages } from "../../stores/locale";
 import { useSchema } from "../../stores/schema";
 import { useTabs } from "../../stores/tabs";
 
@@ -32,6 +33,7 @@ export function SchemaPicker({
   const current = useDefaultSchema((state) => state.schemas[connection]);
   const objects = useSchema((state) => state.explorers[connection]?.objects);
   const chooseSchema = useTabs((state) => state.chooseSchema);
+  const t = useMessages().schema.picker;
   if (!current) return null;
   const schemas = objects?.status === "ready" ? objects.data.schemas : [current];
 
@@ -40,15 +42,15 @@ export function SchemaPicker({
       {place === "bar" ? (
         <PopoverTrigger
           render={<Button variant="ghost" size="xs" className="text-muted-foreground" />}
-          title="Default schema of unqualified names"
+          title={t.hint}
         >
-          Schema: <span className="text-foreground">{current}</span>
+          {t.label} <span className="text-foreground">{current}</span>
           <ChevronsUpDown data-icon="inline-end" />
         </PopoverTrigger>
       ) : (
         <PopoverTrigger
           render={<Button variant="outline" size="sm" className="w-full justify-start" />}
-          title="Default schema of unqualified names"
+          title={t.hint}
         >
           <Layers data-icon="inline-start" />
           <span className="truncate">{current}</span>
@@ -61,9 +63,9 @@ export function SchemaPicker({
         className="w-56 p-0"
       >
         <Command>
-          <CommandInput placeholder="Search schemas…" />
+          <CommandInput placeholder={t.search} />
           <CommandList>
-            <CommandEmpty>No schema found.</CommandEmpty>
+            <CommandEmpty>{t.empty}</CommandEmpty>
             {schemas.map((schema) => (
               <CommandItem
                 key={schema}

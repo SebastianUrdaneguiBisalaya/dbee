@@ -16,6 +16,7 @@ import { Kbd } from "@dbee/ui/components/kbd";
 import { cn } from "@dbee/ui/lib/utils";
 
 import logo from "../../src-tauri/icons/128x128.png";
+import { useMessages } from "../stores/locale";
 import { usePalette } from "../stores/palette";
 import { showShortcuts, toggleHistory, usePanels } from "../stores/panels";
 import { useTheme } from "../stores/theme";
@@ -25,6 +26,7 @@ import { useUpdates } from "../stores/updates";
 export function AppHeader() {
   const toggle = useTheme((state) => state.toggle);
   const history = usePanels((state) => state.history);
+  const t = useMessages().app.header;
 
   return (
     <header
@@ -44,7 +46,7 @@ export function AppHeader() {
         variant="secondary"
         size="sm"
         className="w-44 justify-start text-muted-foreground"
-        aria-label="Search"
+        aria-label={t.search}
         onClick={() => usePalette.setState({ open: true })}
       >
         <Search data-icon="inline-start" />
@@ -53,22 +55,22 @@ export function AppHeader() {
       <Button
         variant="ghost"
         size="icon-sm"
-        aria-label="History"
-        title={`History (${keysOf("history")})`}
+        aria-label={t.history}
+        title={`${t.history} (${keysOf("history")})`}
         aria-pressed={history}
         onClick={toggleHistory}
       >
         <History />
       </Button>
-      <Button variant="ghost" size="icon-sm" aria-label="Switch theme" onClick={toggle}>
+      <Button variant="ghost" size="icon-sm" aria-label={t.theme} onClick={toggle}>
         <Moon className="dark:hidden" />
         <Sun className="hidden dark:block" />
       </Button>
       <Button
         variant="ghost"
         size="icon-sm"
-        aria-label="Check for updates"
-        title="Check for updates"
+        aria-label={t.updates}
+        title={t.updates}
         onClick={() => void useUpdates.getState().check()}
       >
         <CircleArrowUp />
@@ -76,14 +78,14 @@ export function AppHeader() {
       <Button
         variant="ghost"
         size="icon-sm"
-        aria-label="Keyboard shortcuts"
-        title={`Keyboard shortcuts (${keysOf("shortcuts")})`}
+        aria-label={t.shortcuts}
+        title={`${t.shortcuts} (${keysOf("shortcuts")})`}
         onClick={showShortcuts}
       >
         <CircleQuestionMark />
       </Button>
       {/* Enabled by the settings feature. */}
-      <Button variant="ghost" size="icon-sm" aria-label="Settings" disabled>
+      <Button variant="ghost" size="icon-sm" aria-label={t.settings} disabled>
         <Settings />
       </Button>
     </header>

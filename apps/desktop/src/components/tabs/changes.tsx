@@ -20,6 +20,7 @@ import {
   type ChangeSet,
   type PlannedStatement,
 } from "../../ipc";
+import { useMessages } from "../../stores/locale";
 import { useTabs, type Tab } from "../../stores/tabs";
 
 // What was previewed is exactly what gets applied.
@@ -35,6 +36,8 @@ export function PendingChanges({ tab }: { tab: Tab }) {
   const [review, setReview] = useState<Review | null>(null);
   const [applying, setApplying] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const t = useMessages();
+  const c = t.tabs.changes;
   const { id, table, session, page, pending, key } = tab;
   const count = countChanges(pending);
   if (count === 0 || !table || !session || !page) return null;
@@ -72,9 +75,7 @@ export function PendingChanges({ tab }: { tab: Tab }) {
   return (
     <div className="flex shrink-0 items-center gap-2 border-t bg-primary/10 px-3 py-1 text-xs">
       <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />
-      <span>
-        {count} pending {count === 1 ? "change" : "changes"}
-      </span>
+      <span>{c.pending(count)}</span>
       {error && !review && <span className="truncate text-destructive select-text">{error}</span>}
       <Button
         variant="ghost"
@@ -83,19 +84,19 @@ export function PendingChanges({ tab }: { tab: Tab }) {
         disabled={applying !== null}
         onClick={() => void preview()}
       >
-        Preview SQL
+        {c.preview}
       </Button>
       <Button variant="ghost" size="xs" disabled={applying !== null} onClick={() => discard(id)}>
-        Discard
+        {c.discard}
       </Button>
       {applying && !review ? (
         <Button variant="outline" size="xs" onClick={() => void cancelOperation(applying)}>
           <Spinner data-icon="inline-start" />
-          Cancel
+          {t.common.cancel}
         </Button>
       ) : (
         <Button size="xs" disabled={applying !== null} onClick={() => void apply(collect())}>
-          Commit
+          {c.commit}
         </Button>
       )}
       {review && (
@@ -103,7 +104,7 @@ export function PendingChanges({ tab }: { tab: Tab }) {
         <Dialog open onOpenChange={(open) => !open && !applying && setReview(null)}>
           <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-2xl">
             <DialogHeader>
-              <DialogTitle>Preview SQL</DialogTitle>
+              <DialogTitle>{c.preview}</DialogTitle>
             </DialogHeader>
             <DialogBody className="flex flex-col gap-2">
               <pre className="font-mono text-xs break-all whitespace-pre-wrap select-text">
@@ -115,16 +116,16 @@ export function PendingChanges({ tab }: { tab: Tab }) {
               {applying ? (
                 <Button variant="outline" onClick={() => void cancelOperation(applying)}>
                   <Spinner data-icon="inline-start" />
-                  Cancel
+                  {t.common.cancel}
                 </Button>
               ) : (
                 <Button variant="outline" onClick={() => setReview(null)}>
-                  Close
+                  {t.common.close}
                 </Button>
               )}
               {/* What was previewed is exactly what gets applied. */}
               <Button disabled={applying !== null} onClick={() => void apply(review.changes)}>
-                Commit
+                {c.commit}
               </Button>
             </DialogFooter>
           </DialogContent>

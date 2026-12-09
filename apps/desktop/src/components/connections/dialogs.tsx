@@ -14,34 +14,34 @@ import {
 
 import { useConnections } from "../../stores/connections";
 import { useHostKey } from "../../stores/host-key";
+import { useMessages } from "../../stores/locale";
 import { hasUnsaved, useTabs } from "../../stores/tabs";
 
 export function HostKeyDialog() {
   const prompt = useHostKey((state) => state.prompt);
+  const t = useMessages();
   if (!prompt) return null;
   const { error, answer } = prompt;
   const changed = error.kind === "hostKeyChanged";
+  const host = `${error.host}:${error.port}`;
+  const h = t.connections.hostKey;
 
   return (
     <AlertDialog open onOpenChange={(open) => !open && answer(false)}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>
-            {changed ? "The SSH host key changed" : "Unknown SSH host"}
-          </AlertDialogTitle>
+          <AlertDialogTitle>{changed ? h.changedTitle : h.unknownTitle}</AlertDialogTitle>
         </AlertDialogHeader>
         <AlertDialogDescription>
-          {changed
-            ? `${error.host}:${error.port} presented a different key than before. Someone may be intercepting the connection, so dbee will not connect.`
-            : `${error.host}:${error.port} is new. Trust it only if this fingerprint matches the server's.`}
+          {changed ? h.changedBody(host) : h.unknownBody(host)}
         </AlertDialogDescription>
         <code className="rounded-lg bg-muted p-2 text-xs break-all select-text">
           {error.fingerprint}
         </code>
         <AlertDialogFooter>
-          <AlertDialogCancel>{changed ? "Close" : "Cancel"}</AlertDialogCancel>
+          <AlertDialogCancel>{changed ? t.common.close : t.common.cancel}</AlertDialogCancel>
           {!changed && (
-            <AlertDialogAction onClick={() => answer(true)}>Trust and connect</AlertDialogAction>
+            <AlertDialogAction onClick={() => answer(true)}>{h.trust}</AlertDialogAction>
           )}
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -53,6 +53,7 @@ export function DeleteConnectionDialog() {
   const deleting = useConnections((state) => state.deleting);
   const remove = useConnections((state) => state.remove);
   const [error, setError] = useState<string | null>(null);
+  const t = useMessages();
   const dirty = useTabs((state) =>
     state.tabs.some((tab) => tab.connection === deleting?.id && hasUnsaved(tab)),
   );
@@ -75,17 +76,17 @@ export function DeleteConnectionDialog() {
     <AlertDialog open onOpenChange={(open) => !open && close()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete “{deleting.name}”?</AlertDialogTitle>
+          <AlertDialogTitle>{t.connections.remove.title(deleting.name)}</AlertDialogTitle>
         </AlertDialogHeader>
         <AlertDialogDescription>
-          Its saved settings and secrets are removed. The database is not touched.
-          {dirty && " Unsaved work in its tabs is lost."}
+          {t.connections.remove.body}
+          {dirty && ` ${t.connections.remove.unsaved}`}
         </AlertDialogDescription>
         {error && <p className="text-sm text-destructive">{error}</p>}
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={() => void confirm()}>
-            Delete
+            {t.common.delete}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

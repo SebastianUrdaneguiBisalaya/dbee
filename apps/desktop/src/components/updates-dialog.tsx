@@ -9,6 +9,7 @@ import {
 } from "@dbee/ui/components/dialog";
 import { Spinner } from "@dbee/ui/components/spinner";
 
+import { useMessages } from "../stores/locale";
 import { useTabs } from "../stores/tabs";
 import { useUpdates } from "../stores/updates";
 
@@ -16,6 +17,7 @@ import { useUpdates } from "../stores/updates";
 export function UpdatesDialog() {
   const { status, busy, progress, error, check, install, cancel } = useUpdates();
   const installing = progress !== null;
+  const t = useMessages();
 
   const close = () => {
     cancel();
@@ -24,20 +26,20 @@ export function UpdatesDialog() {
 
   let message = "";
   if (installing) {
-    message = progress === 100 ? "Installing…" : `Downloading… ${progress}%`;
+    message = progress === 100 ? t.app.updates.installing : t.app.updates.downloading(progress);
   } else if (busy) {
-    message = "Checking for updates…";
+    message = t.app.updates.checking;
   } else if (status) {
     message = status.available
-      ? `Version ${status.available} is available. You have ${status.current}.`
-      : `You have the latest version, ${status.current}.`;
+      ? t.app.updates.available(status.available, status.current)
+      : t.app.updates.latest(status.current);
   }
 
   return (
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && !installing && close()}>
       <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Updates</DialogTitle>
+          <DialogTitle>{t.app.updates.title}</DialogTitle>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3 text-sm">
           <output className="flex items-center gap-2">
@@ -55,12 +57,12 @@ export function UpdatesDialog() {
           {installing ? (
             // The installation itself cannot be stopped.
             <Button variant="outline" disabled={progress === 100} onClick={cancel}>
-              Cancel
+              {t.common.cancel}
             </Button>
           ) : (
             <>
               <Button variant="outline" onClick={close}>
-                Close
+                {t.common.close}
               </Button>
               {status?.available ? (
                 <Button
@@ -72,11 +74,11 @@ export function UpdatesDialog() {
                     )
                   }
                 >
-                  Install and restart
+                  {t.app.updates.install}
                 </Button>
               ) : (
                 <Button disabled={busy !== null} onClick={() => void check()}>
-                  Check again
+                  {t.app.updates.checkAgain}
                 </Button>
               )}
             </>

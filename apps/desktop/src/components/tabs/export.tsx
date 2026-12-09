@@ -9,6 +9,7 @@ import {
 } from "@dbee/ui/components/dropdown-menu";
 
 import type { ExportFormat, ExportSource } from "../../ipc";
+import { useMessages } from "../../stores/locale";
 import { useTabs } from "../../stores/tabs";
 
 const formats: { value: ExportFormat; label: string }[] = [
@@ -30,6 +31,7 @@ export function ExportMenu({
   variant?: "ghost" | "outline";
 }) {
   const exportRows = useTabs((state) => state.exportRows);
+  const t = useMessages().tabs.export;
 
   return (
     <DropdownMenu>
@@ -37,7 +39,7 @@ export function ExportMenu({
         render={<Button variant={variant} size="sm" disabled={disabled || !source} />}
       >
         <Download data-icon="inline-start" />
-        Export
+        {t.label}
         <ChevronDown data-icon="inline-end" />
       </DropdownMenuTrigger>
       <DropdownMenuContent>
@@ -46,7 +48,7 @@ export function ExportMenu({
             key={value}
             onClick={() => source && void exportRows(id, source, value)}
           >
-            All rows as {label}…
+            {t.allRows(label)}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
