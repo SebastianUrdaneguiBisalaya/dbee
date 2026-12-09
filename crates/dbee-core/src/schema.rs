@@ -76,6 +76,20 @@ pub struct ForeignKey {
     pub referenced_columns: Vec<String>,
 }
 
+/// A foreign key of another table, or of the table itself, that points at it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferencingKey {
+    /// Constraint name, if the database names it.
+    pub name: Option<String>,
+    /// Referencing table.
+    pub table: TableRef,
+    /// Referencing columns.
+    pub columns: Vec<String>,
+    /// Referenced columns, matching `columns` by position.
+    pub referenced_columns: Vec<String>,
+}
+
 /// Full structure of a table or view.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

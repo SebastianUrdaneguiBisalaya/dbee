@@ -4,8 +4,8 @@ use std::path::Path;
 
 use async_trait::async_trait;
 use dbee_core::{
-    ChangeSet, Driver, Error, ExecutionContext, Metadata, PageRequest, Result, ResultPage,
-    SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary, TransactionState,
+    ChangeSet, Driver, Error, ExecutionContext, Metadata, PageRequest, ReferencingKey, Result,
+    ResultPage, SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary, TransactionState,
 };
 use dbee_core::{CsvImport, ExportFormat, ExportSource, ImportRows, PlannedStatement, TableQuery};
 use rusqlite::{Connection, OpenFlags};
@@ -165,6 +165,19 @@ impl SqlDriver for SqliteDriver {
             })
     }
 
+    async fn referencing_keys(
+        &self,
+        table: &TableRef,
+        context: &ExecutionContext,
+    ) -> Result<Vec<ReferencingKey>> {
+        let table = table.clone();
+        self.worker
+            .run(context, move |connection| {
+                schema::referencing_keys(connection, &table)
+            })
+            .await
+    }
+
     async fn transaction_state(&self, context: &ExecutionContext) -> Result<TransactionState> {
         self.worker
             .run(context, |connection| {
@@ -272,6 +285,16 @@ mod tests {
         assert_eq!(odd.foreign_keys[0].referenced_table.name, "author");
         assert_eq!(odd.foreign_keys[0].columns, ["author_id"]);
         assert_eq!(odd.foreign_keys[0].referenced_columns, ["id"]);
+
+        // Matched despite the case, as SQLite names are insensitive to it.
+        let incoming = driver
+            .referencing_keys(&table("AUTHOR"), &context)
+            .await
+            .unwrap();
+        assert_eq!(incoming.len(), 1);
+        assert_eq!(incoming[0].table.name, "odd 'name");
+        assert_eq!(incoming[0].columns, ["author_id"]);
+        assert_eq!(incoming[0].referenced_columns, ["id"]);
 
         let missing = driver.describe_table(&table("nope"), &context).await;
         assert!(matches!(missing, Err(Error::InvalidInput { .. })));

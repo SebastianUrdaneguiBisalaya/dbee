@@ -4,9 +4,9 @@
 use dbee_core::{
     ChangeSet, Column, ColumnInfo, Condition, ConnectionParams, CsvImport, Destructive, Error,
     ExportFormat, ExportSource, Field, Filter, ForeignKey, IndexInfo, MatchMode, Metadata,
-    MetadataColumn, MetadataFunction, MetadataTable, PageRequest, PlannedStatement, RowChange,
-    Sort, SshParams, TableKind, TableQuery, TableRef, TableStructure, TableSummary, TlsMode,
-    TransactionState, Value,
+    MetadataColumn, MetadataFunction, MetadataTable, PageRequest, PlannedStatement, ReferencingKey,
+    RowChange, Sort, SshParams, TableKind, TableQuery, TableRef, TableStructure, TableSummary,
+    TlsMode, TransactionState, Value,
 };
 use dbee_redis::{
     CommandReply, Content, HashEntry, KeyEntry, KeyKind, KeyPage, Reply, ScoredMember, Ttl,
@@ -46,6 +46,7 @@ fn generate() -> String {
         ColumnInfo::decl(&config),
         IndexInfo::decl(&config),
         ForeignKey::decl(&config),
+        ReferencingKey::decl(&config),
         TableStructure::decl(&config),
         Condition::decl(&config),
         Filter::decl(&config),

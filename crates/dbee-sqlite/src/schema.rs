@@ -4,8 +4,8 @@
 //! ever pasted into SQL.
 
 use dbee_core::{
-    ColumnInfo, ForeignKey, IndexInfo, Metadata, MetadataColumn, MetadataTable, TableKind,
-    TableRef, TableStructure, TableSummary,
+    ColumnInfo, ForeignKey, IndexInfo, Metadata, MetadataColumn, MetadataTable, ReferencingKey,
+    TableKind, TableRef, TableStructure, TableSummary,
 };
 use rusqlite::{Connection, ErrorCode, params};
 
@@ -172,13 +172,64 @@ fn foreign_keys(
                 .extend(row.get::<_, Option<String>>(3)?);
         }
     }
-    // A key that names no columns points at the primary key of its target.
     for key in &mut keys {
         if key.referenced_columns.is_empty() {
-            let mut target = self::columns(connection, schema, &key.referenced_table.name)?;
-            target.retain(|column| column.primary_key_position.is_some());
-            target.sort_by_key(|column| column.primary_key_position);
-            key.referenced_columns = target.into_iter().map(|column| column.name).collect();
+            key.referenced_columns = primary_key(connection, schema, &key.referenced_table.name)?;
+        }
+    }
+    Ok(keys)
+}
+
+// A key that names no columns points at the primary key of its target.
+fn primary_key(
+    connection: &Connection,
+    schema: &str,
+    table: &str,
+) -> rusqlite::Result<Vec<String>> {
+    let mut found = columns(connection, schema, table)?;
+    found.retain(|column| column.primary_key_position.is_some());
+    found.sort_by_key(|column| column.primary_key_position);
+    Ok(found.into_iter().map(|column| column.name).collect())
+}
+
+// A key can only point inside its own schema.
+pub(crate) fn referencing_keys(
+    connection: &Connection,
+    table: &TableRef,
+) -> rusqlite::Result<Vec<ReferencingKey>> {
+    let schema = table.schema.as_deref().unwrap_or("main");
+    let mut statement = connection.prepare(
+        r#"SELECT t.name, f.id, f."from", f."to"
+           FROM pragma_table_list AS t, pragma_foreign_key_list(t.name, t.schema) AS f
+           WHERE t.schema = ?2 AND t.type = 'table' AND f."table" = ?1 COLLATE NOCASE
+           ORDER BY t.name, f.id, f.seq"#,
+    )?;
+    let mut rows = statement.query(params![table.name, schema])?;
+    let mut keys: Vec<ReferencingKey> = Vec::new();
+    let mut current = None;
+    while let Some(row) = rows.next()? {
+        let source: (String, i64) = (row.get(0)?, row.get(1)?);
+        if current.as_ref() != Some(&source) {
+            keys.push(ReferencingKey {
+                name: None,
+                table: TableRef {
+                    schema: Some(schema.to_owned()),
+                    name: source.0.clone(),
+                },
+                columns: Vec::new(),
+                referenced_columns: Vec::new(),
+            });
+            current = Some(source);
+        }
+        if let Some(key) = keys.last_mut() {
+            key.columns.push(row.get(2)?);
+            key.referenced_columns
+                .extend(row.get::<_, Option<String>>(3)?);
+        }
+    }
+    for key in &mut keys {
+        if key.referenced_columns.is_empty() {
+            key.referenced_columns = primary_key(connection, schema, &table.name)?;
         }
     }
     Ok(keys)

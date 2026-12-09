@@ -7,7 +7,9 @@ import {
   describeTable,
   listSchemas,
   listTables,
+  referencingKeys,
   type ConnectionId,
+  type ReferencingKey,
   type TableRef,
   type TableStructure,
   type TableSummary,
@@ -17,6 +19,9 @@ type Load<T> =
   | { status: "loading"; operation: string }
   | { status: "ready"; data: T }
   | { status: "failed"; message: string };
+
+/** A table structure, with the keys of other tables that point at it. */
+export type Details = TableStructure & { referencingKeys: ReferencingKey[] };
 
 type Objects = { schemas: string[]; tables: TableSummary[] };
 
@@ -30,7 +35,7 @@ export type Explorer = {
   /** Schemas opened or closed by the user. */
   expanded: Partial<Record<string, boolean>>;
   selected: TableRef | null;
-  structure: Load<TableStructure> | null;
+  structure: Load<Details> | null;
 };
 
 type State = {
@@ -118,7 +123,11 @@ export const useSchema = create<State>()((set, get) => {
       const session = get().explorers[id]?.session;
       if (!session) return;
       patch(id, { selected: table });
-      await run(id, "structure", (operation) => describeTable({ operation, session, table }));
+      await run(id, "structure", async (operation) => {
+        const structure = await describeTable({ operation, session, table });
+        const incoming = await referencingKeys({ operation, session, table });
+        return { ...structure, referencingKeys: incoming };
+      });
     },
 
     setSearch: (id, search) => patch(id, { search }),

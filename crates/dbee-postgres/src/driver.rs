@@ -5,8 +5,8 @@ use std::{future::Future, path::Path, sync::Arc};
 use async_trait::async_trait;
 use dbee_core::{
     ChangeSet, Column, ConnectionParams, Dialer, Driver, Error, ExecutionContext, Metadata,
-    PageRequest, Result, ResultPage, SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary,
-    TlsMode, TransactionState, Transport,
+    PageRequest, ReferencingKey, Result, ResultPage, SqlDialect, SqlDriver, TableRef,
+    TableStructure, TableSummary, TlsMode, TransactionState, Transport,
 };
 use dbee_core::{
     CsvImport, ExportFile, ExportFormat, ExportSource, ImportRows, PlannedStatement, TableQuery,
@@ -644,6 +644,20 @@ impl SqlDriver for PostgresDriver {
         })
     }
 
+    async fn referencing_keys(
+        &self,
+        table: &TableRef,
+        context: &ExecutionContext,
+    ) -> Result<Vec<ReferencingKey>> {
+        let client = self.client(context).await?;
+        self.supervise(
+            &client,
+            context,
+            schema::referencing_keys(open(&client)?, table),
+        )
+        .await
+    }
+
     async fn transaction_state(&self, context: &ExecutionContext) -> Result<TransactionState> {
         let client = self.client(context).await?;
         self.supervise(&client, context, execute::transaction_state(open(&client)?))
@@ -945,6 +959,16 @@ mod tests {
         assert_eq!(key.columns, ["a_region", "a_id"]);
         assert_eq!(key.referenced_table, table("author"));
         assert_eq!(key.referenced_columns, ["region", "id"]);
+
+        let incoming = driver
+            .referencing_keys(&table("author"), &context)
+            .await
+            .unwrap();
+        assert_eq!(incoming.len(), 1);
+        assert_eq!(incoming[0].name.as_deref(), Some("written_by"));
+        assert_eq!(incoming[0].table, table("Book"));
+        assert_eq!(incoming[0].columns, ["a_region", "a_id"]);
+        assert_eq!(incoming[0].referenced_columns, ["region", "id"]);
 
         let missing = driver.describe_table(&table("nope"), &context).await;
         assert!(matches!(missing, Err(Error::InvalidInput { .. })));

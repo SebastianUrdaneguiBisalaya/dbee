@@ -317,6 +317,24 @@ referencedTable: TableRef,
  */
 referencedColumns: Array<string>, };
 
+export type ReferencingKey = { 
+/**
+ * Constraint name, if the database names it.
+ */
+name: string | null, 
+/**
+ * Referencing table.
+ */
+table: TableRef, 
+/**
+ * Referencing columns.
+ */
+columns: Array<string>, 
+/**
+ * Referenced columns, matching `columns` by position.
+ */
+referencedColumns: Array<string>, };
+
 export type TableStructure = { 
 /**
  * Columns in table order.
