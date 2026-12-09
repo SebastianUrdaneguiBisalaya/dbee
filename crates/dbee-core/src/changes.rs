@@ -148,6 +148,15 @@ impl Builder {
     }
 }
 
+impl TableStructure {
+    /// Columns that identify one row, if any. Without them rows can only be
+    /// inserted.
+    pub fn row_key(&self) -> Option<Vec<String>> {
+        let key = row_keys(self).into_iter().next()?;
+        Some(key.into_iter().map(str::to_owned).collect())
+    }
+}
+
 impl ChangeSet {
     /// Generates the statements, checking them against the table's structure.
     ///
@@ -346,6 +355,13 @@ mod tests {
             },
             changes: vec![change],
         }
+    }
+
+    #[test]
+    fn rows_are_identified_only_by_a_key() {
+        let keyed = structure(&[("a", Some(1)), ("b", None)]);
+        assert_eq!(keyed.row_key(), Some(vec!["a".to_owned()]));
+        assert_eq!(structure(&[("a", None)]).row_key(), None);
     }
 
     #[test]

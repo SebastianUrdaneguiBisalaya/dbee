@@ -85,7 +85,9 @@ export function SchemaTree({ id, explorer }: { id: ConnectionId; explorer: Explo
                 aria-expanded={schema ? row.expanded : undefined}
                 aria-current={!schema && selected && sameTable(selected, row.summary.table)}
                 onClick={() =>
-                  schema ? toggle(id, row.schema, !row.expanded) : openTab(id, row.summary.table)
+                  schema
+                    ? toggle(id, row.schema, !row.expanded)
+                    : openTab(id, row.summary.table, row.summary.kind)
                 }
                 className={cn(
                   "flex size-full items-center gap-1.5 rounded-md px-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-current:bg-muted aria-current:font-medium",

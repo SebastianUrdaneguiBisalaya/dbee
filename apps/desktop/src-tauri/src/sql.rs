@@ -277,6 +277,22 @@ pub(crate) async fn referencing_keys(
 }
 
 #[tauri::command]
+pub(crate) async fn row_key(
+    state: State<'_, AppState>,
+    operation: String,
+    session: String,
+    table: TableRef,
+) -> Result<Option<Vec<String>>> {
+    let session = state.session(&session)?;
+    let running = state.begin(&operation, ExecutionContext::default());
+    let driver = session.database.sql()?;
+    Ok(driver
+        .describe_table(&table, &running.context)
+        .await?
+        .row_key())
+}
+
+#[tauri::command]
 pub(crate) async fn metadata(
     state: State<'_, AppState>,
     operation: String,

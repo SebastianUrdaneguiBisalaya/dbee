@@ -27,6 +27,7 @@
     "allow-list-tables",
     "allow-describe-table",
     "allow-referencing-keys",
+    "allow-row-key",
     "allow-metadata",
     "allow-transaction-state",
     "allow-begin-transaction",

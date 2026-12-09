@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { countChanges, noChanges, type Pending } from "#lib/changes";
 import { errorMessage } from "#lib/errors";
 
 import {
@@ -9,9 +10,11 @@ import {
   openSession,
   queryTable,
   referencingKeys,
+  rowKey,
   type Column,
   type ConnectionId,
   type ReferencingKey,
+  type TableKind,
   type TableQuery,
   type TableRef,
   type TableStructure,
@@ -34,10 +37,16 @@ export type Load<T> =
 /** Which rows of the table are shown, and in what order. */
 export type Query = Omit<TableQuery, "table">;
 
+export type RowRef = { type: "loaded"; index: number } | { type: "new"; id: string };
+
 export type Tab = {
   id: string;
   connection: ConnectionId;
   table: TableRef;
+  kind: TableKind;
+  /** Columns that identify a row, or null if there are none. */
+  key: string[] | null;
+  pending: Pending;
   view: "data" | "structure";
   query: Query;
   /** Null until the tab has opened its own session. */
@@ -54,7 +63,7 @@ type State = {
   tabs: Tab[];
   active: Partial<Record<ConnectionId, string>>;
   /** Shows the tab of a table, opening one if there is none. */
-  open: (connection: ConnectionId, table: TableRef) => void;
+  open: (connection: ConnectionId, table: TableRef, kind: TableKind) => void;
   activate: (id: string) => void;
   close: (id: string) => void;
   closeConnection: (connection: ConnectionId) => void;
@@ -63,11 +72,33 @@ type State = {
   refine: (id: string, change: Partial<Query>) => Promise<void>;
   /** Cycles a column through ascending, descending and unsorted. */
   toggleSort: (id: string, column: string, additive: boolean) => void;
+  /** An undefined value drops the change of that cell. */
+  setCell: (id: string, row: RowRef, column: string, value: Value | undefined) => void;
+  /** Marks or unmarks a loaded row, or drops a new one. */
+  toggleDelete: (id: string, row: RowRef) => void;
+  addRow: (id: string) => void;
+  discard: (id: string) => void;
+  /** Forgets the changes that were saved and loads the page again. */
+  applied: (id: string) => Promise<void>;
+  /** The tab waiting for an answer to be closed with pending changes. */
+  closing: string | null;
   show: (id: string, view: Tab["view"]) => void;
   describe: (id: string) => Promise<void>;
 };
 
 export const sameTable = (a: TableRef, b: TableRef) => a.schema === b.schema && a.name === b.name;
+
+const withValue = (
+  values: Pending["inserts"][number]["values"],
+  column: string,
+  value: Value | undefined,
+) => {
+  const next = { ...values, [column]: value };
+  if (!value) delete next[column];
+  return next;
+};
+
+export const isDirty = ({ pending }: Tab) => countChanges(pending) > 0;
 
 /** The tab shown for a connection. */
 export const activeTab = ({ tabs, active }: State, connection: ConnectionId) =>
@@ -87,6 +118,12 @@ export const useTabs = create<State>()((set, get) => {
     set(({ tabs }) => ({
       tabs: tabs.map((tab) => (tab.id === id ? Object.assign({}, tab, change) : tab)),
     }));
+
+  // Rows must not move or change under an edit, so none is taken while loading.
+  const amend = (id: string, change: (pending: Pending) => Pending) => {
+    const tab = find(id);
+    if (tab && !tab.loading) patch(id, { pending: change(tab.pending) });
+  };
 
   const connect = async (tab: Tab, operation: string) => {
     if (tab.session) return tab.session;
@@ -112,8 +149,9 @@ export const useTabs = create<State>()((set, get) => {
   return {
     tabs: [],
     active: {},
+    closing: null,
 
-    open: (connection, table) => {
+    open: (connection, table, kind) => {
       const existing = get().tabs.find(
         (tab) => tab.connection === connection && sameTable(tab.table, table),
       );
@@ -122,6 +160,9 @@ export const useTabs = create<State>()((set, get) => {
         id: crypto.randomUUID(),
         connection,
         table,
+        kind,
+        key: null,
+        pending: noChanges,
         view: "data",
         query: { filters: [], mode: "all", sort: [] },
         session: null,
@@ -169,7 +210,8 @@ export const useTabs = create<State>()((set, get) => {
 
     load: async (id, offset) => {
       const tab = find(id);
-      if (!tab || tab.loading) return;
+      // Loading replaces the rows the pending changes refer to.
+      if (!tab || tab.loading || isDirty(tab)) return;
       const operation = crypto.randomUUID();
       patch(id, { loading: operation, error: null });
       try {
@@ -189,8 +231,12 @@ export const useTabs = create<State>()((set, get) => {
             else page.hasMore = event.hasMore;
           },
         );
+        const key =
+          tab.kind === "table" ? await rowKey({ operation, session, table: tab.table }) : null;
         // A load that was superseded must not replace the newer one.
-        if (find(id)?.loading === operation) patch(id, { page, loading: null });
+        if (find(id)?.loading === operation) {
+          patch(id, { page, key, pending: noChanges, loading: null });
+        }
       } catch (error) {
         if (find(id)?.loading === operation) {
           patch(id, { error: errorMessage(error), loading: null });
@@ -201,7 +247,7 @@ export const useTabs = create<State>()((set, get) => {
     refine: async (id, change) => {
       const tab = find(id);
       // Without a session, cancelling would abort the connection being opened.
-      if (!tab?.session || !tab.page) return;
+      if (!tab?.session || !tab.page || isDirty(tab)) return;
       if (tab.loading) void cancelOperation(tab.loading);
       patch(id, {
         query: { ...tab.query, ...change },
@@ -224,6 +270,48 @@ export const useTabs = create<State>()((set, get) => {
           : [...sort, ...next];
       }
       void get().refine(id, { sort: kept });
+    },
+
+    setCell: (id, row, column, value) =>
+      amend(id, (pending) => {
+        if (row.type === "new") {
+          const inserts = pending.inserts.map((insert) =>
+            insert.id === row.id
+              ? { id: insert.id, values: withValue(insert.values, column, value) }
+              : insert,
+          );
+          return { ...pending, inserts };
+        }
+        const updates = {
+          ...pending.updates,
+          [row.index]: withValue(pending.updates[row.index] ?? {}, column, value),
+        };
+        if (Object.keys(updates[row.index] ?? {}).length === 0) delete updates[row.index];
+        return { ...pending, updates };
+      }),
+
+    toggleDelete: (id, row) =>
+      amend(id, (pending) => {
+        if (row.type === "new") {
+          return { ...pending, inserts: pending.inserts.filter((insert) => insert.id !== row.id) };
+        }
+        const deletes = pending.deletes.includes(row.index)
+          ? pending.deletes.filter((index) => index !== row.index)
+          : [...pending.deletes, row.index];
+        return { ...pending, deletes };
+      }),
+
+    addRow: (id) =>
+      amend(id, (pending) => ({
+        ...pending,
+        inserts: [{ id: crypto.randomUUID(), values: {} }, ...pending.inserts],
+      })),
+
+    discard: (id) => patch(id, { pending: noChanges }),
+
+    applied: async (id) => {
+      patch(id, { pending: noChanges });
+      await get().load(id, find(id)?.page?.offset ?? 0);
     },
 
     show: (id, view) => {
