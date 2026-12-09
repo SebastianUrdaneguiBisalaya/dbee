@@ -35,7 +35,7 @@ Installed apps update themselves from later releases: an update is installed onl
 
 Looking at your data should not require a heavy web tool in every project's Docker setup. Run only your database, then open dbee.
 
-- **Light:** targets an installer under 20 MB, startup under 1 s and idle memory under 150 MB.
+- **Light:** targets an installer under 20 MB and idle memory under 150 MB.
 - **Local-first:** no account, no cloud, no telemetry.
 - **Safe:** credentials stay in your operating system's credential store.
 - **Focused:** three databases, done well.
