@@ -65,6 +65,10 @@ const closeDialog = () => useConnections.setState({ editing: null });
 /** Dialog to create or edit a connection, open while the store says so. */
 export function ConnectionDialog() {
   const editing = useConnections((state) => state.editing);
+  // Opened to create one: still true once a URL import turns it into an edit.
+  const [fresh, setFresh] = useState(false);
+  if (editing === "new" && !fresh) setFresh(true);
+  if (editing === null && fresh) setFresh(false);
   const t = useMessages().connections.form;
   if (!editing) return null;
   const connection = editing === "new" ? null : editing;
@@ -76,7 +80,12 @@ export function ConnectionDialog() {
         <DialogHeader>
           <DialogTitle>{connection ? t.editTitle : t.newTitle}</DialogTitle>
         </DialogHeader>
-        <ConnectionForm key={connection?.id ?? "new"} connection={connection} close={closeDialog} />
+        <ConnectionForm
+          key={connection?.id ?? "new"}
+          connection={connection}
+          fresh={fresh}
+          close={closeDialog}
+        />
       </DialogContent>
     </Dialog>
   );
@@ -129,9 +138,12 @@ type Status = { type: "success" | "error"; message: string } | null;
 
 function ConnectionForm({
   connection,
+  fresh,
   close,
 }: {
   connection: Connection | null;
+  /** Whether it is a new connection, so it opens once saved. */
+  fresh: boolean;
   close: () => void;
 }) {
   const form = useForm<FormValues>({
@@ -156,6 +168,8 @@ function ConnectionForm({
       const saved = await saveConnection({ id, ...toRequest(values) });
       await useConnections.getState().saved(saved);
       close();
+      // Straight into a connection just created.
+      if (fresh) void useConnections.getState().open(saved.id);
     } catch (error) {
       setStatus({ type: "error", message: errorMessage(error) });
     }
