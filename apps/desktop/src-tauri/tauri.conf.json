@@ -17,7 +17,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdDNzA4NTRFMjY0MEM0MUEKUldRYXhFQW1Ub1Z3Zkt5RlA3M2plOG96SzA1UStKUStXRHdKbWtZcWlXNisvbkkxMGt5Y0FhS3MK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDRBNkFDRkZBRDZGNERGRkEKUldUNjMvVFcrczlxU3VTcHUrc3Y3RmNET20wZ1V0UytmcEpNaGpnM1VXTDViQ01kM1lFMUp1aWoK",
       "endpoints": ["https://github.com/SebastianUrdaneguiBisalaya/dbee/releases/latest/download/latest.json"]
     }
   },
