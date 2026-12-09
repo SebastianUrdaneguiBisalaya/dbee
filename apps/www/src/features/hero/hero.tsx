@@ -1,4 +1,4 @@
-import { license, repository } from "@/lib/links";
+import { license, repository, version } from "@/lib/links";
 
 import type { Messages } from "@dbee/i18n";
 import { buttonVariants } from "@dbee/ui/components/button";
@@ -8,7 +8,7 @@ export function Hero({ hero }: { hero: Messages["landing"]["hero"] }) {
   return (
     <section className="mx-auto flex max-w-4xl flex-col items-center px-6 pt-24 pb-16 text-center">
       <p className="text-xs text-muted-foreground">
-        {hero.status}{" "}
+        {hero.status(version)}{" "}
         <a
           href={license}
           target="_blank"

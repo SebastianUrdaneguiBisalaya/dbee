@@ -1,6 +1,6 @@
 "use client";
 
-import { releases } from "@/lib/links";
+import { installer } from "@/lib/links";
 import { ChevronDown, Download } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 
@@ -22,30 +22,30 @@ type Platform = {
   name: string;
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   /** The installers the release workflow publishes for the platform. */
-  files: { label: keyof Files; ext: string }[];
+  /** `file` is the end of the installer's name, after the version. */
+  files: { label: keyof Files; ext: string; file: string }[];
 };
 
-// File names carry the version, so every file points at the latest release page.
 const platforms: Platform[] = [
   {
     name: "macOS",
     icon: Apple,
     files: [
-      { label: "appleSilicon", ext: ".dmg" },
-      { label: "intel", ext: ".dmg" },
+      { label: "appleSilicon", ext: ".dmg", file: "aarch64.dmg" },
+      { label: "intel", ext: ".dmg", file: "x64.dmg" },
     ],
   },
   {
     name: "Windows",
     icon: Windows,
-    files: [{ label: "installer", ext: ".exe" }],
+    files: [{ label: "installer", ext: ".exe", file: "x64-setup.exe" }],
   },
   {
     name: "Linux",
     icon: Linux,
     files: [
-      { label: "appImage", ext: ".AppImage" },
-      { label: "deb", ext: ".deb" },
+      { label: "appImage", ext: ".AppImage", file: "amd64.AppImage" },
+      { label: "deb", ext: ".deb", file: "amd64.deb" },
     ],
   },
 ];
@@ -68,7 +68,7 @@ export function DownloadMenu({ files }: { files: Files }) {
               <DropdownMenuItem
                 key={file.label}
                 render={({ children, ...props }) => (
-                  <a {...props} href={releases} target="_blank" rel="noopener noreferrer">
+                  <a {...props} href={installer(file.file)} download>
                     {children}
                   </a>
                 )}
