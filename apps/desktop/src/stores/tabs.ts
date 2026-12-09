@@ -1,13 +1,18 @@
 import { create } from "zustand";
 
 import { countChanges, noChanges, type Pending } from "#lib/changes";
-import { errorMessage } from "#lib/errors";
+import { errorMessage, isDbError } from "#lib/errors";
 import { toast } from "@dbee/ui/components/sonner";
 
 import {
   cancelOperation,
   closeSession,
+  beginTransaction,
+  commitTransaction,
   describeTable,
+  execute,
+  rollbackTransaction,
+  transactionState,
   openSession,
   pickCellFile,
   queryTable,
@@ -15,6 +20,8 @@ import {
   rowKey,
   type Column,
   type ConnectionId,
+  type Destructive,
+  type TransactionState,
   type ReferencingKey,
   type TableKind,
   type TableQuery,
@@ -41,10 +48,26 @@ export type Query = Omit<TableQuery, "table">;
 
 export type RowRef = { type: "loaded"; index: number } | { type: "new"; id: string };
 
+/** What only a tab that runs SQL has. */
+export type QueryState = {
+  title: string;
+  sql: string;
+  /** The statement of the shown results, to ask for its other pages. */
+  ran: { sql: string; confirmed: boolean } | null;
+  rowsAffected: number | null;
+  transaction: TransactionState;
+  /** A destructive statement waiting to be confirmed. */
+  confirm: { sql: string; reason: Destructive } | null;
+  /** Grows when the names of the database may have changed. */
+  version: number;
+};
+
 export type Tab = {
   id: string;
   connection: ConnectionId;
-  table: TableRef;
+  /** Null for a query tab. */
+  table: TableRef | null;
+  editor: QueryState | null;
   kind: TableKind;
   /** Columns that identify a row, or null if there are none. */
   key: string[] | null;
@@ -66,6 +89,12 @@ type State = {
   active: Partial<Record<ConnectionId, string>>;
   /** Shows the tab of a table, opening one if there is none. */
   open: (connection: ConnectionId, table: TableRef, kind: TableKind) => void;
+  /** Opens an empty SQL editor with its own session. */
+  newQuery: (connection: ConnectionId) => Promise<void>;
+  write: (id: string, sql: string) => void;
+  run: (id: string, sql: string, offset: number, confirmed: boolean) => Promise<void>;
+  dismiss: (id: string) => void;
+  transact: (id: string, action: "begin" | "commit" | "rollback") => Promise<void>;
   activate: (id: string) => void;
   close: (id: string) => void;
   closeConnection: (connection: ConnectionId) => void;
@@ -106,6 +135,12 @@ const withValue = (
 
 export const isDirty = ({ pending }: Tab) => countChanges(pending) > 0;
 
+/** Whether closing the tab would lose something not saved in the database. */
+export const hasUnsaved = (tab: Tab) =>
+  isDirty(tab) || (tab.editor !== null && tab.editor.transaction !== "idle");
+
+export const tabTitle = ({ table, editor }: Tab) => editor?.title ?? table?.name ?? "";
+
 /** The tab shown for a connection. */
 export const activeTab = ({ tabs, active }: State, connection: ConnectionId) =>
   tabs.find(({ id }) => id === active[connection]);
@@ -117,7 +152,32 @@ const release = ({ session, loading, structure }: Tab) => {
   if (session) void closeSession(session);
 };
 
+const transactions = {
+  begin: beginTransaction,
+  commit: commitTransaction,
+  rollback: rollbackTransaction,
+};
+
+const blank = (connection: ConnectionId): Tab => ({
+  id: crypto.randomUUID(),
+  connection,
+  table: null,
+  editor: null,
+  kind: "view",
+  key: null,
+  pending: noChanges,
+  view: "data",
+  query: { filters: [], mode: "all", sort: [] },
+  session: null,
+  page: null,
+  loading: null,
+  error: null,
+  structure: null,
+});
+
 export const useTabs = create<State>()((set, get) => {
+  let queries = 0;
+
   const find = (id: string) => get().tabs.find((tab) => tab.id === id);
 
   const patch = (id: string, change: Partial<Tab>) =>
@@ -163,6 +223,29 @@ export const useTabs = create<State>()((set, get) => {
     return session;
   };
 
+  const edit = (id: string, change: Partial<QueryState>) => {
+    const editor = find(id)?.editor;
+    if (editor) patch(id, { editor: { ...editor, ...change } });
+  };
+
+  const add = (tab: Tab) =>
+    set(({ tabs, active }) => ({
+      tabs: [...tabs, tab],
+      active: { ...active, [tab.connection]: tab.id },
+    }));
+
+  // Statements can begin and end transactions too, so the server is asked.
+  const refreshTransaction = async (id: string) => {
+    const session = find(id)?.session;
+    if (!session) return;
+    try {
+      const transaction = await transactionState({ operation: crypto.randomUUID(), session });
+      edit(id, { transaction });
+    } catch (error) {
+      patch(id, { error: errorMessage(error) });
+    }
+  };
+
   return {
     tabs: [],
     active: {},
@@ -170,29 +253,96 @@ export const useTabs = create<State>()((set, get) => {
 
     open: (connection, table, kind) => {
       const existing = get().tabs.find(
-        (tab) => tab.connection === connection && sameTable(tab.table, table),
+        (tab) => tab.connection === connection && tab.table && sameTable(tab.table, table),
       );
       if (existing) return get().activate(existing.id);
-      const tab: Tab = {
-        id: crypto.randomUUID(),
-        connection,
-        table,
-        kind,
-        key: null,
-        pending: noChanges,
-        view: "data",
-        query: { filters: [], mode: "all", sort: [] },
-        session: null,
-        page: null,
-        loading: null,
-        error: null,
-        structure: null,
-      };
-      set(({ tabs, active }) => ({
-        tabs: [...tabs, tab],
-        active: { ...active, [connection]: tab.id },
-      }));
+      const tab = { ...blank(connection), table, kind };
+      add(tab);
       void get().load(tab.id, 0);
+    },
+
+    newQuery: async (connection) => {
+      queries += 1;
+      const editor: QueryState = {
+        title: `Query ${queries}`,
+        sql: "",
+        ran: null,
+        rowsAffected: null,
+        transaction: "idle",
+        confirm: null,
+        version: 0,
+      };
+      const tab = { ...blank(connection), editor };
+      add(tab);
+      const operation = crypto.randomUUID();
+      patch(tab.id, { loading: operation });
+      try {
+        await connect(tab, operation);
+        patch(tab.id, { loading: null });
+      } catch (error) {
+        patch(tab.id, { loading: null, error: errorMessage(error) });
+      }
+    },
+
+    write: (id, sql) => edit(id, { sql }),
+
+    run: async (id, sql, offset, confirmed) => {
+      const tab = find(id);
+      if (!tab?.editor || tab.loading) return;
+      const operation = crypto.randomUUID();
+      patch(id, { loading: operation, error: null });
+      edit(id, { confirm: null });
+      try {
+        const session = await connect(tab, operation);
+        if (!session) return;
+        const page: Page = { columns: [], rows: [], offset, hasMore: false };
+        let rowsAffected: number | null = null;
+        await execute(
+          { operation, session, sql, page: { offset, limit: PAGE_SIZE }, confirmed },
+          (event) => {
+            if (event.type === "columns") page.columns = event.columns;
+            else if (event.type === "rows") for (const row of event.rows) page.rows.push(row);
+            else {
+              page.hasMore = event.hasMore;
+              rowsAffected = event.rowsAffected;
+            }
+          },
+        );
+        patch(id, { page });
+        const version = find(id)?.editor?.version ?? 0;
+        edit(id, {
+          ran: { sql, confirmed },
+          rowsAffected,
+          // Only a statement without columns can have changed the names.
+          version: page.columns.length === 0 ? version + 1 : version,
+        });
+      } catch (error) {
+        if (isDbError(error) && error.kind === "unconfirmed") {
+          edit(id, { confirm: { sql, reason: error.reason } });
+        } else {
+          // Older results must not pass for those of this statement.
+          patch(id, { page: null, error: errorMessage(error) });
+          edit(id, { ran: null, rowsAffected: null });
+        }
+      }
+      await refreshTransaction(id);
+      patch(id, { loading: null });
+    },
+
+    dismiss: (id) => edit(id, { confirm: null }),
+
+    transact: async (id, action) => {
+      const tab = find(id);
+      if (!tab?.session || tab.loading) return;
+      const operation = crypto.randomUUID();
+      patch(id, { loading: operation, error: null });
+      try {
+        await transactions[action]({ operation, session: tab.session });
+      } catch (error) {
+        patch(id, { error: errorMessage(error) });
+      }
+      await refreshTransaction(id);
+      patch(id, { loading: null });
     },
 
     activate: (id) => {
@@ -228,7 +378,8 @@ export const useTabs = create<State>()((set, get) => {
 
     load: async (id, offset) => {
       const tab = find(id);
-      if (!tab || tab.loading || refuse(tab)) return;
+      if (!tab?.table || tab.loading || refuse(tab)) return;
+      const { table } = tab;
       const operation = crypto.randomUUID();
       patch(id, { loading: operation, error: null });
       try {
@@ -239,7 +390,7 @@ export const useTabs = create<State>()((set, get) => {
           {
             operation,
             session,
-            query: { table: tab.table, ...tab.query },
+            query: { table, ...tab.query },
             page: { offset, limit: PAGE_SIZE },
           },
           (event) => {
@@ -248,8 +399,7 @@ export const useTabs = create<State>()((set, get) => {
             else page.hasMore = event.hasMore;
           },
         );
-        const key =
-          tab.kind === "table" ? await rowKey({ operation, session, table: tab.table }) : null;
+        const key = tab.kind === "table" ? await rowKey({ operation, session, table }) : null;
         // A load that was superseded must not replace the newer one.
         if (find(id)?.loading === operation) {
           patch(id, { page, key, pending: noChanges, loading: null });
@@ -347,7 +497,7 @@ export const useTabs = create<State>()((set, get) => {
     },
 
     guard: (affects, action) => {
-      const loses = get().tabs.some((tab) => affects(tab) && isDirty(tab));
+      const loses = get().tabs.some((tab) => affects(tab) && hasUnsaved(tab));
       if (loses) set({ discarding: action });
       else action();
     },
@@ -360,7 +510,7 @@ export const useTabs = create<State>()((set, get) => {
     describe: async (id) => {
       const tab = find(id);
       const session = tab?.session;
-      if (!tab || !session || tab.structure?.status === "loading") return;
+      if (!tab?.table || !session || tab.structure?.status === "loading") return;
       const { table } = tab;
       const operation = crypto.randomUUID();
       patch(id, { structure: { status: "loading", operation } });

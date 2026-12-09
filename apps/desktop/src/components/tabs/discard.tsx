@@ -21,10 +21,10 @@ export function DiscardDialog() {
     <AlertDialog open={discarding !== null} onOpenChange={(open) => !open && close()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Discard pending changes?</AlertDialogTitle>
+          <AlertDialogTitle>Discard unsaved work?</AlertDialogTitle>
         </AlertDialogHeader>
         <AlertDialogDescription>
-          Some changes were not applied to the database and will be lost.
+          Pending changes and open transactions are not saved in the database and will be lost.
         </AlertDialogDescription>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>

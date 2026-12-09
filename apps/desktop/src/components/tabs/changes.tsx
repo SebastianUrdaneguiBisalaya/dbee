@@ -37,7 +37,7 @@ export function PendingChanges({ tab }: { tab: Tab }) {
   const [error, setError] = useState<string | null>(null);
   const { id, table, session, page, pending, key } = tab;
   const count = countChanges(pending);
-  if (count === 0 || !session || !page) return null;
+  if (count === 0 || !table || !session || !page) return null;
 
   const preview = async () => {
     setError(null);

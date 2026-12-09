@@ -1,3 +1,5 @@
+import { lazy, Suspense } from "react";
+
 import { TabBar } from "#components/tabs/bar";
 import { TabView } from "#components/tabs/view";
 import { Button } from "@dbee/ui/components/button";
@@ -13,6 +15,12 @@ import { Spinner } from "@dbee/ui/components/spinner";
 import { useConnections } from "../../stores/connections";
 import { activeTab, useTabs } from "../../stores/tabs";
 
+// The editor and its libraries load with the first query tab.
+const QueryView = lazy(async () => {
+  const query = await import("#components/query/view");
+  return { default: query.QueryView };
+});
+
 /** What the content area shows about the selected connection. */
 export function Workspace() {
   const { connections, loadError, selected, links, load, open, disconnect } = useConnections();
@@ -24,7 +32,13 @@ export function Workspace() {
     return (
       <>
         <TabBar connection={connection.id} />
-        <TabView key={tab.id} tab={tab} />
+        {tab.editor ? (
+          <Suspense fallback={<Spinner className="m-3" />}>
+            <QueryView key={tab.id} tab={tab} editor={tab.editor} />
+          </Suspense>
+        ) : (
+          <TabView key={tab.id} tab={tab} />
+        )}
       </>
     );
   }
@@ -49,7 +63,10 @@ export function Workspace() {
     if (link?.status === "connected") {
       description =
         connection.params.kind === "redis" ? "Connected." : "Select a table or view to open it.";
-      action = null;
+      action =
+        connection.params.kind === "redis" ? null : (
+          <Button onClick={() => void useTabs.getState().newQuery(connection.id)}>New query</Button>
+        );
     } else if (link?.status === "connecting") {
       description = "Connecting…";
       action = (
