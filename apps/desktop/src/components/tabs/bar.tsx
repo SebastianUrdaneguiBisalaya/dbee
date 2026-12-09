@@ -1,10 +1,13 @@
-import { Plus, X } from "lucide-react";
+import { Eye, Play, Plus, Table2, X } from "lucide-react";
 
 import { fullName } from "#components/schema/structure";
 import { cn } from "@dbee/ui/lib/utils";
 
 import type { ConnectionId } from "../../ipc";
-import { hasUnsaved, tabTitle, useTabs } from "../../stores/tabs";
+import { hasUnsaved, tabTitle, useTabs, type Tab } from "../../stores/tabs";
+
+// The same icons as the sidebar, so a tab is easy to match with its table.
+const iconOf = ({ table, kind }: Tab) => (table ? (kind === "view" ? Eye : Table2) : Play);
 
 const focus =
   "outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset";
@@ -26,6 +29,7 @@ export function TabBar({ connection }: { connection: ConnectionId }) {
           const { id, table } = tab;
           const title = tabTitle(tab);
           const name = table ? fullName(table) : title;
+          const Icon = iconOf(tab);
           return (
             <div
               key={id}
@@ -39,10 +43,15 @@ export function TabBar({ connection }: { connection: ConnectionId }) {
                 title={name}
                 aria-current={id === active}
                 onClick={() => activate(id)}
-                className={cn("max-w-48 truncate px-3 py-1.5 text-sm", focus)}
+                className={cn("flex max-w-56 items-center gap-1.5 px-3 py-1.5 text-sm", focus)}
               >
-                {title}
-                {hasUnsaved(tab) && <span aria-label="has unsaved changes"> •</span>}
+                <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">{title}</span>
+                {hasUnsaved(tab) && (
+                  <span className="size-1.5 shrink-0 rounded-full bg-primary">
+                    <span className="sr-only">has unsaved changes</span>
+                  </span>
+                )}
               </button>
               <button
                 type="button"
