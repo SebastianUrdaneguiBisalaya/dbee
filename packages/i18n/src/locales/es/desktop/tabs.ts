@@ -24,6 +24,8 @@ export const tabs: Messages["desktop"]["tabs"] = {
     sortHint: (column) => `${column}. Mayús para ordenar por varias.`,
     keepRow: "Conservar fila",
     deleteRow: "Eliminar fila",
+    openReferenced: (table) => `Abrir la fila referenciada de ${table}`,
+    referencedBy: "Filas que hacen referencia a esta",
   },
   cell: {
     editor: "Valor. Intro para guardar, Mayús e Intro para una nueva línea.",

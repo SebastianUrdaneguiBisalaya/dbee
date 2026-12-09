@@ -60,6 +60,7 @@ export const landing = {
       { feature: "Transactions", postgres: true, sqlite: true, redis: false },
       { feature: "Export CSV and JSON", postgres: true, sqlite: true, redis: false },
       { feature: "Import CSV", postgres: true, sqlite: true, redis: false },
+      { feature: "Follow foreign keys", postgres: true, sqlite: true, redis: null },
       { feature: "TTL management", postgres: null, sqlite: null, redis: true },
     ],
     redisTypes: "Redis types: String, Hash, List, Set, Sorted set, Stream.",
@@ -85,7 +86,7 @@ export const landing = {
       },
       {
         title: "Filter the whole table",
-        body: "Filters and sorting run on the server, over every row, and results come back one page at a time. Export everything to CSV or JSON, or import a CSV.",
+        body: "Filters and sorting run on the server, over every row, and results come back one page at a time. Click a foreign key to open the row it points at, or a row number to see the rows that point at it. Export everything to CSV or JSON, or import a CSV.",
         facts: ["Paged results", "Virtualized grid", "CSV · JSON"],
       },
       {

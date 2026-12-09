@@ -2,8 +2,18 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 
+import { fullName } from "#components/schema/structure";
 import { Cell } from "#components/tabs/cell";
 import type { Pending } from "#lib/changes";
+import { foreignKeyOf, referenced, referencing, type Link, type Relations } from "#lib/links";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@dbee/ui/components/dropdown-menu";
 import { cn } from "@dbee/ui/lib/utils";
 
 import type { Sort, Value } from "../../ipc";
@@ -27,12 +37,16 @@ export type Editing = {
   attachFile: (row: RowRef, column: string) => void;
 };
 
+/** Where the rows of a table lead, and how to go there. */
+export type Links = Relations & { follow: (link: Link) => void };
+
 /** One page of rows. Only the cells in sight are rendered. */
 export function Grid({
   page,
   sort = UNSORTED,
   onSort,
   editing,
+  links,
 }: {
   page: Page;
   sort?: Sort[];
@@ -40,6 +54,8 @@ export function Grid({
   onSort?: ((column: string, additive: boolean) => void) | undefined;
   /** Missing when the rows cannot be edited. */
   editing?: Editing | undefined;
+  /** Missing when the rows are not of one table, or its relations are not read yet. */
+  links?: Links | undefined;
 }) {
   const { columns, rows } = page;
   // New rows come first.
@@ -158,13 +174,46 @@ export function Grid({
                   className="sticky left-0 z-[5] flex h-full border-r bg-background"
                   style={{ width: numbers + gutter }}
                 >
-                  <span
-                    className="flex h-full shrink-0 items-center justify-end px-2 text-muted-foreground tabular-nums select-none"
-                    style={{ width: numbers }}
-                  >
-                    {/* Counted across pages; a new row has no number yet. */}
-                    {inserted ? "+" : page.offset + position + 1}
-                  </span>
+                  {/* Counted across pages; a new row has no number yet. */}
+                  {!inserted && links && links.incoming.length > 0 ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        title={t.referencedBy}
+                        className="flex h-full shrink-0 items-center justify-end px-2 text-muted-foreground tabular-nums underline-offset-2 outline-none select-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                        style={{ width: numbers }}
+                      >
+                        {page.offset + position + 1}
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-auto">
+                        <DropdownMenuGroup>
+                          <DropdownMenuLabel>{t.referencedBy}</DropdownMenuLabel>
+                          {links.incoming.map((key) => {
+                            const values = rows[position];
+                            const link = values && referencing(key, columns, values);
+                            return (
+                              <DropdownMenuItem
+                                key={`${fullName(key.table)}(${key.columns.join(",")})`}
+                                disabled={!link}
+                                onClick={() => link && links.follow(link)}
+                              >
+                                {fullName(key.table)}
+                                <span className="text-muted-foreground">
+                                  {key.columns.join(", ")}
+                                </span>
+                              </DropdownMenuItem>
+                            );
+                          })}
+                        </DropdownMenuGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : (
+                    <span
+                      className="flex h-full shrink-0 items-center justify-end px-2 text-muted-foreground tabular-nums select-none"
+                      style={{ width: numbers }}
+                    >
+                      {inserted ? "+" : page.offset + position + 1}
+                    </span>
+                  )}
                   {editing && (
                     <span
                       className="flex h-full shrink-0 items-center justify-center border-l"
@@ -187,6 +236,9 @@ export function Grid({
                 {cells.map((cell) => {
                   const { name: column, typeName } = columns[cell.index] ?? {};
                   if (column === undefined || typeName === undefined) return null;
+                  const key = links && !inserted && foreignKeyOf(links, column);
+                  const values = rows[position];
+                  const link = key && values ? referenced(key, columns, values) : null;
                   return (
                     <Cell
                       // A query can return the same name twice.
@@ -198,6 +250,14 @@ export function Grid({
                       attach={canChange ? () => editing.attachFile(row, column) : undefined}
                       left={cell.start}
                       width={COLUMN_WIDTH}
+                      link={
+                        link && links
+                          ? {
+                              label: t.openReferenced(fullName(link.table)),
+                              open: () => links.follow(link),
+                            }
+                          : undefined
+                      }
                     />
                   );
                 })}

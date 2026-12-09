@@ -22,6 +22,8 @@ export const tabs = {
     sortHint: (column: string) => `${column}. Shift to sort by several.`,
     keepRow: "Keep row",
     deleteRow: "Delete row",
+    openReferenced: (table: string) => `Open the referenced row of ${table}`,
+    referencedBy: "Rows that reference this one",
   },
   cell: {
     editor: "Value. Enter to keep, Shift and Enter for a new line.",

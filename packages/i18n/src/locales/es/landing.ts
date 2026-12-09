@@ -59,6 +59,7 @@ export const landing: Messages["landing"] = {
       { feature: "Transacciones", postgres: true, sqlite: true, redis: false },
       { feature: "Exportar CSV y JSON", postgres: true, sqlite: true, redis: false },
       { feature: "Importar CSV", postgres: true, sqlite: true, redis: false },
+      { feature: "Navegar por claves foráneas", postgres: true, sqlite: true, redis: null },
       { feature: "Gestión de TTL", postgres: null, sqlite: null, redis: true },
     ],
     redisTypes: "Tipos de Redis: String, Hash, List, Set, Sorted set, Stream.",
@@ -84,7 +85,7 @@ export const landing: Messages["landing"] = {
       },
       {
         title: "Filtra la tabla entera",
-        body: "Los filtros y el orden se aplican en el servidor, sobre todas las filas, y los resultados llegan página a página. Exporta todo a CSV o JSON, o importa un CSV.",
+        body: "Los filtros y el orden se aplican en el servidor, sobre todas las filas, y los resultados llegan página a página. Haz clic en una clave foránea para abrir la fila a la que apunta, o en el número de una fila para ver las que apuntan a ella. Exporta todo a CSV o JSON, o importa un CSV.",
         facts: ["Resultados paginados", "Grilla virtualizada", "CSV · JSON"],
       },
       {
