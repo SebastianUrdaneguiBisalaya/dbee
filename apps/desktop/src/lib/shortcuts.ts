@@ -11,6 +11,8 @@ export const keymap = {
   closeTab: { keys: "mod+shift+w", label: "Close the tab", group: "Tabs" },
   reload: { keys: "mod+r", label: "Reload the table", group: "Tabs" },
   run: { keys: "mod+enter", label: "Run the SQL", group: "Tabs" },
+  toggleEditor: { keys: "mod+shift+e", label: "Show or hide the SQL editor", group: "Tabs" },
+  toggleResults: { keys: "mod+shift+r", label: "Show or hide the rows", group: "Tabs" },
 } satisfies Keymap;
 
 /** The keys of an action as this platform writes them. */

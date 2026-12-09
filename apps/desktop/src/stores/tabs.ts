@@ -61,12 +61,18 @@ export type Query = Omit<TableQuery, "table">;
 
 export type RowRef = { type: "loaded"; index: number } | { type: "new"; id: string };
 
+export type Split = "both" | "editor" | "results";
+
 /** The SQL editor every tab has above its rows. */
 export type QueryState = {
   title: string;
   sql: string;
   /** Seconds a statement may run: null keeps the connection's, 0 is no limit. */
   timeout: number | null;
+  /** Which of the editor and the rows are shown; never neither. */
+  split: Split;
+  /** Height of the editor in percent, kept while it is hidden. */
+  editorSize: number;
   /** The statement of the shown results, to ask for its other pages. */
   ran: { sql: string; confirmed: boolean } | null;
   rowsAffected: number | null;
@@ -115,6 +121,8 @@ type State = {
   write: (id: string, sql: string) => void;
   /** Seconds the statements of the tab may run; null keeps the connection's. */
   limit: (id: string, timeout: number | null) => void;
+  /** Shows the editor, the rows or both, and keeps the editor's height. */
+  arrange: (id: string, change: Partial<Pick<QueryState, "split" | "editorSize">>) => void;
   run: (id: string, sql: string, offset: number, confirmed: boolean) => Promise<void>;
   dismiss: (id: string) => void;
   transact: (id: string, action: "begin" | "commit" | "rollback") => Promise<void>;
@@ -196,6 +204,8 @@ const blank = (connection: ConnectionId, title: string, sql = ""): Tab => ({
     title,
     sql,
     timeout: null,
+    split: "both",
+    editorSize: 0,
     ran: null,
     rowsAffected: null,
     transaction: "idle",
@@ -316,14 +326,17 @@ export const useTabs = create<State>()((set, get) => {
         (tab) => tab.connection === connection && tab.table && sameTable(tab.table, table),
       );
       if (existing) return get().activate(existing.id);
-      const tab = { ...blank(connection, table.name), table, kind };
+      const base = blank(connection, table.name);
+      // A table tab opens on its rows, so its editor starts smaller.
+      const tab = { ...base, table, kind, editor: { ...base.editor, editorSize: 25 } };
       add(tab);
       void get().load(tab.id, 0);
     },
 
     newQuery: async (connection, sql = "") => {
       queries += 1;
-      const tab = blank(connection, `Query ${queries}`, sql);
+      const base = blank(connection, `Query ${queries}`, sql);
+      const tab = { ...base, editor: { ...base.editor, editorSize: 40 } };
       add(tab);
       const operation = crypto.randomUUID();
       patch(tab.id, { loading: operation });
@@ -339,13 +352,16 @@ export const useTabs = create<State>()((set, get) => {
 
     limit: (id, timeout) => edit(id, { timeout }),
 
+    arrange: (id, change) => edit(id, change),
+
     run: async (id, sql, offset, confirmed) => {
       const tab = find(id);
       // The rows of a statement would replace those the changes refer to.
       if (!tab || tab.loading || refuse(tab)) return;
       const operation = crypto.randomUUID();
       patch(id, { loading: operation, error: null });
-      edit(id, { confirm: null });
+      // What a statement returns must be seen.
+      edit(id, { confirm: null, split: tab.editor.split === "editor" ? "both" : tab.editor.split });
       try {
         const session = await connect(tab, operation);
         if (!session) return;
