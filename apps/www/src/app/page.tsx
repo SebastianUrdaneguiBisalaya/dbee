@@ -1,10 +1,9 @@
-import { Anatomy } from "@/features/anatomy/anatomy";
 import { Download } from "@/features/download/download";
-import { Engines } from "@/features/engines/engines";
 import { SiteHeader } from "@/features/header/site-header";
 import { Hero } from "@/features/hero/hero";
 import { loadSearchParams } from "@/features/i18n/search-params";
-import { Limits } from "@/features/limits/limits";
+import { Support } from "@/features/support/support";
+import { Timeline } from "@/features/timeline/timeline";
 import { Window } from "@/features/window/window";
 import type { Metadata } from "next";
 
@@ -26,13 +25,18 @@ export default async function Page({ searchParams }: Props) {
   return (
     <>
       <SiteHeader nav={t.nav} />
-      <main>
+      <main id="top">
         <Hero hero={t.hero} />
-        <Anatomy anatomy={t.anatomy} />
         <Window window={t.window} locale={lang} />
-        <Engines />
-        <Limits limits={t.limits} />
-        <Download cta={t.cta} footer={t.footer} />
+        <Support support={t.support} />
+        <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-6 pt-32">
+          <div className="mb-20 max-w-2xl">
+            <h2 className="font-heading text-4xl font-bold tracking-tight">{t.timeline.title}</h2>
+            <p className="mt-3 text-muted-foreground">{t.timeline.lead}</p>
+          </div>
+          <Timeline items={t.timeline.items} locale={lang} />
+        </section>
+        <Download download={t.download} footer={t.footer} />
       </main>
     </>
   );
