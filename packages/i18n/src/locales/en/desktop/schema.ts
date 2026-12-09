@@ -21,6 +21,7 @@ export const schema = {
   },
   structure: {
     title: "Structure",
+    loading: "Loading structure",
     columns: (count: number) => `Columns (${count})`,
     indexes: (count: number) => `Indexes (${count})`,
     relations: (count: number) => `Relations (${count})`,

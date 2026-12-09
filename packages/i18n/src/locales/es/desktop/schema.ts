@@ -23,6 +23,7 @@ export const schema: Messages["desktop"]["schema"] = {
   },
   structure: {
     title: "Estructura",
+    loading: "Cargando estructura",
     columns: (count) => `Columnas (${count})`,
     indexes: (count) => `Índices (${count})`,
     relations: (count) => `Relaciones (${count})`,

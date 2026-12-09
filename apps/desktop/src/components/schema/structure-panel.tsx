@@ -7,6 +7,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@dbee/ui/components/collapsible";
+import { Skeleton } from "@dbee/ui/components/skeleton";
 
 import { useMessages } from "../../stores/locale";
 import { useTabs, type Details, type Tab } from "../../stores/tabs";
@@ -78,6 +79,41 @@ function Summary({ columns, indexes, foreignKeys, referencingKeys }: Details) {
   );
 }
 
+// Widths vary so the placeholder reads as a list, not a block.
+const placeholders = [
+  ["w-16", "w-20"],
+  ["w-24", "w-14"],
+  ["w-20", "w-24"],
+  ["w-14", "w-16"],
+];
+
+// Columns, indexes and relations, with as many lines as a small table.
+const sections = [
+  ["columns", 4],
+  ["indexes", 1],
+  ["relations", 2],
+] as const;
+
+/** The shape of the summary while the structure loads. */
+function SummarySkeleton() {
+  const t = useMessages().schema.structure;
+  return (
+    <output aria-label={t.loading} className="flex flex-col gap-3 px-3 py-1">
+      {sections.map(([section, count]) => (
+        <div key={section} className="flex flex-col gap-2">
+          <Skeleton className="h-3 w-20" />
+          {placeholders.slice(0, count).map(([name, type]) => (
+            <div key={name} className="flex items-center gap-2 pl-4">
+              <Skeleton className={`h-3 ${name}`} />
+              <Skeleton className={`ml-auto h-3 ${type}`} />
+            </div>
+          ))}
+        </div>
+      ))}
+    </output>
+  );
+}
+
 /** Columns, indexes and relations of the table of the active tab. */
 export function StructurePanel({ tab }: { tab: Tab }) {
   const describe = useTabs((state) => state.describe);
@@ -87,7 +123,7 @@ export function StructurePanel({ tab }: { tab: Tab }) {
   useEffect(() => {
     if (table && session && !structure) void describe(id);
   }, [table, session, structure, describe, id]);
-  if (!table || !structure) return null;
+  if (!table) return null;
 
   return (
     <section aria-label={t.title} className="flex max-h-[45%] min-h-0 flex-col border-t">
@@ -96,7 +132,9 @@ export function StructurePanel({ tab }: { tab: Tab }) {
         {table.name}
       </p>
       <div className="min-h-0 overflow-auto pb-2">
-        {structure.status === "ready" ? (
+        {!structure || structure.status === "loading" ? (
+          <SummarySkeleton />
+        ) : structure.status === "ready" ? (
           <Summary {...structure.data} />
         ) : (
           <Structure structure={structure} retry={() => void describe(id)} />

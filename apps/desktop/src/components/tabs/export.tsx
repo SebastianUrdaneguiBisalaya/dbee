@@ -48,7 +48,7 @@ export function ExportMenu({
             key={value}
             onClick={() => source && void exportRows(id, source, value)}
           >
-            {t.allRows(label)}
+            {t.download(label)}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
