@@ -21,12 +21,25 @@ const QueryView = lazy(async () => {
   return { default: query.QueryView };
 });
 
+const RedisView = lazy(async () => {
+  const redis = await import("#components/redis/view");
+  return { default: redis.RedisView };
+});
+
 /** What the content area shows about the selected connection. */
 export function Workspace() {
   const { connections, loadError, selected, links, load, open, disconnect } = useConnections();
   const connection = connections.find(({ id }) => id === selected);
   const link = connection && links[connection.id];
   const tab = useTabs((state) => connection && activeTab(state, connection.id));
+
+  if (connection?.params.kind === "redis" && link?.status === "connected") {
+    return (
+      <Suspense fallback={<Spinner className="m-3" />}>
+        <RedisView key={connection.id} connection={connection} />
+      </Suspense>
+    );
+  }
 
   if (connection && link?.status === "connected" && tab) {
     return (
@@ -61,12 +74,10 @@ export function Workspace() {
     description = "Disconnected.";
     action = <Button onClick={() => void open(connection.id)}>Connect</Button>;
     if (link?.status === "connected") {
-      description =
-        connection.params.kind === "redis" ? "Connected." : "Select a table or view to open it.";
-      action =
-        connection.params.kind === "redis" ? null : (
-          <Button onClick={() => void useTabs.getState().newQuery(connection.id)}>New query</Button>
-        );
+      description = "Select a table or view to open it.";
+      action = (
+        <Button onClick={() => void useTabs.getState().newQuery(connection.id)}>New query</Button>
+      );
     } else if (link?.status === "connecting") {
       description = "Connecting…";
       action = (
