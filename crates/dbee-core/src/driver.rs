@@ -15,7 +15,7 @@ use serde::Serialize;
 use crate::{
     ChangeSet, CsvImport, Error, ExecutionContext, ExportFormat, ExportSource, Metadata,
     PageRequest, PlannedStatement, ReferencingKey, Result, ResultPage, SqlDialect, TableQuery,
-    TableRef, TableStructure, TableSummary,
+    TableRef, TableStructure, TableSummary, Value,
 };
 
 /// What every database connection can do.
@@ -193,16 +193,20 @@ pub trait SqlDriver: Driver {
     ) -> Result<Vec<ReferencingKey>>;
 
     /// Executes one statement and returns the requested page of its result.
+    /// `params` fill its placeholders in order, as text the database converts;
+    /// see [`SqlDialect::bind_parameters`](crate::SqlDialect::bind_parameters).
     ///
     /// Asking for a later page runs the statement again, so callers must only
     /// do that for statements that do not write.
     ///
     /// # Errors
     ///
-    /// Fails if the statement is rejected, cancelled or times out.
+    /// Fails if the statement is rejected, cancelled or times out, or if
+    /// `params` do not match its placeholders.
     async fn execute(
         &self,
         sql: &str,
+        params: &[Value],
         page: PageRequest,
         context: &ExecutionContext,
     ) -> Result<ResultPage>;
@@ -224,7 +228,7 @@ pub trait SqlDriver: Driver {
         if self.transaction_state(context).await? != TransactionState::Idle {
             return Err(invalid("a transaction is already open"));
         }
-        self.execute("BEGIN", PageRequest::default(), context)
+        self.execute("BEGIN", &[], PageRequest::default(), context)
             .await?;
         Ok(())
     }
@@ -246,7 +250,7 @@ pub trait SqlDriver: Driver {
                 ));
             }
         }
-        self.execute("COMMIT", PageRequest::default(), context)
+        self.execute("COMMIT", &[], PageRequest::default(), context)
             .await?;
         Ok(())
     }
@@ -258,7 +262,7 @@ pub trait SqlDriver: Driver {
     /// Fails if the database does not roll back within `context`.
     async fn rollback(&self, context: &ExecutionContext) -> Result<()> {
         if self.transaction_state(context).await? != TransactionState::Idle {
-            self.execute("ROLLBACK", PageRequest::default(), context)
+            self.execute("ROLLBACK", &[], PageRequest::default(), context)
                 .await?;
         }
         Ok(())

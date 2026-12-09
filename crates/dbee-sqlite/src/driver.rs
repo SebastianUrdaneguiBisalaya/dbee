@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use dbee_core::{
     ChangeSet, Driver, Error, ExecutionContext, Metadata, PageRequest, ReferencingKey, Result,
     ResultPage, SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary, TransactionState,
+    Value,
 };
 use dbee_core::{CsvImport, ExportFormat, ExportSource, ImportRows, PlannedStatement, TableQuery};
 use rusqlite::{Connection, OpenFlags};
@@ -205,13 +206,15 @@ impl SqlDriver for SqliteDriver {
     async fn execute(
         &self,
         sql: &str,
+        params: &[Value],
         page: PageRequest,
         context: &ExecutionContext,
     ) -> Result<ResultPage> {
         let sql = sql.to_owned();
+        let params = params.to_vec();
         self.worker
             .run(context, move |connection| {
-                execute::execute(connection, &sql, page)
+                execute::execute(connection, &sql, &params, page)
             })
             .await
     }
@@ -346,7 +349,7 @@ mod tests {
             "DROP TABLE t",
             "INSERT INTO other.t VALUES (1)",
         ] {
-            let outcome = driver.execute(sql, page, &context).await;
+            let outcome = driver.execute(sql, &[], page, &context).await;
             assert_eq!(outcome, Err(Error::ReadOnly), "{sql}");
         }
         let changes = ChangeSet {
@@ -522,9 +525,50 @@ mod tests {
 
     async fn run(driver: &SqliteDriver, sql: &str, page: PageRequest) -> dbee_core::ResultPage {
         driver
-            .execute(sql, page, &ExecutionContext::default())
+            .execute(sql, &[], page, &ExecutionContext::default())
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn named_parameters_are_bound_not_spliced() {
+        use std::collections::BTreeMap;
+
+        let driver = driver("");
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        run(
+            &driver,
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)",
+            page,
+        )
+        .await;
+        run(&driver, "INSERT INTO t VALUES (1, 'Ana'), (2, 'Bo')", page).await;
+        let values = BTreeMap::from([
+            ("id".to_owned(), "2".to_owned()),
+            ("name".to_owned(), "x'); DROP TABLE t; --".to_owned()),
+        ]);
+        let bind = |sql| {
+            dbee_core::SqlDialect::Sqlite
+                .bind_parameters(sql, &values)
+                .unwrap()
+        };
+
+        // Text is compared with the integer column, as typed in a filter.
+        let (sql, params) = bind("SELECT name FROM t WHERE id = :id");
+        let read = driver.execute(&sql, &params, page, &context).await.unwrap();
+        assert_eq!(read.rows, [[Value::Text("Bo".into())]]);
+
+        let (sql, params) = bind("UPDATE t SET name = :name WHERE id = :id");
+        let wrote = driver.execute(&sql, &params, page, &context).await.unwrap();
+        assert_eq!(wrote.rows_affected, Some(1));
+        let names = run(&driver, "SELECT name FROM t ORDER BY id", page).await;
+        assert_eq!(names.rows[1], [Value::Text("x'); DROP TABLE t; --".into())]);
+
+        // A missing value never becomes NULL.
+        let missing = driver.execute("SELECT ?1", &[], page, &context).await;
+        assert!(missing.is_err());
+        driver.close().await.unwrap();
     }
 
     #[tokio::test]
@@ -587,7 +631,9 @@ mod tests {
         let driver = driver("CREATE TABLE t (n); INSERT INTO t VALUES (1)");
         let context = ExecutionContext::default();
         for sql in ["SELECT 1; DELETE FROM t", "DELETE FROM t WHERE n = ?"] {
-            let outcome = driver.execute(sql, PageRequest::default(), &context).await;
+            let outcome = driver
+                .execute(sql, &[], PageRequest::default(), &context)
+                .await;
             assert!(matches!(outcome, Err(Error::Query { .. })), "{sql}");
         }
         let count = run(&driver, "SELECT count(*) FROM t", PageRequest::default()).await;
@@ -613,7 +659,7 @@ mod tests {
         let endless = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n)
                        SELECT count(*) FROM n";
         let outcome = driver
-            .execute(endless, PageRequest::default(), &context)
+            .execute(endless, &[], PageRequest::default(), &context)
             .await;
         assert_eq!(outcome, Err(Error::Cancelled));
         driver.ping(&ExecutionContext::default()).await.unwrap();

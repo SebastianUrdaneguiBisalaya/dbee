@@ -96,16 +96,25 @@ fn is_true(messages: &[SimpleQueryMessage]) -> bool {
 /// Reads a page through a cursor and runs the statement to its end. `None` means the server cannot make a cursor
 /// for this statement, such as a `WITH` that writes; nothing has run then.
 ///
-/// `sql` must already have been prepared, which proves it is one statement.
+/// `sql` must already have been prepared, which proves it is one statement,
+/// and `params` hold a value for each of its placeholders.
 pub(crate) async fn fetch(
     client: &Client,
     sql: &str,
+    params: &[Value],
     statement: &Statement,
     page: PageRequest,
 ) -> Result<Option<ResultPage>, Error> {
     let wrote_before = has_written(client).await?;
     let declare = format!("DECLARE {CURSOR} NO SCROLL CURSOR FOR {sql}");
-    if let Err(error) = client.batch_execute(&declare).await {
+    let declared = if params.is_empty() {
+        client.batch_execute(&declare).await
+    } else {
+        changes::execute_text(client, &declare, params)
+            .await
+            .map(|_| ())
+    };
+    if let Err(error) = declared {
         return match error.code() {
             Some(code) if *code != SqlState::QUERY_CANCELED => Ok(None),
             _ => Err(error),
@@ -204,6 +213,21 @@ pub(crate) async fn run(
         );
     result.rows_affected = writes.then_some(affected);
     Ok(result)
+}
+
+/// Runs `sql` with `params`, for a statement a cursor cannot serve and that
+/// returns no rows: rows of a statement with parameters would arrive in the
+/// binary format, which is not decoded.
+pub(crate) async fn run_with(
+    client: &Client,
+    sql: &str,
+    params: &[Value],
+) -> Result<ResultPage, Error> {
+    let affected = changes::execute_text(client, sql, params).await?;
+    Ok(ResultPage {
+        rows_affected: Some(affected),
+        ..ResultPage::default()
+    })
 }
 
 // Reads every message, keeping at most `limit + 1` rows.
