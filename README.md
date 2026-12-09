@@ -87,7 +87,20 @@ dbee looks for a new version only when asked, in `latest.json` of the latest Git
 
 - The public key is in `apps/desktop/src-tauri/tauri.conf.json`. The private key and its password stay out of the repository, with a backup: if lost, installed apps cannot be updated.
 - A release build needs `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and signs with `bun run tauri build --config src-tauri/tauri.release.conf.json` from `apps/desktop`.
-- Releases are built on GitHub Actions (`.github/workflows/release.yml`), never on a local machine. Bump the version in `tauri.conf.json`, the Cargo workspace and `apps/desktop/package.json`, then push a matching tag such as `v0.1.0`. The workflow checks the tag, builds the installers and the updater files, and leaves a draft release to review and publish. Once it is published, set `version` in `apps/www/src/lib/links.ts` so the landing page's download buttons point at the new installers.
+- Releases are built on GitHub Actions (`.github/workflows/release.yml`), never on a local machine.
+
+To publish a new version:
+
+1. Bump the version in `apps/desktop/src-tauri/tauri.conf.json`, `version` in the root `Cargo.toml` and `apps/desktop/package.json`.
+2. Push a matching tag. The workflow checks that it matches the version, then builds the installers and the updater files:
+
+   ```sh
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+
+3. Review the draft release on GitHub and publish it.
+4. Set `version` in `apps/www/src/lib/links.ts`, so the landing page's download buttons point at the new installers. Not before step 3: the links break until the release is published.
 
 ## Project layout
 
