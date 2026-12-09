@@ -8,12 +8,14 @@ use dbee_core::{
     RowChange, Sort, SshParams, TableKind, TableQuery, TableRef, TableStructure, TableSummary,
     TlsMode, TransactionState, Value,
 };
+use dbee_core::{DiagramColumn, DiagramRelation, DiagramTable, SchemaDiagram};
 use dbee_redis::{
     CommandReply, Content, HashEntry, KeyEntry, KeyKind, KeyPage, NewValue, Reply, ScoredMember,
     StreamEntry, Ttl, ValueEdit, ValuePage,
 };
 use dbee_storage::{
-    Connection, ConnectionDraft, ConnectionId, EnvironmentColor, HistoryEntry, SavedQuery,
+    Connection, ConnectionDraft, ConnectionId, EnvironmentColor, HistoryEntry, NodePosition,
+    SavedQuery,
 };
 use ts_rs::{Config, TS};
 
@@ -52,6 +54,11 @@ fn generate() -> String {
         ForeignKey::decl(&config),
         ReferencingKey::decl(&config),
         TableStructure::decl(&config),
+        DiagramColumn::decl(&config),
+        DiagramTable::decl(&config),
+        DiagramRelation::decl(&config),
+        SchemaDiagram::decl(&config),
+        NodePosition::decl(&config),
         Condition::decl(&config),
         Filter::decl(&config),
         Sort::decl(&config),

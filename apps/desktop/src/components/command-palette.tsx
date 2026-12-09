@@ -3,6 +3,7 @@ import {
   CircleArrowUp,
   History,
   Keyboard,
+  Network,
   Plus,
   SquareTerminal,
   SunMoon,
@@ -10,7 +11,7 @@ import {
 import { useEffect, useState } from "react";
 
 import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
-import { newQuery, sqlConnection } from "#lib/actions";
+import { newQuery, openDiagram, sqlConnection } from "#lib/actions";
 import {
   Command,
   CommandDialog,
@@ -95,6 +96,12 @@ export function CommandPalette() {
               <SquareTerminal />
               {t.newQuery}
             </CommandItem>
+            {connection && (
+              <CommandItem onSelect={run(openDiagram)}>
+                <Network />
+                {t.diagram}
+              </CommandItem>
+            )}
             <CommandItem onSelect={run(toggleHistory)}>
               <History />
               {t.history}

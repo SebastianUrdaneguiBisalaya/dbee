@@ -12,6 +12,7 @@ import {
   type ConnectionId,
 } from "../ipc";
 import { forgetSchema, readSchema } from "./default-schema";
+import { forgetDiagrams } from "./diagram";
 import { withHostKey } from "./host-key";
 import { forgetMetadata } from "./metadata";
 import { useRedis } from "./redis";
@@ -93,6 +94,7 @@ export const useConnections = create<State>()((set, get) => {
       useTabs.getState().closeConnection(id);
       forgetSchema(id);
       forgetMetadata(id);
+      forgetDiagrams(id);
       useRedis.getState().close(id);
       if (link?.status === "connecting") await cancelOperation(link.operation);
       if (link?.status === "connected") await closeSession(link.session);

@@ -2,8 +2,8 @@
 
 use dbee_core::{Error, ExecutionContext, PageRequest, Result};
 use dbee_storage::{
-    Connection, ConnectionDraft, ConnectionId, Credentials, HistoryEntry, SavedQuery, SecretChange,
-    SecretChanges, SecretString, Store,
+    Connection, ConnectionDraft, ConnectionId, Credentials, HistoryEntry, NodePosition, SavedQuery,
+    SecretChange, SecretChanges, SecretString, Store,
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -235,6 +235,28 @@ pub(crate) async fn save_query(
 ) -> Result<SavedQuery> {
     with_store(&state, move |store| {
         store.save_query(&id, &name, &statement)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn diagram_positions(
+    state: State<'_, AppState>,
+    id: ConnectionId,
+    schema: String,
+) -> Result<Vec<NodePosition>> {
+    with_store(&state, move |store| store.diagram_positions(&id, &schema)).await
+}
+
+#[tauri::command]
+pub(crate) async fn save_diagram_positions(
+    state: State<'_, AppState>,
+    id: ConnectionId,
+    schema: String,
+    positions: Vec<NodePosition>,
+) -> Result<()> {
+    with_store(&state, move |store| {
+        store.save_diagram_positions(&id, &schema, &positions)
     })
     .await
 }

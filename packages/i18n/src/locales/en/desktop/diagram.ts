@@ -1,0 +1,26 @@
+/** The entity-relationship diagram of a schema. */
+export const diagram = {
+  open: "Diagram",
+  openHint: "Entity-relationship diagram of the schema",
+  label: (schema: string) => `Diagram of ${schema}`,
+  loading: "Reading the schema",
+  empty: "This schema has no tables or views.",
+  truncated: (tables: number) =>
+    `The schema is too large to draw whole: showing its first ${tables} tables.`,
+  stale: "The schema may have changed.",
+  refresh: "Refresh",
+  resetLayout: "Reset layout",
+  export: "Export",
+  exportSvg: "Export as SVG",
+  exportPng: "Export as PNG",
+  exported: "Diagram exported",
+  exportFailed: "Could not export the diagram",
+  saveFailed: "Could not save the layout of the diagram",
+  view: "view",
+  primaryKey: "Primary key",
+  foreignKey: "Foreign key",
+  tables: (count: number) => (count === 1 ? "1 table" : `${count} tables`),
+  relations: (count: number) => (count === 1 ? "1 relation" : `${count} relations`),
+  controls: "Zoom controls",
+  minimap: "Overview",
+};

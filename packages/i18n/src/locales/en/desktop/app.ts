@@ -18,6 +18,7 @@ export const app = {
     actions: "Actions",
     newConnection: "New connection",
     newQuery: "New query",
+    diagram: "Open the entity-relationship diagram",
     history: "Show or hide the history",
     shortcuts: "Keyboard shortcuts",
     updates: "Check for updates",

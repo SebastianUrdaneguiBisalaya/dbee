@@ -1,10 +1,11 @@
-import { RefreshCw } from "lucide-react";
+import { Network, RefreshCw } from "lucide-react";
 import { useEffect } from "react";
 
 import { RedisKeys } from "#components/redis/keys";
 import { SchemaPicker } from "#components/schema/picker";
 import { StructurePanel } from "#components/schema/structure-panel";
 import { SchemaTree } from "#components/schema/tree";
+import { openDiagram } from "#lib/actions";
 import { Button } from "@dbee/ui/components/button";
 import { Input } from "@dbee/ui/components/input";
 import { Label } from "@dbee/ui/components/label";
@@ -42,7 +43,13 @@ function Browser({
   return (
     <>
       <div className="flex flex-col gap-2 px-2 pt-3">
-        <h2 className="px-1 text-sm font-medium">{t.schema.sidebar.title}</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="px-1 text-sm font-medium">{t.schema.sidebar.title}</h2>
+          <Button variant="ghost" size="sm" title={t.diagram.openHint} onClick={openDiagram}>
+            <Network data-icon="inline-start" />
+            {t.diagram.open}
+          </Button>
+        </div>
         {postgres && <SchemaPicker connection={id} place="sidebar" />}
       </div>
       <div className="flex gap-1 border-b p-2">

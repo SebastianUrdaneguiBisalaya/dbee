@@ -1,4 +1,5 @@
 import { useConnections } from "../stores/connections";
+import { useDefaultSchema } from "../stores/default-schema";
 import { activeTab, useTabs } from "../stores/tabs";
 
 /** The selected connection, if it is connected and speaks SQL. */
@@ -12,6 +13,14 @@ export const sqlConnection = () => {
 export const newQuery = () => {
   const connection = sqlConnection();
   if (connection) void useTabs.getState().newQuery(connection);
+};
+
+/** Shows the diagram of the default schema of the connection in use. */
+export const openDiagram = () => {
+  const connection = sqlConnection();
+  if (!connection) return;
+  const schema = useDefaultSchema.getState().schemas[connection] ?? null;
+  useTabs.getState().openDiagram(connection, schema);
 };
 
 /** Closes the shown tab, asking first if it would lose something. */
