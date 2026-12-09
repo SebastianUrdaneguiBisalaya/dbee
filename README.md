@@ -62,6 +62,13 @@ make test-db  # run the tests that need them
 make db-down  # remove them (db-clean also removes the images)
 ```
 
+## Releases and updates
+
+dbee looks for a new version only when asked, in `latest.json` of the latest GitHub release, and installs a download only if it is signed with the updater key.
+
+- The public key is in `apps/desktop/src-tauri/tauri.conf.json`. The private key and its password stay out of the repository, with a backup: if lost, installed apps cannot be updated.
+- A release build needs `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and signs with `bun run tauri build --config src-tauri/tauri.release.conf.json` from `apps/desktop`.
+
 ## Project layout
 
 ```

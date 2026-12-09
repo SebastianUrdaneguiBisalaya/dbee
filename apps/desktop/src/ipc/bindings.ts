@@ -780,3 +780,27 @@ reply: Reply,
  * Whether elements were left out for being too many.
  */
 truncated: boolean, };
+
+export type UpdateStatus = { 
+/**
+ * Version that is running.
+ */
+current: string, 
+/**
+ * Newer version, or `None` if there is none.
+ */
+available: string | null, 
+/**
+ * Release notes of the newer version.
+ */
+notes: string | null, };
+
+export type DownloadProgress = { 
+/**
+ * Bytes received so far.
+ */
+downloaded: number, 
+/**
+ * Size of the update, if the server says.
+ */
+total: number | null, };

@@ -37,6 +37,8 @@
     "allow-scan-keys",
     "allow-read-value",
     "allow-edit-value",
+    "allow-check-update",
+    "allow-install-update",
     "allow-create-key",
     "allow-delete-key",
     "allow-count-databases",
