@@ -1,0 +1,188 @@
+//! Named parameters, such as `:email`, in a statement typed in the editor.
+//!
+//! They become the database's own placeholders, so a value is always sent
+//! apart from the SQL and never read as SQL. Like the keyword reader, this
+//! only skips what cannot hold a parameter: strings, quoted identifiers,
+//! comments and PostgreSQL's `::` casts.
+
+use std::{collections::BTreeMap, ops::Range};
+
+use crate::{
+    Error, Result, SqlDialect, Value,
+    statement::{after_comment, after_dollar_quote, after_quote},
+};
+
+impl SqlDialect {
+    /// The names of the parameters of `sql`, without the colon, in the order
+    /// they first appear.
+    pub fn parameters(self, sql: &str) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for (_, name) in named(self, sql) {
+            if !names.iter().any(|known| known == name) {
+                names.push(name.to_owned());
+            }
+        }
+        names
+    }
+
+    /// Replaces each named parameter of `sql` with a placeholder and returns
+    /// the values in placeholder order. A name used twice is one placeholder.
+    /// Values are text: the database converts each to the type it needs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidInput`] if a parameter has no value.
+    pub fn bind_parameters(
+        self,
+        sql: &str,
+        values: &BTreeMap<String, String>,
+    ) -> Result<(String, Vec<Value>)> {
+        let found = named(self, sql);
+        if found.is_empty() {
+            return Ok((sql.to_owned(), Vec::new()));
+        }
+        let mut names: Vec<&str> = Vec::new();
+        let mut bound = String::with_capacity(sql.len());
+        let mut copied = 0;
+        for (span, name) in found {
+            let position = match names.iter().position(|known| *known == name) {
+                Some(index) => index + 1,
+                None => {
+                    names.push(name);
+                    names.len()
+                }
+            };
+            bound.push_str(&sql[copied..span.start]);
+            bound.push_str(&self.placeholder(position));
+            copied = span.end;
+        }
+        bound.push_str(&sql[copied..]);
+        let params = names
+            .into_iter()
+            .map(|name| {
+                values
+                    .get(name)
+                    .map(|value| Value::Text(value.clone()))
+                    .ok_or_else(|| Error::InvalidInput {
+                        message: format!("the parameter :{name} has no value"),
+                    })
+            })
+            .collect::<Result<_>>()?;
+        Ok((bound, params))
+    }
+}
+
+// Each `:name` of `sql`, with where it is.
+fn named(dialect: SqlDialect, sql: &str) -> Vec<(Range<usize>, &str)> {
+    let postgres = dialect == SqlDialect::Postgres;
+    let mut found = Vec::new();
+    let mut rest = sql;
+    while let Some(first) = rest.chars().next() {
+        let start = sql.len() - rest.len();
+        let mut after = &rest[first.len_utf8()..];
+        match first {
+            '-' if after.starts_with('-') => {
+                after = after.split_once('\n').map_or("", |(_, next)| next);
+            }
+            '/' if after.starts_with('*') => after = after_comment(rest, postgres),
+            '\'' | '"' => after = after_quote(after, first, false),
+            '`' if !postgres => after = after_quote(after, '`', false),
+            '[' if !postgres => after = after_quote(after, ']', false),
+            '$' if postgres => {
+                if let Some(next) = after_dollar_quote(rest) {
+                    after = next;
+                }
+            }
+            // A cast, such as `id::text`.
+            ':' if after.starts_with(':') => after = &after[1..],
+            ':' if after.starts_with(|c: char| c.is_alphabetic() || c == '_') => {
+                let end = after
+                    .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .unwrap_or(after.len());
+                let (name, next) = after.split_at(end);
+                found.push((start..start + 1 + end, name));
+                after = next;
+            }
+            _ if first.is_alphanumeric() || first == '_' => {
+                let end = rest
+                    .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+                    .unwrap_or(rest.len());
+                let (word, next) = rest.split_at(end);
+                after = next;
+                // `E'..'` is the PostgreSQL string with backslash escapes.
+                if let Some(text) = next.strip_prefix('\'')
+                    && postgres
+                    && word.eq_ignore_ascii_case("e")
+                {
+                    after = after_quote(text, '\'', true);
+                }
+            }
+            _ => {}
+        }
+        rest = after;
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use crate::{
+        SqlDialect::{Postgres, Sqlite},
+        Value,
+    };
+
+    #[test]
+    fn finds_names_outside_strings_comments_and_casts() {
+        let sql = "SELECT :id::text, ':no', \":no\", $$ :no $$, E'\\' :no' -- :no
+            /* :no */ FROM t WHERE a = :email AND b = :email OR c = :_x1";
+        assert_eq!(Postgres.parameters(sql), ["id", "email", "_x1"]);
+        let sqlite = "SELECT `:no`, [:no], :id FROM t WHERE a = :a";
+        assert_eq!(Sqlite.parameters(sqlite), ["id", "a"]);
+        // Slices and times have no name after the colon.
+        assert!(
+            Postgres
+                .parameters("SELECT a[1:2], '10:30'::time")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn binds_each_name_once_in_order() {
+        let values = BTreeMap::from([
+            ("email".to_owned(), "a@b.c".to_owned()),
+            ("id".to_owned(), "7".to_owned()),
+        ]);
+        let sql = "SELECT * FROM t WHERE email = :email OR id = :id OR alt = :email";
+        let (pg, params) = Postgres.bind_parameters(sql, &values).unwrap();
+        assert_eq!(
+            pg,
+            "SELECT * FROM t WHERE email = $1 OR id = $2 OR alt = $1"
+        );
+        assert_eq!(
+            params,
+            [Value::Text("a@b.c".into()), Value::Text("7".into())]
+        );
+        let (lite, _) = Sqlite.bind_parameters(sql, &values).unwrap();
+        assert_eq!(
+            lite,
+            "SELECT * FROM t WHERE email = ?1 OR id = ?2 OR alt = ?1"
+        );
+    }
+
+    #[test]
+    fn values_never_become_sql_and_missing_ones_fail() {
+        let values = BTreeMap::from([("name".to_owned(), "x'; DROP TABLE t; --".to_owned())]);
+        let (sql, params) = Postgres.bind_parameters("SELECT :name", &values).unwrap();
+        assert_eq!(sql, "SELECT $1");
+        assert_eq!(params, [Value::Text("x'; DROP TABLE t; --".into())]);
+        assert!(Postgres.bind_parameters("SELECT :other", &values).is_err());
+        // Without parameters the statement is kept as it is.
+        let plain = "SELECT 1::int";
+        assert_eq!(
+            Postgres.bind_parameters(plain, &BTreeMap::new()).unwrap(),
+            (plain.to_owned(), Vec::new())
+        );
+    }
+}

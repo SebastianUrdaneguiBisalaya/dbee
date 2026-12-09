@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use dbee_core::{
     ChangeSet, Column, ConnectionParams, Dialer, Driver, Error, ExecutionContext, Metadata,
     PageRequest, ReferencingKey, Result, ResultPage, SqlDialect, SqlDriver, TableRef,
-    TableStructure, TableSummary, TlsMode, TransactionState, Transport,
+    TableStructure, TableSummary, TlsMode, TransactionState, Transport, Value,
 };
 use dbee_core::{
     CsvImport, ExportFile, ExportFormat, ExportSource, ImportRows, PlannedStatement, TableQuery,
@@ -297,6 +297,7 @@ impl PostgresDriver {
         &self,
         guard: &Option<Client>,
         sql: &str,
+        params: &[Value],
         page: PageRequest,
         context: &ExecutionContext,
     ) -> Result<ResultPage> {
@@ -307,11 +308,11 @@ impl PostgresDriver {
         match SqlDialect::Postgres.first_keyword(sql).as_str() {
             "select" | "values" | "table" | "with" | "show" | "explain" => {
                 if state(client).await? != TransactionState::Idle {
-                    return self.run_statement(guard, sql, page, context).await;
+                    return self.run_statement(guard, sql, params, page, context).await;
                 }
                 let begin = client.batch_execute("BEGIN READ ONLY");
                 self.supervise(guard, &setup, begin).await?;
-                let outcome = self.run_statement(guard, sql, page, context).await;
+                let outcome = self.run_statement(guard, sql, params, page, context).await;
                 let mut ended = client.batch_execute("ROLLBACK").await;
                 // A late cancellation can hit the clean-up instead of the query.
                 if ended.is_err() && outcome.is_err() {
@@ -321,10 +322,10 @@ impl PostgresDriver {
                 ended.map_err(query_error)?;
                 Ok(result)
             }
-            "set" | "reset" => self.run_statement(guard, sql, page, context).await,
+            "set" | "reset" => self.run_statement(guard, sql, params, page, context).await,
             "begin" | "start" | "commit" | "end" | "rollback" | "abort" | "savepoint"
             | "release" => {
-                let outcome = self.run_statement(guard, sql, page, context).await;
+                let outcome = self.run_statement(guard, sql, params, page, context).await;
                 if state(client).await? == TransactionState::Active {
                     let lock = execute::lock_read_only(client);
                     if let Err(error) = self.supervise(guard, &setup, lock).await {
@@ -712,14 +713,15 @@ impl SqlDriver for PostgresDriver {
     async fn execute(
         &self,
         sql: &str,
+        params: &[Value],
         page: PageRequest,
         context: &ExecutionContext,
     ) -> Result<ResultPage> {
         let guard = self.client(context).await?;
         if self.read_only {
-            self.run_read_only(&guard, sql, page, context).await
+            self.run_read_only(&guard, sql, params, page, context).await
         } else {
-            self.run_statement(&guard, sql, page, context).await
+            self.run_statement(&guard, sql, params, page, context).await
         }
     }
 }
@@ -729,15 +731,16 @@ impl PostgresDriver {
         &self,
         guard: &Option<Client>,
         sql: &str,
+        params: &[Value],
         page: PageRequest,
         context: &ExecutionContext,
     ) -> Result<ResultPage> {
         let client = open(guard)?;
         // Preparing rejects several statements at once and describes the columns.
         let statement = self.supervise(guard, context, client.prepare(sql)).await?;
-        if !statement.params().is_empty() {
+        if statement.params().len() != params.len() {
             return Err(Error::InvalidInput {
-                message: "statements with parameters are not supported".into(),
+                message: "the statement's parameters do not match their values".into(),
             });
         }
         // The client cannot stream `COPY` data.
@@ -760,7 +763,7 @@ impl PostgresDriver {
                 .supervise(
                     guard,
                     context,
-                    execute::fetch(client, sql, &statement, page),
+                    execute::fetch(client, sql, params, &statement, page),
                 )
                 .await;
             let succeeded = matches!(outcome, Ok(Some(_)));
@@ -774,6 +777,16 @@ impl PostgresDriver {
                 return Ok(result);
             }
             ended.map_err(query_error)?;
+        }
+        if !params.is_empty() {
+            if !statement.columns().is_empty() {
+                return Err(Error::InvalidInput {
+                    message: "only queries can return rows when they take parameters".into(),
+                });
+            }
+            return self
+                .supervise(guard, context, execute::run_with(client, sql, params))
+                .await;
         }
         self.supervise(guard, context, execute::run(client, sql, &statement, page))
             .await
@@ -1078,7 +1091,7 @@ mod tests {
 
     async fn run(driver: &PostgresDriver, sql: &str, page: PageRequest) -> ResultPage {
         driver
-            .execute(sql, page, &ExecutionContext::default())
+            .execute(sql, &[], page, &ExecutionContext::default())
             .await
             .unwrap_or_else(|error| panic!("{sql}: {error}"))
     }
@@ -1199,7 +1212,12 @@ mod tests {
         let driver = session().await;
         let late = "SELECT 1 / (100 - n) FROM generate_series(1, 100) AS n";
         let outcome = driver
-            .execute(late, PageRequest::new(0, 2), &ExecutionContext::default())
+            .execute(
+                late,
+                &[],
+                PageRequest::new(0, 2),
+                &ExecutionContext::default(),
+            )
             .await;
         assert!(matches!(outcome, Err(Error::Query { code: Some(code), .. }) if code == "22012"));
     }
@@ -1216,7 +1234,7 @@ mod tests {
         assert_eq!(int(&run(&driver, "SELECT count(*) FROM t", page).await), 1);
         // A failing read must not abort or end the user's transaction.
         let failed = driver
-            .execute("SELECT 1 / (n - n) FROM t", page, &context)
+            .execute("SELECT 1 / (n - n) FROM t", &[], page, &context)
             .await;
         assert!(failed.is_err());
         run(&driver, "ROLLBACK", page).await;
@@ -1229,10 +1247,12 @@ mod tests {
         let driver = session().await;
         let page = PageRequest::default();
         let context = ExecutionContext::default();
-        let several = driver.execute("SELECT 1; SELECT 2", page, &context).await;
+        let several = driver
+            .execute("SELECT 1; SELECT 2", &[], page, &context)
+            .await;
         assert!(matches!(several, Err(Error::Query { .. })));
         let missing = driver
-            .execute("SELECT * FROM nowhere", page, &context)
+            .execute("SELECT * FROM nowhere", &[], page, &context)
             .await;
         assert!(matches!(missing, Err(Error::Query { code: Some(code), .. }) if code == "42P01"));
 
@@ -1246,7 +1266,7 @@ mod tests {
                 tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                 token.cancel();
             });
-            let outcome = driver.execute(sql, page, &context).await;
+            let outcome = driver.execute(sql, &[], page, &context).await;
             assert_eq!(outcome, Err(Error::Cancelled), "{sql}");
             assert_eq!(int(&run(&driver, "SELECT 1", page).await), 1);
         }
@@ -1278,7 +1298,7 @@ mod tests {
         first.begin(&context).await.unwrap();
         run(&first, "DELETE FROM tabs", page).await;
         let broken = first
-            .execute("INSERT INTO nowhere VALUES (1)", page, &context)
+            .execute("INSERT INTO nowhere VALUES (1)", &[], page, &context)
             .await;
         assert!(broken.is_err());
         assert_eq!(
@@ -1407,6 +1427,63 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "needs make db-up"]
+    async fn named_parameters_are_bound_not_spliced() {
+        use std::collections::BTreeMap;
+
+        use dbee_core::SqlDialect;
+
+        let driver = session().await;
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        run(
+            &driver,
+            "CREATE TEMP TABLE p (id int PRIMARY KEY, name text, at date)",
+            page,
+        )
+        .await;
+        run(
+            &driver,
+            "INSERT INTO p VALUES (1, 'Ana', '2026-01-01'), (2, 'Bo', NULL)",
+            page,
+        )
+        .await;
+        let values = BTreeMap::from([
+            ("id".to_owned(), "2".to_owned()),
+            ("at".to_owned(), "2026-01-01".to_owned()),
+            ("name".to_owned(), "x'); DROP TABLE p; --".to_owned()),
+        ]);
+        let bind = |sql| SqlDialect::Postgres.bind_parameters(sql, &values).unwrap();
+
+        // Text parameters take the type of what they meet: int, date.
+        let (sql, params) = bind("SELECT name FROM p WHERE id = :id OR at = :at ORDER BY id");
+        let read = driver.execute(&sql, &params, page, &context).await.unwrap();
+        assert_eq!(
+            read.rows,
+            [[Value::Text("Ana".into())], [Value::Text("Bo".into())]]
+        );
+
+        let (sql, params) = bind("UPDATE p SET name = :name WHERE id = :id");
+        let wrote = driver.execute(&sql, &params, page, &context).await.unwrap();
+        assert_eq!(wrote.rows_affected, Some(1));
+        let names = run(&driver, "SELECT name FROM p WHERE id = 2", page).await;
+        assert_eq!(names.rows[0], [Value::Text("x'); DROP TABLE p; --".into())]);
+
+        // Rows of a write with parameters cannot be read, so it does not run.
+        let (sql, params) = bind("DELETE FROM p WHERE id = :id RETURNING id");
+        let refused = driver.execute(&sql, &params, page, &context).await;
+        assert!(matches!(refused, Err(Error::InvalidInput { .. })));
+        assert_eq!(
+            run(&driver, "SELECT count(*) FROM p", page).await.rows[0],
+            [Value::Int(2)]
+        );
+
+        let missing = driver.execute("SELECT $1", &[], page, &context).await;
+        assert!(matches!(missing, Err(Error::InvalidInput { .. })));
+        driver.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
     async fn filters_and_sorts_a_table() {
         use dbee_core::{Condition, Filter, MatchMode, Sort, TableQuery};
 
@@ -1513,7 +1590,7 @@ mod tests {
             .await
             .unwrap();
         let rejected = async |sql: &str| {
-            let outcome = reader.execute(sql, page, &context).await;
+            let outcome = reader.execute(sql, &[], page, &context).await;
             assert!(outcome.is_err(), "{sql}");
         };
         for sql in [

@@ -1,7 +1,16 @@
-import { CircleArrowUp, History, Keyboard, Plus, SquareTerminal, SunMoon } from "lucide-react";
+import {
+  Bookmark,
+  CircleArrowUp,
+  History,
+  Keyboard,
+  Plus,
+  SquareTerminal,
+  SunMoon,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
-import { newQuery } from "#lib/actions";
+import { newQuery, sqlConnection } from "#lib/actions";
 import {
   Command,
   CommandDialog,
@@ -16,6 +25,8 @@ import { useConnections } from "../stores/connections";
 import { useMessages } from "../stores/locale";
 import { usePalette } from "../stores/palette";
 import { showShortcuts, toggleHistory } from "../stores/panels";
+import { useSaved } from "../stores/saved";
+import { useTabs } from "../stores/tabs";
 import { useTheme } from "../stores/theme";
 import { useUpdates } from "../stores/updates";
 
@@ -24,10 +35,18 @@ const run = (action: () => void) => () => {
   action();
 };
 
-/** Search of connections and actions. */
+/** Search of connections, the saved queries of the connection in use, and actions. */
 export function CommandPalette() {
   const connections = useConnections((state) => state.connections);
+  // Read once when the palette opens; it is mounted only while open.
+  const [connection] = useState(sqlConnection);
+  const list = useSaved((state) => (connection ? state.lists[connection] : undefined));
+  const saved = list?.status === "ready" ? list.data : [];
   const t = useMessages().app.palette;
+
+  useEffect(() => {
+    if (connection) void useSaved.getState().load(connection);
+  }, [connection]);
 
   return (
     <CommandDialog open onOpenChange={(open) => usePalette.setState({ open })}>
@@ -46,6 +65,23 @@ export function CommandPalette() {
                 >
                   <DatabaseIcon kind={params.kind} className="size-4" />
                   {name}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+          {connection && saved.length > 0 && (
+            <CommandGroup heading={t.saved}>
+              {saved.map(({ id, name, statement }) => (
+                <CommandItem
+                  key={id}
+                  // Searched by name first, then by what it runs.
+                  value={`${name} ${statement.slice(0, 200)} ${id}`}
+                  onSelect={run(
+                    () => void useTabs.getState().newQuery(connection, statement, name),
+                  )}
+                >
+                  <Bookmark />
+                  <span className="truncate">{name}</span>
                 </CommandItem>
               ))}
             </CommandGroup>

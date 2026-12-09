@@ -260,7 +260,7 @@ async fn postgres_queries_and_cancels_through_a_tunnel() {
         ..ExecutionContext::default()
     };
     let slow = driver
-        .execute("SELECT pg_sleep(60)", PageRequest::default(), &short)
+        .execute("SELECT pg_sleep(60)", &[], PageRequest::default(), &short)
         .await;
     assert_eq!(slow, Err(Error::Timeout));
     // Answers in time only if the server was told to stop.

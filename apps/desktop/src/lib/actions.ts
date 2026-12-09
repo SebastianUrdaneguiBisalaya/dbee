@@ -1,8 +1,8 @@
 import { useConnections } from "../stores/connections";
 import { activeTab, useTabs } from "../stores/tabs";
 
-// The selected connection, if it is connected and speaks SQL.
-const sqlConnection = () => {
+/** The selected connection, if it is connected and speaks SQL. */
+export const sqlConnection = () => {
   const { connections, selected, links } = useConnections.getState();
   const connection = connections.find(({ id }) => id === selected);
   if (!connection || connection.params.kind === "redis") return null;

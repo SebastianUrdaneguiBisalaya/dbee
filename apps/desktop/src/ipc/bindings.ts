@@ -163,6 +163,24 @@ durationMs: number,
  */
 succeeded: boolean, };
 
+export type SavedQuery = { 
+/**
+ * Identifier.
+ */
+id: number, 
+/**
+ * Name, unique within its connection.
+ */
+name: string, 
+/**
+ * Statement as typed. One that seems to carry credentials is refused.
+ */
+statement: string, 
+/**
+ * When it was last saved, in milliseconds since the Unix epoch.
+ */
+savedAt: number, };
+
 export type Error = { "kind": "connection", 
 /**
  * Description safe to show to the user.

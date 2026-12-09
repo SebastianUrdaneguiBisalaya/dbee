@@ -178,7 +178,7 @@ fn tokens(dialect: SqlDialect, sql: &str) -> Vec<Token> {
 }
 
 // A doubled closing quote reads as two adjacent strings, which is harmless.
-fn after_quote(text: &str, close: char, escapes: bool) -> &str {
+pub(crate) fn after_quote(text: &str, close: char, escapes: bool) -> &str {
     let mut chars = text.char_indices();
     while let Some((index, c)) = chars.next() {
         if escapes && c == '\\' {
@@ -197,7 +197,7 @@ fn after_quote(text: &str, close: char, escapes: bool) -> &str {
 }
 
 // PostgreSQL block comments nest, SQLite's do not.
-fn after_comment(sql: &str, nests: bool) -> &str {
+pub(crate) fn after_comment(sql: &str, nests: bool) -> &str {
     let bytes = sql.as_bytes();
     let (mut depth, mut index) = (0_usize, 0);
     while index + 1 < bytes.len() {
@@ -218,7 +218,7 @@ fn after_comment(sql: &str, nests: bool) -> &str {
 }
 
 // The text after `$tag$ .. $tag$`, or `None` if `sql` does not start one.
-fn after_dollar_quote(sql: &str) -> Option<&str> {
+pub(crate) fn after_dollar_quote(sql: &str) -> Option<&str> {
     let end = sql.get(1..)?.find('$')? + 2;
     let tag = &sql[..end];
     let name = &tag[1..tag.len() - 1];

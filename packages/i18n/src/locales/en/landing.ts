@@ -51,6 +51,7 @@ export const landing = {
         redis: "Command console",
       },
       { feature: "Cancel a running query", postgres: true, sqlite: true, redis: true },
+      { feature: "Saved queries", postgres: true, sqlite: true, redis: false },
       {
         feature: "Edit in place, preview, commit",
         postgres: true,
@@ -81,7 +82,7 @@ export const landing = {
       },
       {
         title: "Write, run, cancel",
-        body: "The editor completes tables and columns from your schema. Any statement can be cancelled, each connection can set a query timeout, and transactions are explicit.",
+        body: "The editor completes tables and columns from your schema. Any statement can be cancelled, each connection can set a query timeout, and transactions are explicit. Save a query under a name, with parameters such as :email, and open it again from ⌘K.",
         facts: ["⌘↵", "Query timeout", "BEGIN · COMMIT · ROLLBACK"],
       },
       {

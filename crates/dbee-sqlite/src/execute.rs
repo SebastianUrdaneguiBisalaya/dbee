@@ -10,22 +10,27 @@ use rusqlite::{Connection, Row, Statement, params_from_iter, types::ValueRef};
 
 use crate::changes::bind;
 
-/// Executes `sql`, which must hold a single statement without parameters.
+/// Executes `sql`, which must hold a single statement with one value in
+/// `params` for each of its parameters.
 ///
 /// Only a statement that does not write reports `has_more`, so paging can never
 /// run a write twice.
 pub(crate) fn execute(
     connection: &Connection,
     sql: &str,
+    params: &[Value],
     page: PageRequest,
 ) -> rusqlite::Result<ResultPage> {
     let mut statement = connection.prepare(sql)?;
     // Unbound parameters would silently become NULL.
-    if statement.parameter_count() > 0 {
+    if statement.parameter_count() != params.len() {
         return Err(rusqlite::Error::InvalidParameterCount(
-            0,
+            params.len(),
             statement.parameter_count(),
         ));
+    }
+    for (index, value) in params.iter().enumerate() {
+        statement.raw_bind_parameter(index + 1, bind(value))?;
     }
     let columns = columns(&statement);
     let writes = !statement.readonly();

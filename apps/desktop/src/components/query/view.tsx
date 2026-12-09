@@ -12,9 +12,11 @@ import {
   Rows2,
   Timer,
 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Editor } from "#components/query/editor";
+import { ParametersDialog } from "#components/query/parameters";
+import { SaveQuery } from "#components/query/save";
 import { ExportMenu } from "#components/tabs/export";
 import { Grid } from "#components/tabs/grid";
 import { TabView } from "#components/tabs/view";
@@ -50,7 +52,7 @@ import {
 import { Separator } from "@dbee/ui/components/separator";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 
-import { cancelOperation } from "../../ipc";
+import { cancelOperation, statementParameters } from "../../ipc";
 import { useConnections } from "../../stores/connections";
 import { useMessages } from "../../stores/locale";
 import { loadMetadata, useMetadata } from "../../stores/metadata";
@@ -189,8 +191,15 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
   const container = useRef<HTMLElement>(null);
   const { id, session, loading } = tab;
   const { transaction, confirm, version, ran, rowsAffected, split, editorSize } = editor;
-  // Only a result with rows can be read again into a file.
-  const readable = ran && rowsAffected === null && (tab.page?.columns.length ?? 0) > 0;
+  // Only a result with rows can be read again into a file; an export does not
+  // take the values of parameters.
+  const readable =
+    ran &&
+    Object.keys(ran.parameters).length === 0 &&
+    rowsAffected === null &&
+    (tab.page?.columns.length ?? 0) > 0;
+  // A statement whose parameters are being asked for.
+  const [asking, setAsking] = useState<{ sql: string; names: string[] } | null>(null);
   const busy = loading !== null;
   const statement = showsStatement(tab);
   const t = useMessages();
@@ -209,7 +218,12 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
     // A hidden editor shows no selection, so everything runs.
     const whole = from === to || split === "results";
     const sql = whole ? state.doc.toString() : state.sliceDoc(from, to);
-    if (sql.trim()) void run(id, sql, 0, false);
+    if (!sql.trim() || busy) return;
+    statementParameters(dialect, sql).then(
+      (names) => (names.length > 0 ? setAsking({ sql, names }) : void run(id, sql, 0, false)),
+      // Reading the names cannot fail on valid input; the database reports the rest.
+      () => void run(id, sql, 0, false),
+    );
   };
   useHotkeyAction("run", execute, {
     element: container,
@@ -304,6 +318,7 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
           </Badge>
         )}
         <TimeoutSelect tab={tab} editor={editor} />
+        <SaveQuery tab={tab} editor={editor} container={container} />
         <div className="ml-auto flex items-center gap-2">
           {statement && (
             <ExportMenu
@@ -352,6 +367,17 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
           {statement ? <Results tab={tab} /> : <TabView tab={tab} />}
         </ResizablePanel>
       </ResizablePanelGroup>
+      {asking && (
+        <ParametersDialog
+          names={asking.names}
+          initial={editor.values}
+          onCancel={() => setAsking(null)}
+          onRun={(values) => {
+            setAsking(null);
+            void run(id, asking.sql, 0, false, values);
+          }}
+        />
+      )}
       {confirm && (
         <AlertDialog open onOpenChange={(open) => !open && useTabs.getState().dismiss(id)}>
           <AlertDialogContent>
@@ -366,7 +392,7 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
               <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
-                onClick={() => void run(id, confirm.sql, 0, true)}
+                onClick={() => void run(id, confirm.sql, 0, true, confirm.parameters)}
               >
                 {q.run}
               </AlertDialogAction>

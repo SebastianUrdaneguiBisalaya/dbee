@@ -15,11 +15,13 @@ import {
 } from "@dbee/ui/components/alert-dialog";
 import { Button } from "@dbee/ui/components/button";
 import { toast } from "@dbee/ui/components/sonner";
+import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 
 import { clearHistory, listHistory, type Connection, type HistoryEntry } from "../ipc";
 import { useConnections } from "../stores/connections";
 import { messages, useMessages } from "../stores/locale";
 import { usePanels } from "../stores/panels";
+import { useSaved } from "../stores/saved";
 import { useTabs } from "../stores/tabs";
 
 const PAGE = 100;
@@ -178,12 +180,134 @@ function Entries({ connection }: { connection: Connection }) {
   );
 }
 
-/** The statements that ran on the selected connection, newest first. */
+/** The queries saved for a connection, by name. */
+function Saved({ connection }: { connection: Connection }) {
+  const { id, params } = connection;
+  const runnable = useConnections(
+    (state) => params.kind !== "redis" && state.links[id]?.status === "connected",
+  );
+  const list = useSaved((state) => state.lists[id]);
+  const t = useMessages();
+  const s = t.app.saved;
+  const [deleting, setDeleting] = useState<{ id: number; name: string } | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const queries = list?.status === "ready" ? list.data : [];
+
+  useEffect(() => void useSaved.getState().load(id), [id]);
+
+  // oxlint-disable-next-line react/incompatible-library
+  const virtualizer = useVirtualizer({
+    count: queries.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 10,
+  });
+
+  const remove = async () => {
+    const target = deleting;
+    setDeleting(null);
+    if (!target) return;
+    try {
+      await useSaved.getState().remove(id, target.id);
+    } catch (failure) {
+      toast.error(errorMessage(failure));
+    }
+  };
+
+  return (
+    <>
+      <div className="flex items-center gap-1 border-b px-3 py-1">
+        <span className="mr-auto truncate text-xs text-muted-foreground">{connection.name}</span>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={t.common.reload}
+          title={t.common.reload}
+          onClick={() => void useSaved.getState().load(id)}
+        >
+          <RefreshCw />
+        </Button>
+      </div>
+      {list?.status === "failed" && (
+        <p className="p-3 text-sm text-destructive select-text">{list.message}</p>
+      )}
+      {list?.status === "ready" && queries.length === 0 && (
+        <p className="p-3 text-sm text-muted-foreground">{s.empty}</p>
+      )}
+      <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+        <ul className="relative" style={{ height: virtualizer.getTotalSize() }}>
+          {virtualizer.getVirtualItems().map(({ index, start }) => {
+            const query = queries[index];
+            if (!query) return null;
+            const { name, statement } = query;
+            return (
+              <li
+                key={query.id}
+                className="absolute inset-x-0 top-0 flex items-center gap-1 border-b px-2 hover:bg-muted/50"
+                style={{ height: ROW_HEIGHT, transform: `translateY(${start}px)` }}
+              >
+                <button
+                  type="button"
+                  title={statement.slice(0, 1000)}
+                  disabled={!runnable}
+                  onClick={() => void useTabs.getState().newQuery(id, statement, name)}
+                  className="flex min-w-0 flex-1 flex-col rounded-md px-1 py-1 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <span className="w-full truncate text-sm">{name}</span>
+                  <span className="w-full truncate font-mono text-xs text-muted-foreground">
+                    {statement.slice(0, 200)}
+                  </span>
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={s.copy}
+                  title={t.common.copy}
+                  onClick={() => void copy(statement)}
+                >
+                  <Copy />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={s.delete(name)}
+                  title={s.delete(name)}
+                  onClick={() => setDeleting({ id: query.id, name })}
+                >
+                  <Trash2 />
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{s.confirmTitle}</AlertDialogTitle>
+          </AlertDialogHeader>
+          <AlertDialogDescription>{s.confirmBody(deleting?.name ?? "")}</AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => void remove()}>
+              {t.common.delete}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+/** The statements that ran on the selected connection, newest first, or the saved ones. */
 export function HistoryPanel() {
   const connection = useConnections((state) =>
     state.connections.find(({ id }) => id === state.selected),
   );
+  const [view, setView] = useState<"recent" | "saved">("recent");
   const t = useMessages();
+  // Redis has no saved queries.
+  const sql = connection && connection.params.kind !== "redis";
 
   return (
     <aside
@@ -192,6 +316,19 @@ export function HistoryPanel() {
     >
       <div className="flex items-center border-b px-3 py-1">
         <h2 className="mr-auto text-sm font-medium">{t.app.history.title}</h2>
+        {sql && (
+          <ToggleGroup
+            size="sm"
+            aria-label={t.app.history.view}
+            value={[view]}
+            onValueChange={([next]) => {
+              if (next === "recent" || next === "saved") setView(next);
+            }}
+          >
+            <ToggleGroupItem value="recent">{t.app.history.recent}</ToggleGroupItem>
+            <ToggleGroupItem value="saved">{t.app.history.saved}</ToggleGroupItem>
+          </ToggleGroup>
+        )}
         <Button
           variant="ghost"
           size="icon-xs"
@@ -202,7 +339,9 @@ export function HistoryPanel() {
           <X />
         </Button>
       </div>
-      {connection ? (
+      {connection && sql && view === "saved" ? (
+        <Saved key={connection.id} connection={connection} />
+      ) : connection ? (
         <Entries key={connection.id} connection={connection} />
       ) : (
         <p className="p-3 text-sm text-muted-foreground">{t.app.history.none}</p>

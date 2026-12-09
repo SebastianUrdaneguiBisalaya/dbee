@@ -65,6 +65,9 @@ export type RowRef = { type: "loaded"; index: number } | { type: "new"; id: stri
 
 export type Split = "both" | "editor" | "results";
 
+/** Values of the named parameters of a statement, such as `email` for `:email`. */
+export type Parameters = Record<string, string>;
+
 /** The SQL editor every tab has above its rows. */
 export type QueryState = {
   /** A table's name, or the number of a query, written in the language shown. */
@@ -77,11 +80,13 @@ export type QueryState = {
   /** Height of the editor in percent, kept while it is hidden. */
   editorSize: number;
   /** The statement of the shown results, to ask for its other pages. */
-  ran: { sql: string; confirmed: boolean } | null;
+  ran: { sql: string; confirmed: boolean; parameters: Parameters } | null;
   rowsAffected: number | null;
   transaction: TransactionState;
   /** A destructive statement waiting to be confirmed. */
-  confirm: { sql: string; reason: Destructive } | null;
+  confirm: { sql: string; reason: Destructive; parameters: Parameters } | null;
+  /** The values last given to named parameters such as `:email`, by name. */
+  values: Parameters;
   /** Grows when the names of the database may have changed. */
   version: number;
 };
@@ -121,14 +126,20 @@ type State = {
   open: (connection: ConnectionId, table: TableRef, kind: TableKind) => void;
   /** Shows the rows of a table that match the filters, as a link between rows does. */
   follow: (connection: ConnectionId, table: TableRef, filters: Filter[]) => void;
-  /** Opens an empty SQL editor with its own session. */
-  newQuery: (connection: ConnectionId, sql?: string) => Promise<void>;
+  /** Opens an SQL editor with its own session, titled with a saved query's name. */
+  newQuery: (connection: ConnectionId, sql?: string, title?: string) => Promise<void>;
   write: (id: string, sql: string) => void;
   /** Seconds the statements of the tab may run; null keeps the connection's. */
   limit: (id: string, timeout: number | null) => void;
   /** Shows the editor, the rows or both, and keeps the editor's height. */
   arrange: (id: string, change: Partial<Pick<QueryState, "split" | "editorSize">>) => void;
-  run: (id: string, sql: string, offset: number, confirmed: boolean) => Promise<void>;
+  run: (
+    id: string,
+    sql: string,
+    offset: number,
+    confirmed: boolean,
+    parameters?: Parameters,
+  ) => Promise<void>;
   dismiss: (id: string) => void;
   transact: (id: string, action: "begin" | "commit" | "rollback") => Promise<void>;
   activate: (id: string) => void;
@@ -217,6 +228,7 @@ const blank = (connection: ConnectionId, title: string | number, sql = ""): Tab 
     rowsAffected: null,
     transaction: "idle",
     confirm: null,
+    values: {},
     version: 0,
   },
   kind: "view",
@@ -363,9 +375,12 @@ export const useTabs = create<State>()((set, get) => {
       void get().load(tab.id, 0);
     },
 
-    newQuery: async (connection, sql = "") => {
-      queries += 1;
-      const base = blank(connection, queries, sql);
+    newQuery: async (connection, sql = "", title) => {
+      let base: Tab;
+      if (title === undefined) {
+        queries += 1;
+        base = blank(connection, queries, sql);
+      } else base = blank(connection, title, sql);
       const tab = { ...base, editor: { ...base.editor, editorSize: 40 } };
       add(tab);
       const operation = crypto.randomUUID();
@@ -384,14 +399,18 @@ export const useTabs = create<State>()((set, get) => {
 
     arrange: (id, change) => edit(id, change),
 
-    run: async (id, sql, offset, confirmed) => {
+    run: async (id, sql, offset, confirmed, parameters = {}) => {
       const tab = find(id);
       // The rows of a statement would replace those the changes refer to.
       if (!tab || tab.loading || refuse(tab)) return;
       const operation = crypto.randomUUID();
       patch(id, { loading: operation, error: null });
-      // What a statement returns must be seen.
-      edit(id, { confirm: null, split: tab.editor.split === "editor" ? "both" : tab.editor.split });
+      // What a statement returns must be seen, and the values are offered again.
+      edit(id, {
+        confirm: null,
+        split: tab.editor.split === "editor" ? "both" : tab.editor.split,
+        values: { ...tab.editor.values, ...parameters },
+      });
       try {
         const session = await connect(tab, operation);
         if (!session) return;
@@ -402,6 +421,7 @@ export const useTabs = create<State>()((set, get) => {
             operation,
             session,
             sql,
+            parameters,
             page: { offset, limit: PAGE_SIZE },
             confirmed,
             timeoutSeconds: tab.editor.timeout,
@@ -419,14 +439,14 @@ export const useTabs = create<State>()((set, get) => {
         patch(id, { page });
         const version = find(id)?.editor.version ?? 0;
         edit(id, {
-          ran: { sql, confirmed },
+          ran: { sql, confirmed, parameters },
           rowsAffected,
           // Only a statement without columns can have changed the names.
           version: page.columns.length === 0 ? version + 1 : version,
         });
       } catch (error) {
         if (isDbError(error) && error.kind === "unconfirmed") {
-          edit(id, { confirm: { sql, reason: error.reason } });
+          edit(id, { confirm: { sql, reason: error.reason, parameters } });
         } else {
           // Older results must not pass for those of this statement.
           patch(id, { page: null, error: errorMessage(error) });

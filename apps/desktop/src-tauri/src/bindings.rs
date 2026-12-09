@@ -12,7 +12,9 @@ use dbee_redis::{
     CommandReply, Content, HashEntry, KeyEntry, KeyKind, KeyPage, NewValue, Reply, ScoredMember,
     StreamEntry, Ttl, ValueEdit, ValuePage,
 };
-use dbee_storage::{Connection, ConnectionDraft, ConnectionId, EnvironmentColor, HistoryEntry};
+use dbee_storage::{
+    Connection, ConnectionDraft, ConnectionId, EnvironmentColor, HistoryEntry, SavedQuery,
+};
 use ts_rs::{Config, TS};
 
 use crate::{
@@ -38,6 +40,7 @@ fn generate() -> String {
         SavedSecrets::decl(&config),
         PageRequest::decl(&config),
         HistoryEntry::decl(&config),
+        SavedQuery::decl(&config),
         Error::decl(&config),
         Value::decl(&config),
         Column::decl(&config),

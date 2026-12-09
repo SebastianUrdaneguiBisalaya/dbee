@@ -1,4 +1,5 @@
-//! Local persistence of dbee: saved connections, query history and secrets.
+//! Local persistence of dbee: saved connections, query history, saved queries
+//! and secrets.
 //!
 //! Settings live in one SQLite file. Secrets are never written to it: they go to
 //! the operating system's credential store.
@@ -8,6 +9,7 @@ mod connections;
 mod credentials;
 mod history;
 mod redact;
+mod saved;
 mod store;
 mod url_import;
 
@@ -16,6 +18,7 @@ pub use connections::{
 };
 pub use credentials::Credentials;
 pub use history::{HistoryEntry, NewHistoryEntry};
+pub use saved::{MAX_SAVED_QUERIES, SavedQuery};
 pub use secrecy::SecretString;
 pub use store::Store;
 pub use url_import::{ImportedConnection, parse_connection_url};

@@ -22,6 +22,7 @@ mod export;
 mod import;
 mod metadata;
 mod page;
+mod parameters;
 mod result;
 mod schema;
 mod sql;

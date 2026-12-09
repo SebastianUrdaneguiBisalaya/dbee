@@ -11,9 +11,10 @@ export const app = {
     settings: "Settings",
   },
   palette: {
-    placeholder: "Search connections and actions…",
+    placeholder: "Search connections, saved queries and actions…",
     empty: "Nothing found.",
     connections: "Connections",
+    saved: "Saved queries",
     actions: "Actions",
     newConnection: "New connection",
     newQuery: "New query",
@@ -30,7 +31,7 @@ export const app = {
       tabs: "Tabs",
     },
     actions: {
-      search: "Search connections and actions",
+      search: "Search connections, saved queries and actions",
       history: "Show or hide the history",
       shortcuts: "Show the keyboard shortcuts",
       newConnection: "New connection",
@@ -38,6 +39,7 @@ export const app = {
       closeTab: "Close the tab",
       reload: "Reload the table",
       run: "Run the SQL",
+      saveQuery: "Save the SQL as a query",
       toggleEditor: "Show or hide the SQL editor",
       toggleResults: "Show or hide the rows",
     },
@@ -54,6 +56,16 @@ export const app = {
     confirmTitle: "Clear the history?",
     confirmBody: (connection: string) =>
       `Every statement of ${connection} is forgotten. This cannot be undone.`,
+    view: "Show",
+    recent: "Recent",
+    saved: "Saved",
+  },
+  saved: {
+    empty: "No saved queries yet. Save the SQL of an editor to find it here and in the palette.",
+    copy: "Copy statement",
+    delete: (name: string) => `Delete ${name}`,
+    confirmTitle: "Delete the saved query?",
+    confirmBody: (name: string) => `${name} is deleted. This cannot be undone.`,
   },
   status: {
     rows: (count: number, formatted: string) => `${formatted} ${count === 1 ? "row" : "rows"}`,

@@ -3,6 +3,7 @@
 import {
   ArrowDown,
   Ban,
+  Bookmark,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -58,9 +59,12 @@ import { ScaleToFit } from "./scale-to-fit";
 
 const COLUMN_WIDTH = 180;
 
-/** The size the window is drawn at, before it is scaled to the page. */
-const WINDOW_WIDTH = 1180;
-const WINDOW_HEIGHT = 760;
+/**
+ * The size the window is drawn at, before it is scaled to the page. Wide enough
+ * for the whole editor toolbar in every language; the height keeps the ratio.
+ */
+const WINDOW_WIDTH = 1340;
+const WINDOW_HEIGHT = 864;
 
 /** The copy of the app, in the language of the page. */
 type Copy = { t: Messages["desktop"] };
@@ -384,6 +388,10 @@ function QueryToolbar({ t }: Copy) {
         <Timer data-icon="inline-start" />
         {query.connectionTimeout("30s")}
         <ChevronDown data-icon="inline-end" />
+      </Button>
+      <Button variant="ghost" size="sm">
+        <Bookmark data-icon="inline-start" />
+        {query.save.label}
       </Button>
       <ToggleGroup
         size="sm"

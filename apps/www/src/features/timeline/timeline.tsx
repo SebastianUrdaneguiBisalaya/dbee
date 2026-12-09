@@ -4,6 +4,7 @@ import { ScaleToFit } from "@/features/window/scale-to-fit";
 import {
   ArrowDown,
   Ban,
+  Bookmark,
   Check,
   ChevronDown,
   Clock,
@@ -211,7 +212,11 @@ function Query({ t }: { t: T }) {
           <span className="size-1.5 rounded-full bg-primary" />
           {q.transaction.active}
         </Badge>
-        <Button variant="outline" size="sm" className="ml-auto">
+        <Button variant="ghost" size="sm" className="ml-auto">
+          <Bookmark data-icon="inline-start" />
+          {q.save.label}
+        </Button>
+        <Button variant="outline" size="sm">
           <Timer data-icon="inline-start" />
           30s
         </Button>
