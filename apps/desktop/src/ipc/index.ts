@@ -2,6 +2,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open } from "@tauri-apps/plugin-dialog";
 
 import type {
   ChangeSet,
@@ -177,3 +178,6 @@ export const runCommand = (args: Call & { line: string; confirmed: boolean }) =>
 /** Theme of the native window; null follows the system. */
 export const setWindowTheme = (theme: "light" | "dark" | null) =>
   getCurrentWindow().setTheme(theme);
+
+/** Native file picker. Null if dismissed. */
+export const pickFile = (title: string) => open({ title, multiple: false, directory: false });

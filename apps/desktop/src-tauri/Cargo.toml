@@ -21,6 +21,7 @@ dbee-ssh = { path = "../../../crates/dbee-ssh" }
 dbee-storage = { path = "../../../crates/dbee-storage" }
 serde.workspace = true
 tauri.workspace = true
+tauri-plugin-dialog.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 ts-rs.workspace = true
 
