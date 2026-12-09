@@ -70,7 +70,27 @@ function DialogContent({
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div data-slot="dialog-header" className={cn("flex flex-col gap-2", className)} {...props} />
+    <div
+      data-slot="dialog-header"
+      // The right padding leaves room for the close button.
+      className={cn(
+        "-mx-4 -mt-4 flex flex-col gap-2 rounded-t-xl border-b bg-muted/50 p-4 pr-12",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+// Only this part scrolls, so the scrollbar stays in its padding and away from
+// the header and the footer.
+function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="dialog-body"
+      className={cn("-mx-4 -my-4 min-h-0 overflow-y-auto p-4", className)}
+      {...props}
+    />
   );
 }
 
@@ -124,6 +144,7 @@ function DialogDescription({ className, ...props }: DialogPrimitive.Description.
 
 export {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
