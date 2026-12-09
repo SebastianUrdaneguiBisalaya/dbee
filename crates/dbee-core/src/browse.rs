@@ -123,18 +123,31 @@ impl TableQuery {
         Ok(self.select(structure, dialect)?.finish(false))
     }
 
-    fn select(&self, structure: &TableStructure, dialect: SqlDialect) -> Result<Builder> {
-        let column = |name: &str| {
-            let found = structure
-                .columns
-                .iter()
-                .find(|column| column.name == name)
-                .ok_or_else(|| invalid("unknown column"))?;
-            Ok::<_, Error>((dialect.quote_identifier(name)?, found))
-        };
+    /// Generates a query that counts every matching row, ignoring the order.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`TableQuery::plan`].
+    pub fn plan_count(
+        &self,
+        structure: &TableStructure,
+        dialect: SqlDialect,
+    ) -> Result<PlannedStatement> {
+        Ok(self
+            .filtered("SELECT COUNT(*)", structure, dialect)?
+            .finish(false))
+    }
+
+    /// `{head} FROM table WHERE filters`, shared by the page and the count.
+    fn filtered(
+        &self,
+        head: &str,
+        structure: &TableStructure,
+        dialect: SqlDialect,
+    ) -> Result<Builder> {
         let mut builder = Builder::new(dialect);
         builder.text(&format!(
-            "SELECT * FROM {}",
+            "{head} FROM {}",
             dialect.quote_table(&self.table)?
         ));
         let joiner = match self.mode {
@@ -143,13 +156,17 @@ impl TableQuery {
         };
         for (index, filter) in self.filters.iter().enumerate() {
             builder.text(if index == 0 { " WHERE " } else { joiner });
-            let (name, _) = column(&filter.column)?;
+            let name = known_column(structure, dialect, &filter.column)?;
             condition(&mut builder, &name, &filter.condition)?;
         }
+        Ok(builder)
+    }
 
+    fn select(&self, structure: &TableStructure, dialect: SqlDialect) -> Result<Builder> {
+        let mut builder = self.filtered("SELECT *", structure, dialect)?;
         let mut order = Vec::new();
         for sort in &self.sort {
-            let (name, _) = column(&sort.column)?;
+            let name = known_column(structure, dialect, &sort.column)?;
             order.push(if sort.descending {
                 format!("{name} DESC")
             } else {
@@ -168,6 +185,14 @@ impl TableQuery {
         }
         Ok(builder)
     }
+}
+
+/// The quoted name of a column of the table, refusing names it does not have.
+fn known_column(structure: &TableStructure, dialect: SqlDialect, name: &str) -> Result<String> {
+    if !structure.columns.iter().any(|column| column.name == name) {
+        return Err(invalid("unknown column"));
+    }
+    dialect.quote_identifier(name)
 }
 
 fn condition(builder: &mut Builder, column: &str, condition: &Condition) -> Result<()> {
@@ -284,6 +309,23 @@ mod tests {
             r#"SELECT * FROM "t" WHERE "name"::text ILIKE $1 ESCAPE '\' ORDER BY "name" DESC, "id" LIMIT 6 OFFSET 10"#
         );
         assert_eq!(plan.params, [Value::Text("%5\\%\\_'%".into())]);
+    }
+
+    #[test]
+    fn count_keeps_the_filters_and_drops_the_order() {
+        let plan = query("name", Condition::StartsWith("a".into()))
+            .plan_count(&structure(), SqlDialect::Postgres)
+            .unwrap();
+        assert_eq!(
+            plan.sql,
+            r#"SELECT COUNT(*) FROM "t" WHERE "name"::text ILIKE $1 ESCAPE '\'"#
+        );
+        assert_eq!(plan.params, [Value::Text("a%".into())]);
+        assert!(
+            query("nope", Condition::IsNull)
+                .plan_count(&structure(), SqlDialect::Sqlite)
+                .is_err()
+        );
     }
 
     #[test]
