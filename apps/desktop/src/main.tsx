@@ -1,6 +1,8 @@
+import { HotkeysProvider } from "@usehotkeys/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
+import { keymap } from "#lib/shortcuts";
 import { TooltipProvider } from "@dbee/ui/components/tooltip";
 
 import { App } from "./App";
@@ -13,8 +15,10 @@ if (!root) throw new Error("Missing #root element");
 
 createRoot(root).render(
   <StrictMode>
-    <TooltipProvider>
-      <App />
-    </TooltipProvider>
+    <HotkeysProvider options={{ keymap }}>
+      <TooltipProvider>
+        <App />
+      </TooltipProvider>
+    </HotkeysProvider>
   </StrictMode>,
 );

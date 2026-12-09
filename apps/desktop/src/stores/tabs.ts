@@ -96,7 +96,7 @@ type State = {
   /** Shows the tab of a table, opening one if there is none. */
   open: (connection: ConnectionId, table: TableRef, kind: TableKind) => void;
   /** Opens an empty SQL editor with its own session. */
-  newQuery: (connection: ConnectionId) => Promise<void>;
+  newQuery: (connection: ConnectionId, sql?: string) => Promise<void>;
   write: (id: string, sql: string) => void;
   run: (id: string, sql: string, offset: number, confirmed: boolean) => Promise<void>;
   dismiss: (id: string) => void;
@@ -270,11 +270,11 @@ export const useTabs = create<State>()((set, get) => {
       void get().load(tab.id, 0);
     },
 
-    newQuery: async (connection) => {
+    newQuery: async (connection, sql = "") => {
       queries += 1;
       const editor: QueryState = {
         title: `Query ${queries}`,
-        sql: "",
+        sql,
         ran: null,
         rowsAffected: null,
         transaction: "idle",

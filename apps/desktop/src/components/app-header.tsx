@@ -1,18 +1,21 @@
-import { History, Moon, Search, Settings, Sun } from "lucide-react";
+import { CircleQuestionMark, History, Moon, Search, Settings, Sun } from "lucide-react";
 
 import { CurrentConnection } from "#components/connections/current";
-import { isMac, modifier } from "#lib/platform";
+import { isMac } from "#lib/platform";
+import { keysOf } from "#lib/shortcuts";
 import { Button } from "@dbee/ui/components/button";
 import { Kbd } from "@dbee/ui/components/kbd";
 import { cn } from "@dbee/ui/lib/utils";
 
 import logo from "../../src-tauri/icons/128x128.png";
 import { usePalette } from "../stores/palette";
+import { showShortcuts, toggleHistory, usePanels } from "../stores/panels";
 import { useTheme } from "../stores/theme";
 
 /** Top bar. On macOS it is also the title bar, so its empty space drags the window. */
 export function AppHeader() {
   const toggle = useTheme((state) => state.toggle);
+  const history = usePanels((state) => state.history);
 
   return (
     <header
@@ -36,16 +39,32 @@ export function AppHeader() {
         onClick={() => usePalette.setState({ open: true })}
       >
         <Search data-icon="inline-start" />
-        <Kbd>{modifier}K</Kbd>
+        <Kbd>{keysOf("search")}</Kbd>
       </Button>
-      {/* Enabled by the history and settings features. */}
-      <Button variant="ghost" size="icon-sm" aria-label="History" disabled>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label="History"
+        title={`History (${keysOf("history")})`}
+        aria-pressed={history}
+        onClick={toggleHistory}
+      >
         <History />
       </Button>
       <Button variant="ghost" size="icon-sm" aria-label="Switch theme" onClick={toggle}>
         <Moon className="dark:hidden" />
         <Sun className="hidden dark:block" />
       </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Keyboard shortcuts"
+        title={`Keyboard shortcuts (${keysOf("shortcuts")})`}
+        onClick={showShortcuts}
+      >
+        <CircleQuestionMark />
+      </Button>
+      {/* Enabled by the settings feature. */}
       <Button variant="ghost" size="icon-sm" aria-label="Settings" disabled>
         <Settings />
       </Button>

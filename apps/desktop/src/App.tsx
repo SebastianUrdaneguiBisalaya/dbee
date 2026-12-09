@@ -1,4 +1,4 @@
-import { useHotkeys } from "@usehotkeys/react";
+import { useHotkeyAction } from "@usehotkeys/react";
 import { lazy, Suspense, useEffect } from "react";
 
 import { AppHeader } from "#components/app-header";
@@ -8,12 +8,14 @@ import { Workspace } from "#components/connections/workspace";
 import { Sidebar } from "#components/schema/sidebar";
 import { StatusBar } from "#components/status-bar";
 import { DiscardDialog } from "#components/tabs/discard";
+import { closeTab, dialogOpen, newQuery } from "#lib/actions";
 import { Toaster } from "@dbee/ui/components/sonner";
 
 import { guardWindowClose } from "./ipc";
 import { useConnections } from "./stores/connections";
 import { useHostKey } from "./stores/host-key";
 import { usePalette } from "./stores/palette";
+import { showShortcuts, toggleHistory, usePanels } from "./stores/panels";
 import { hasUnsaved, useTabs } from "./stores/tabs";
 import { useTheme } from "./stores/theme";
 
@@ -27,6 +29,19 @@ const CommandPalette = lazy(async () => {
   const palette = await import("#components/command-palette");
   return { default: palette.CommandPalette };
 });
+
+// Loaded when first opened, like the dialogs above.
+const HistoryPanel = lazy(async () => {
+  const history = await import("#components/history-panel");
+  return { default: history.HistoryPanel };
+});
+
+const ShortcutsDialog = lazy(async () => {
+  const dialog = await import("#components/shortcuts-dialog");
+  return { default: dialog.ShortcutsDialog };
+});
+
+const idle = { enabled: () => !dialogOpen(), ignoreInputs: false, preventDefault: true };
 
 /** Window layout: header, connection rail, sidebar, content and status bar. */
 export function App() {
@@ -44,15 +59,21 @@ export function App() {
   const deleting = useConnections((state) => state.deleting !== null);
   const asking = useHostKey((state) => state.prompt !== null);
   const searching = usePalette((state) => state.open);
-  useHotkeys(
-    "mod+k",
-    (event) => {
-      event.preventDefault();
-      usePalette.setState({ open: !searching });
-    },
+  const history = usePanels((state) => state.history);
+  const helping = usePanels((state) => state.shortcuts);
+  useHotkeyAction(
+    "search",
+    () => usePalette.setState({ open: !searching }),
     // It must not cover a dialog that is waiting for an answer.
-    { enabled: !editing && !deleting && !asking, label: "Search" },
+    { enabled: !editing && !deleting && !asking, ignoreInputs: false, preventDefault: true },
   );
+  useHotkeyAction("history", toggleHistory, idle);
+  useHotkeyAction("shortcuts", showShortcuts, idle);
+  useHotkeyAction("newConnection", () => useConnections.setState({ editing: "new" }), idle);
+  useHotkeyAction("newQuery", newQuery, idle);
+  useHotkeyAction("closeTab", closeTab, idle);
+  // Reloading the webview would lose every tab. The table view reloads instead.
+  useHotkeyAction("reload", () => {}, { ignoreInputs: false, preventDefault: true });
 
   return (
     <div className="flex h-screen flex-col overflow-hidden select-none">
@@ -63,6 +84,11 @@ export function App() {
         <main className="flex min-w-0 flex-1 flex-col">
           <Workspace />
         </main>
+        {history && (
+          <Suspense>
+            <HistoryPanel />
+          </Suspense>
+        )}
       </div>
       <StatusBar />
       {editing && (
@@ -73,6 +99,11 @@ export function App() {
       {searching && (
         <Suspense>
           <CommandPalette />
+        </Suspense>
+      )}
+      {helping && (
+        <Suspense>
+          <ShortcutsDialog />
         </Suspense>
       )}
       <DeleteConnectionDialog />

@@ -1,3 +1,4 @@
+import { useHotkeyAction } from "@usehotkeys/react";
 import { ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
 
 import { fullName, Structure } from "#components/schema/structure";
@@ -6,6 +7,7 @@ import { ExportMenu } from "#components/tabs/export";
 import { Filters } from "#components/tabs/filters";
 import { Grid } from "#components/tabs/grid";
 import { ImportButton } from "#components/tabs/import";
+import { dialogOpen } from "#lib/actions";
 import { Button } from "@dbee/ui/components/button";
 import { Spinner } from "@dbee/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
@@ -72,12 +74,19 @@ export function TabView({ tab }: { tab: Tab }) {
   const { id, table, kind, view, session, query, page, pending, loading, error, structure } = tab;
   const canEdit = !readOnly && kind === "table" && session !== null && page !== null;
 
-  if (!table) return null;
-
   const refresh = () => {
     if (view === "structure") void describe(id);
     else void load(id, page?.offset ?? 0);
   };
+  useHotkeyAction("reload", refresh, {
+    enabled: () => !dialogOpen(),
+    ignoreInputs: false,
+    preventDefault: true,
+    // Over the one that only keeps the webview from reloading.
+    priority: 1,
+  });
+
+  if (!table) return null;
 
   return (
     <section aria-label={fullName(table)} className="flex min-h-0 flex-1 flex-col">
