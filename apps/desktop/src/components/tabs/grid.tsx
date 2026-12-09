@@ -1,9 +1,10 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { cn } from "@dbee/ui/lib/utils";
 
-import type { Value } from "../../ipc";
+import type { Sort, Value } from "../../ipc";
 import type { Page } from "../../stores/tabs";
 
 const ROW_HEIGHT = 28;
@@ -21,7 +22,15 @@ const text = (value: Value) => {
 };
 
 /** One page of rows. Only the cells in sight are rendered. */
-export function Grid({ page }: { page: Page }) {
+export function Grid({
+  page,
+  sort,
+  onSort,
+}: {
+  page: Page;
+  sort: Sort[];
+  onSort: (column: string, additive: boolean) => void;
+}) {
   const { columns, rows } = page;
   const scroller = useRef<HTMLDivElement>(null);
   // The React Compiler is not used, so nothing memoizes what they return.
@@ -66,14 +75,28 @@ export function Grid({ page }: { page: Page }) {
           >
             {cells.map(({ index, start }) => {
               const column = columns[index];
+              const position = sort.findIndex((entry) => entry.column === column?.name);
+              const sorted = sort[position];
+              const Arrow = sorted?.descending ? ArrowDown : ArrowUp;
               return (
                 <th
                   key={index}
-                  title={column && `${column.name} · ${column.typeName}`}
-                  className="absolute top-0 block truncate border-r px-2 text-left leading-7 font-medium"
-                  style={{ left: start, width: COLUMN_WIDTH }}
+                  aria-sort={sorted && (sorted.descending ? "descending" : "ascending")}
+                  className="absolute top-0 block border-r text-left font-medium"
+                  style={{ left: start, width: COLUMN_WIDTH, height: ROW_HEIGHT }}
                 >
-                  {column?.name}
+                  {column && (
+                    <button
+                      type="button"
+                      title={`${column.name} · ${column.typeName}. Shift to sort by several.`}
+                      onClick={(event) => onSort(column.name, event.shiftKey)}
+                      className="flex size-full items-center gap-1 px-2 outline-none hover:bg-background/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                    >
+                      <span className="truncate">{column.name}</span>
+                      {sorted && <Arrow className="size-3 shrink-0" />}
+                      {sorted && sort.length > 1 && <span>{position + 1}</span>}
+                    </button>
+                  )}
                 </th>
               );
             })}

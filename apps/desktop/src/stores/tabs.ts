@@ -12,6 +12,7 @@ import {
   type Column,
   type ConnectionId,
   type ReferencingKey,
+  type TableQuery,
   type TableRef,
   type TableStructure,
   type Value,
@@ -30,11 +31,15 @@ export type Load<T> =
   | { status: "ready"; data: T }
   | { status: "failed"; message: string };
 
+/** Which rows of the table are shown, and in what order. */
+export type Query = Omit<TableQuery, "table">;
+
 export type Tab = {
   id: string;
   connection: ConnectionId;
   table: TableRef;
   view: "data" | "structure";
+  query: Query;
   /** Null until the tab has opened its own session. */
   session: string | null;
   /** The last page that loaded, kept while another one loads or fails. */
@@ -54,6 +59,10 @@ type State = {
   close: (id: string) => void;
   closeConnection: (connection: ConnectionId) => void;
   load: (id: string, offset: number) => Promise<void>;
+  /** Changes the filters or the ordering and loads the first page again. */
+  refine: (id: string, change: Partial<Query>) => Promise<void>;
+  /** Cycles a column through ascending, descending and unsorted. */
+  toggleSort: (id: string, column: string, additive: boolean) => void;
   show: (id: string, view: Tab["view"]) => void;
   describe: (id: string) => Promise<void>;
 };
@@ -114,6 +123,7 @@ export const useTabs = create<State>()((set, get) => {
         connection,
         table,
         view: "data",
+        query: { filters: [], mode: "all", sort: [] },
         session: null,
         page: null,
         loading: null,
@@ -170,7 +180,7 @@ export const useTabs = create<State>()((set, get) => {
           {
             operation,
             session,
-            query: { table: tab.table, filters: [], mode: "all", sort: [] },
+            query: { table: tab.table, ...tab.query },
             page: { offset, limit: PAGE_SIZE },
           },
           (event) => {
@@ -179,10 +189,41 @@ export const useTabs = create<State>()((set, get) => {
             else page.hasMore = event.hasMore;
           },
         );
-        patch(id, { page, loading: null });
+        // A load that was superseded must not replace the newer one.
+        if (find(id)?.loading === operation) patch(id, { page, loading: null });
       } catch (error) {
-        patch(id, { error: errorMessage(error), loading: null });
+        if (find(id)?.loading === operation) {
+          patch(id, { error: errorMessage(error), loading: null });
+        }
       }
+    },
+
+    refine: async (id, change) => {
+      const tab = find(id);
+      // Without a session, cancelling would abort the connection being opened.
+      if (!tab?.session || !tab.page) return;
+      if (tab.loading) void cancelOperation(tab.loading);
+      patch(id, {
+        query: { ...tab.query, ...change },
+        // The old rows do not answer the new query.
+        page: { columns: tab.page.columns, rows: [], offset: 0, hasMore: false },
+        loading: null,
+      });
+      await get().load(id, 0);
+    },
+
+    toggleSort: (id, column, additive) => {
+      const sort = find(id)?.query.sort;
+      if (!sort) return;
+      const current = sort.find((entry) => entry.column === column);
+      const next = current?.descending ? [] : [{ column, descending: current !== undefined }];
+      let kept = next;
+      if (additive) {
+        kept = current
+          ? sort.flatMap((entry) => (entry === current ? next : [entry]))
+          : [...sort, ...next];
+      }
+      void get().refine(id, { sort: kept });
     },
 
     show: (id, view) => {
