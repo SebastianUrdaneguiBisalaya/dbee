@@ -12,6 +12,8 @@ import type { Page, RowRef } from "../../stores/tabs";
 const ROW_HEIGHT = 28;
 const COLUMN_WIDTH = 180;
 const GUTTER_WIDTH = 36;
+// Wide enough for the digits of the last number, in the monospaced font.
+const numberWidth = (last: number) => Math.max(40, String(last).length * 7 + 16);
 
 const UNSORTED: Sort[] = [];
 
@@ -42,6 +44,7 @@ export function Grid({
   // New rows come first.
   const inserts = editing?.pending.inserts ?? [];
   const count = inserts.length + rows.length;
+  const numbers = numberWidth(page.offset + rows.length);
   const gutter = editing ? GUTTER_WIDTH : 0;
   const scroller = useRef<HTMLDivElement>(null);
   // The React Compiler is not used, so nothing memoizes what they return.
@@ -59,7 +62,7 @@ export function Grid({
     count: columns.length,
     getScrollElement: () => scroller.current,
     estimateSize: () => COLUMN_WIDTH,
-    paddingStart: gutter,
+    paddingStart: numbers + gutter,
     overscan: 2,
   });
   // Another page, or a new row, is at the top.
@@ -85,6 +88,11 @@ export function Grid({
             className="sticky top-0 z-10 block w-full border-b bg-muted"
             style={{ height: ROW_HEIGHT }}
           >
+            <th
+              aria-label="Row number"
+              className="sticky left-0 z-20 block h-full border-r bg-muted"
+              style={{ width: numbers + gutter }}
+            />
             {cells.map(({ index, start }) => {
               const column = columns[index];
               const position = sort.findIndex((entry) => entry.column === column?.name);
@@ -143,24 +151,37 @@ export function Grid({
                 )}
                 style={{ top: start, height: ROW_HEIGHT }}
               >
-                {editing && (
-                  <td
-                    className="sticky left-0 z-[5] flex h-full items-center justify-center border-r bg-background"
-                    style={{ width: GUTTER_WIDTH }}
+                {/* One sticky cell: two would stack, since the row is a block. */}
+                <td
+                  className="sticky left-0 z-[5] flex h-full border-r bg-background"
+                  style={{ width: numbers + gutter }}
+                >
+                  <span
+                    className="flex h-full shrink-0 items-center justify-end px-2 text-muted-foreground tabular-nums select-none"
+                    style={{ width: numbers }}
                   >
-                    {removable && (
-                      <button
-                        type="button"
-                        aria-label={deleted ? "Keep row" : "Delete row"}
-                        title={deleted ? "Keep row" : "Delete row"}
-                        onClick={() => editing.toggleDelete(row)}
-                        className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-                      >
-                        {deleted ? <Undo2 className="size-3" /> : <Trash2 className="size-3" />}
-                      </button>
-                    )}
-                  </td>
-                )}
+                    {/* Counted across pages; a new row has no number yet. */}
+                    {inserted ? "+" : page.offset + position + 1}
+                  </span>
+                  {editing && (
+                    <span
+                      className="flex h-full shrink-0 items-center justify-center border-l"
+                      style={{ width: GUTTER_WIDTH }}
+                    >
+                      {removable && (
+                        <button
+                          type="button"
+                          aria-label={deleted ? "Keep row" : "Delete row"}
+                          title={deleted ? "Keep row" : "Delete row"}
+                          onClick={() => editing.toggleDelete(row)}
+                          className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                        >
+                          {deleted ? <Undo2 className="size-3" /> : <Trash2 className="size-3" />}
+                        </button>
+                      )}
+                    </span>
+                  )}
+                </td>
                 {cells.map((cell) => {
                   const { name: column, typeName } = columns[cell.index] ?? {};
                   if (column === undefined || typeName === undefined) return null;
