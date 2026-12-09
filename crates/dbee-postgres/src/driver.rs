@@ -234,6 +234,33 @@ impl PostgresDriver {
             .await
     }
 
+    /// The schema that unqualified names resolve to, or `None` when no schema
+    /// of the search path exists.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the setting cannot be read within `context`.
+    pub async fn current_schema(&self, context: &ExecutionContext) -> Result<Option<String>> {
+        let client = self.client(context).await?;
+        self.supervise(&client, context, schema::current_schema(open(&client)?))
+            .await
+    }
+
+    /// Makes unqualified names resolve to `schema` for the rest of the
+    /// session. Only that schema is searched, so a name never silently comes
+    /// from another one. Inside a transaction, a rollback undoes it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the name is empty or the setting cannot be changed within
+    /// `context`.
+    pub async fn set_schema(&self, name: &str, context: &ExecutionContext) -> Result<()> {
+        let path = SqlDialect::Postgres.quote_identifier(name)?;
+        let client = self.client(context).await?;
+        let request = schema::set_search_path(open(&client)?, &path);
+        self.supervise(&client, context, request).await
+    }
+
     /// Lists PostgreSQL's own schemas, which [`Self::list_schemas`] leaves out.
     ///
     /// # Errors
@@ -991,6 +1018,34 @@ mod tests {
         let missing = driver.describe_table(&table("nope"), &context).await;
         assert!(matches!(missing, Err(Error::InvalidInput { .. })));
         driver.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn unqualified_names_resolve_to_the_chosen_schema() {
+        let driver = session().await;
+        let context = ExecutionContext::default();
+        let page = PageRequest::new(0, 10);
+        assert_eq!(
+            driver.current_schema(&context).await.unwrap().as_deref(),
+            Some("public")
+        );
+        for sql in [
+            r#"DROP SCHEMA IF EXISTS "Odd""Name" CASCADE"#,
+            r#"CREATE SCHEMA "Odd""Name""#,
+            r#"CREATE TABLE "Odd""Name".t (n int)"#,
+            r#"INSERT INTO "Odd""Name".t VALUES (7)"#,
+        ] {
+            run(&driver, sql, page).await;
+        }
+        driver.set_schema("Odd\"Name", &context).await.unwrap();
+        assert_eq!(
+            driver.current_schema(&context).await.unwrap().as_deref(),
+            Some("Odd\"Name")
+        );
+        assert_eq!(int(&run(&driver, "SELECT n FROM t", page).await), 7);
+        assert!(driver.set_schema("", &context).await.is_err());
+        run(&driver, r#"DROP SCHEMA "Odd""Name" CASCADE"#, page).await;
     }
 
     #[tokio::test]
