@@ -70,11 +70,16 @@ function Run() {
           <Play data-icon="inline-start" />
           Run
         </Button>
-        <Badge variant="secondary">In transaction</Badge>
-        <Button size="sm">Commit</Button>
-        <Button variant="outline" size="sm">
-          Roll back
+        <Button variant="ghost" size="sm">
+          Commit
         </Button>
+        <Button variant="ghost" size="sm">
+          Rollback
+        </Button>
+        <Badge variant="secondary">
+          <span className="size-1.5 rounded-full bg-primary" />
+          In transaction
+        </Badge>
       </div>
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <Spinner />
@@ -111,11 +116,15 @@ function Change() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-2 rounded-lg bg-primary/10 px-3 py-1 text-xs">
+        <span className="size-2 shrink-0 rounded-full bg-primary" />
         <span>3 pending changes</span>
         <Button variant="ghost" size="xs" className="ml-auto">
+          Preview SQL
+        </Button>
+        <Button variant="ghost" size="xs">
           Discard
         </Button>
-        <Button size="xs">Review SQL…</Button>
+        <Button size="xs">Commit</Button>
       </div>
       <div className="flex flex-col gap-2 rounded-xl border bg-popover p-4">
         <div className="font-heading text-base font-medium">Run this statement?</div>
