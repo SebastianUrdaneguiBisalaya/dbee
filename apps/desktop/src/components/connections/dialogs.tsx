@@ -14,6 +14,7 @@ import {
 
 import { useConnections } from "../../stores/connections";
 import { useHostKey } from "../../stores/host-key";
+import { isDirty, useTabs } from "../../stores/tabs";
 
 export function HostKeyDialog() {
   const prompt = useHostKey((state) => state.prompt);
@@ -52,6 +53,9 @@ export function DeleteConnectionDialog() {
   const deleting = useConnections((state) => state.deleting);
   const remove = useConnections((state) => state.remove);
   const [error, setError] = useState<string | null>(null);
+  const dirty = useTabs((state) =>
+    state.tabs.some((tab) => tab.connection === deleting?.id && isDirty(tab)),
+  );
   if (!deleting) return null;
 
   const close = () => {
@@ -75,6 +79,7 @@ export function DeleteConnectionDialog() {
         </AlertDialogHeader>
         <AlertDialogDescription>
           Its saved settings and secrets are removed. The database is not touched.
+          {dirty && " Pending changes in its tabs are lost."}
         </AlertDialogDescription>
         {error && <p className="text-sm text-destructive">{error}</p>}
         <AlertDialogFooter>

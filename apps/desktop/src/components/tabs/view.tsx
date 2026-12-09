@@ -10,14 +10,13 @@ import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 
 import { cancelOperation } from "../../ipc";
 import { useConnections } from "../../stores/connections";
-import { isDirty, PAGE_SIZE, useTabs, type Tab } from "../../stores/tabs";
+import { PAGE_SIZE, useTabs, type Tab } from "../../stores/tabs";
 
 function Pagination({ tab }: { tab: Tab }) {
   const load = useTabs((state) => state.load);
   const { id, page, loading } = tab;
   const offset = page?.offset ?? 0;
   const count = page?.rows.length ?? 0;
-  const blocked = loading !== null || isDirty(tab);
 
   return (
     <footer className="flex shrink-0 items-center gap-2 border-t px-3 py-1 text-xs text-muted-foreground">
@@ -36,7 +35,7 @@ function Pagination({ tab }: { tab: Tab }) {
         className="ml-auto"
         aria-label="Previous page"
         title="Previous page"
-        disabled={blocked || offset === 0}
+        disabled={loading !== null || offset === 0}
         onClick={() => void load(id, Math.max(0, offset - PAGE_SIZE))}
       >
         <ChevronLeft />
@@ -46,7 +45,7 @@ function Pagination({ tab }: { tab: Tab }) {
         size="icon-xs"
         aria-label="Next page"
         title="Next page"
-        disabled={blocked || !page?.hasMore}
+        disabled={loading !== null || !page?.hasMore}
         onClick={() => void load(id, offset + PAGE_SIZE)}
       >
         <ChevronRight />
@@ -64,11 +63,11 @@ export function TabView({ tab }: { tab: Tab }) {
   const setCell = useTabs((state) => state.setCell);
   const toggleDelete = useTabs((state) => state.toggleDelete);
   const addRow = useTabs((state) => state.addRow);
+  const attachFile = useTabs((state) => state.attachFile);
   const readOnly = useConnections(
     (state) => state.connections.find(({ id }) => id === tab.connection)?.readOnly ?? true,
   );
   const { id, table, kind, view, session, query, page, pending, loading, error, structure } = tab;
-  const dirty = isDirty(tab);
   const canEdit = !readOnly && kind === "table" && session !== null && page !== null;
 
   const refresh = () => {
@@ -102,7 +101,6 @@ export function TabView({ tab }: { tab: Tab }) {
         <Button
           variant="ghost"
           size="icon-sm"
-          disabled={view === "data" && dirty}
           aria-label="Refresh"
           title="Refresh"
           onClick={refresh}
@@ -114,10 +112,7 @@ export function TabView({ tab }: { tab: Tab }) {
         <Structure key={id} structure={structure} retry={() => void describe(id)} />
       ) : (
         <>
-          {/* Filtering would move the rows that have pending changes. */}
-          <fieldset disabled={dirty} className="contents">
-            <Filters tab={tab} />
-          </fieldset>
+          <Filters tab={tab} />
           {canEdit && !tab.key && !loading && (
             <p className="border-b px-3 py-1 text-xs text-muted-foreground">
               Without a primary key or unique index, rows can only be added.
@@ -126,7 +121,7 @@ export function TabView({ tab }: { tab: Tab }) {
           {error && (
             <div className="flex items-center gap-2 border-b px-3 py-2 text-sm">
               <p className="mr-auto text-destructive select-text">{error}</p>
-              <Button size="sm" variant="outline" disabled={dirty} onClick={refresh}>
+              <Button size="sm" variant="outline" onClick={refresh}>
                 Retry
               </Button>
             </div>
@@ -144,6 +139,7 @@ export function TabView({ tab }: { tab: Tab }) {
                       identified: tab.key !== null,
                       setCell: (row, column, value) => setCell(id, row, column, value),
                       toggleDelete: (row) => toggleDelete(id, row),
+                      attachFile: (row, column) => void attachFile(id, row, column),
                     }
                   : undefined
               }

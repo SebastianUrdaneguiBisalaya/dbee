@@ -13,6 +13,7 @@ import {
 import { cn } from "@dbee/ui/lib/utils";
 
 import { useConnections } from "../../stores/connections";
+import { useTabs } from "../../stores/tabs";
 
 /** The selected connection in the header, with the actions reachable by keyboard. */
 export function CurrentConnection() {
@@ -21,6 +22,7 @@ export function CurrentConnection() {
   );
   const open = useConnections((state) => connection && state.links[connection.id] !== undefined);
   const disconnect = useConnections((state) => state.disconnect);
+  const guard = useTabs((state) => state.guard);
   if (!connection) return null;
   const { id, name, color, params, readOnly } = connection;
 
@@ -36,7 +38,16 @@ export function CurrentConnection() {
         </DropdownMenuTrigger>
         <DropdownMenuContent>
           {open && (
-            <DropdownMenuItem onClick={() => void disconnect(id)}>Disconnect</DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() =>
+                guard(
+                  (tab) => tab.connection === id,
+                  () => void disconnect(id),
+                )
+              }
+            >
+              Disconnect
+            </DropdownMenuItem>
           )}
           <DropdownMenuItem onClick={() => useConnections.setState({ editing: connection })}>
             Edit

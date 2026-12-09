@@ -25,6 +25,9 @@ import { useTabs, type Tab } from "../../stores/tabs";
 // What was previewed is exactly what gets applied.
 type Review = { changes: ChangeSet; plan: PlannedStatement[] };
 
+// A file written into a statement would freeze the preview.
+const shorten = (sql: string) => (sql.length > 2000 ? `${sql.slice(0, 2000)}… ;` : `${sql};`);
+
 /** The pending changes of a tab, to review and apply or to discard. */
 export function PendingChanges({ tab }: { tab: Tab }) {
   const discard = useTabs((state) => state.discard);
@@ -83,7 +86,7 @@ export function PendingChanges({ tab }: { tab: Tab }) {
             </DialogHeader>
             <DialogBody className="flex flex-col gap-2">
               <pre className="font-mono text-xs break-all whitespace-pre-wrap select-text">
-                {review.plan.map(({ preview: sql }) => `${sql};`).join("\n")}
+                {review.plan.map(({ preview: sql }) => shorten(sql)).join("\n")}
               </pre>
               {error && <p className="text-destructive select-text">{error}</p>}
             </DialogBody>

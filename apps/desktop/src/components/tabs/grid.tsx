@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { Cell } from "#components/tabs/cell";
-import { countChanges, type Pending } from "#lib/changes";
+import type { Pending } from "#lib/changes";
 import { cn } from "@dbee/ui/lib/utils";
 
 import type { Sort, Value } from "../../ipc";
@@ -19,6 +19,7 @@ export type Editing = {
   identified: boolean;
   setCell: (row: RowRef, column: string, value: Value | undefined) => void;
   toggleDelete: (row: RowRef) => void;
+  attachFile: (row: RowRef, column: string) => void;
 };
 
 /** One page of rows. Only the cells in sight are rendered. */
@@ -97,8 +98,6 @@ export function Grid({
                     <button
                       type="button"
                       title={`${column.name} · ${column.typeName}. Shift to sort by several.`}
-                      // Sorting would move the rows that have pending changes.
-                      disabled={editing && countChanges(editing.pending) > 0}
                       onClick={(event) => onSort(column.name, event.shiftKey)}
                       className="flex size-full items-center gap-1 px-2 outline-none hover:bg-background/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
                     >
@@ -152,8 +151,8 @@ export function Grid({
                   </td>
                 )}
                 {cells.map((cell) => {
-                  const column = columns[cell.index]?.name;
-                  if (column === undefined) return null;
+                  const { name: column, typeName } = columns[cell.index] ?? {};
+                  if (column === undefined || typeName === undefined) return null;
                   return (
                     <Cell
                       // Another row in the same place must not keep the editor.
@@ -161,6 +160,8 @@ export function Grid({
                       original={inserted ? undefined : rows[position]?.[cell.index]}
                       change={changes?.[column]}
                       edit={canChange ? (value) => editing.setCell(row, column, value) : undefined}
+                      typeName={typeName}
+                      attach={canChange ? () => editing.attachFile(row, column) : undefined}
                       left={cell.start}
                       width={COLUMN_WIDTH}
                     />
