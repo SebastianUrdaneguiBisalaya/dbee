@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use dbee_core::{Error, ExecutionContext, Result, Value};
-use dbee_redis::{Command, CommandReply, KeyPage, Ttl, ValueEdit, ValuePage};
+use dbee_redis::{Command, CommandReply, KeyPage, NewValue, Ttl, ValueEdit, ValuePage};
 use tauri::State;
 
 use crate::{session::record, state::AppState};
@@ -68,6 +68,44 @@ pub(crate) async fn edit_value(
     let running = state.begin(&operation, session.settings.query_context());
     let driver = session.database.redis()?;
     driver.edit_value(&key, &edit, &running.context).await
+}
+
+#[tauri::command]
+pub(crate) async fn create_key(
+    state: State<'_, AppState>,
+    operation: String,
+    session: String,
+    key: Value,
+    value: NewValue,
+) -> Result<()> {
+    let session = state.session(&session)?;
+    let running = state.begin(&operation, session.settings.query_context());
+    let driver = session.database.redis()?;
+    driver.create_key(&key, &value, &running.context).await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_key(
+    state: State<'_, AppState>,
+    operation: String,
+    session: String,
+    key: Value,
+) -> Result<()> {
+    let session = state.session(&session)?;
+    let running = state.begin(&operation, session.settings.query_context());
+    let driver = session.database.redis()?;
+    driver.delete_key(&key, &running.context).await
+}
+
+#[tauri::command]
+pub(crate) async fn count_databases(
+    state: State<'_, AppState>,
+    operation: String,
+    session: String,
+) -> Result<Option<u32>> {
+    let session = state.session(&session)?;
+    let running = state.begin(&operation, ExecutionContext::default());
+    session.database.redis()?.databases(&running.context).await
 }
 
 #[tauri::command]

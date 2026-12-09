@@ -1,7 +1,8 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { RefreshCw } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { Plus, RefreshCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
+import { NewKeyDialog } from "#components/redis/new-key";
 import { showValue } from "#lib/redis";
 import { Button } from "@dbee/ui/components/button";
 import { Input } from "@dbee/ui/components/input";
@@ -18,7 +19,7 @@ import { cancelOperation, type ConnectionId, type KeyKind } from "../../ipc";
 import { sameKey, useRedis, type Browser } from "../../stores/redis";
 
 const ROW_HEIGHT = 28;
-// What a server offers unless configured otherwise.
+// Offered when the server does not say how many it has.
 const DATABASES = 16;
 
 const kinds: Record<KeyKind, string> = {
@@ -82,24 +83,28 @@ export function RedisKeys({
   id,
   session,
   database,
+  editable,
 }: {
   id: ConnectionId;
   session: string;
   /** The database of the connection. */
   database: number;
+  editable: boolean;
 }) {
   const browser = useRedis((state) => state.browsers[id]);
   const start = useRedis((state) => state.start);
   const select = useRedis((state) => state.select);
   const scan = useRedis((state) => state.scan);
   const setPattern = useRedis((state) => state.setPattern);
+  const [creating, setCreating] = useState(false);
   useEffect(() => {
     if (!useRedis.getState().browsers[id]) start(id, session);
   }, [id, session, start]);
   if (!browser) return null;
   const { pattern, keys, cursor, scanning, scanError } = browser;
 
-  const numbers = Array.from({ length: Math.max(DATABASES, database + 1) }, (_, index) => index);
+  const count = Math.max(browser.databases ?? DATABASES, database + 1);
+  const numbers = Array.from({ length: count }, (_, index) => index);
   const items = numbers.map((number) => ({ value: number, label: `Database ${number}` }));
 
   return (
@@ -139,6 +144,19 @@ export function RedisKeys({
           <Button type="submit" variant="ghost" size="icon" aria-label="Search" title="Search">
             <RefreshCw />
           </Button>
+          {editable && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="New key"
+              title="New key"
+              disabled={!browser.session}
+              onClick={() => setCreating(true)}
+            >
+              <Plus />
+            </Button>
+          )}
         </form>
       </div>
       {scanError && <p className="p-3 text-sm text-destructive select-text">{scanError}</p>}
@@ -160,6 +178,7 @@ export function RedisKeys({
           )
         )}
       </footer>
+      {creating && <NewKeyDialog id={id} close={() => setCreating(false)} />}
     </>
   );
 }

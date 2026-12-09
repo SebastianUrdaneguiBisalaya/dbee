@@ -2,8 +2,8 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { PromptDialog, type Prompt } from "#components/redis/dialog";
-import { joinPieces, parseValue, showValue } from "#lib/redis";
+import { FIELDS, INVALID_FIELDS, PromptDialog, type Prompt } from "#components/redis/dialog";
+import { joinPieces, parseFields, parseScore, parseValue, showValue } from "#lib/redis";
 import { Button } from "@dbee/ui/components/button";
 import { Spinner } from "@dbee/ui/components/spinner";
 
@@ -59,11 +59,6 @@ const removal = (name: string, edit: ValueEdit, send: Send): Prompt => ({
   destructive: true,
   submit: () => send(edit),
 });
-
-const score = (text: string): Value | null => {
-  const number = Number(text);
-  return text.trim() === "" || Number.isNaN(number) ? null : { type: "float", value: number };
-};
 
 // Pages of hashes and sets can repeat elements, and the last one wins.
 const rowsOf = (pages: Content[], send: Send): Row[] => {
@@ -127,12 +122,24 @@ const rowsOf = (pages: Content[], send: Send): Row[] => {
             fields: [{ label: "Score", initial: showValue(current) }],
             confirm: "Save",
             submit: async ([text = ""]) => {
-              const next = score(text);
+              const next = parseScore(text);
               if (!next) return "The score is a number.";
               return send({ type: "setScore", member, expected: current, score: next });
             },
           },
           remove: removal(name, { type: "removeScored", member }, send),
+        });
+      }
+    } else if (page.type === "stream") {
+      for (const { id, fields } of page.entries) {
+        const shown = fields
+          .map(({ field, value }) => `${showValue(field)}=${showValue(value)}`)
+          .join("  ");
+        rows.set(id, {
+          id,
+          name: id,
+          value: shown,
+          remove: removal(`${id}  ${shown}`, { type: "removeEntry", id }, send),
         });
       }
     }
@@ -148,6 +155,7 @@ const additions = (type: Content["type"], send: Send): { label: string; prompt: 
     label: string,
     fields: string[],
     toEdit: (values: string[]) => ValueEdit | null,
+    invalid = "The score is a number.",
   ) => ({
     label,
     prompt: {
@@ -156,7 +164,7 @@ const additions = (type: Content["type"], send: Send): { label: string; prompt: 
       confirm: "Add",
       submit: async (values: string[]) => {
         const edit = toEdit(values);
-        return edit ? send(edit) : "The score is a number.";
+        return edit ? send(edit) : invalid;
       },
     },
   });
@@ -188,9 +196,21 @@ const additions = (type: Content["type"], send: Send): { label: string; prompt: 
     case "sortedSet":
       return [
         add("Add member", ["Member", "Score"], ([member, number = ""]) => {
-          const next = score(number);
+          const next = parseScore(number);
           return next && { type: "setScore", member: asText(member), expected: null, score: next };
         }),
+      ];
+    case "stream":
+      return [
+        add(
+          "Add entry",
+          [FIELDS],
+          ([text = ""]) => {
+            const fields = parseFields(text);
+            return fields && { type: "addEntry", fields };
+          },
+          INVALID_FIELDS,
+        ),
       ];
     case "string":
       return [];
@@ -317,6 +337,7 @@ export function RedisValue({
   const loadMore = useRedis((state) => state.loadMore);
   const edit = useRedis((state) => state.edit);
   const expire = useRedis((state) => state.expire);
+  const remove = useRedis((state) => state.remove);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const { selected, value, reading, error } = browser;
   if (!selected) {
@@ -350,6 +371,16 @@ export function RedisValue({
       },
     });
 
+  const askDelete = () =>
+    setPrompt({
+      title: "Delete this key?",
+      warning: name.slice(0, MAX_TEXT),
+      fields: [],
+      confirm: "Delete",
+      destructive: true,
+      submit: () => remove(id),
+    });
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1">
@@ -373,6 +404,17 @@ export function RedisValue({
                 </Button>
               ))}
           </>
+        )}
+        {editable && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Delete key"
+            title="Delete key"
+            onClick={askDelete}
+          >
+            <Trash2 />
+          </Button>
         )}
         <Button
           variant="ghost"

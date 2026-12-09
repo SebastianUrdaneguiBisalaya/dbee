@@ -17,6 +17,7 @@ import type {
   KeyPage,
   Metadata,
   PageRequest,
+  NewValue,
   PlannedStatement,
   ReferencingKey,
   ResultEvent,
@@ -172,6 +173,16 @@ export const readValue = (args: Call & { key: Value; cursor: string | null; limi
 
 export const editValue = (args: Call & { key: Value; edit: ValueEdit }) =>
   invoke<void>("edit_value", args);
+
+/** Rejects with `rowMismatch` if the key already exists. */
+export const createKey = (args: Call & { key: Value; value: NewValue }) =>
+  invoke<void>("create_key", args);
+
+/** Rejects with `rowMismatch` if the key does not exist. */
+export const deleteKey = (args: Call & { key: Value }) => invoke<void>("delete_key", args);
+
+/** Null if the server does not say. */
+export const countDatabases = (args: Call) => invoke<number | null>("count_databases", args);
 
 /** Null if the key does not exist. */
 export const keyTtl = (args: Call & { key: Value }) => invoke<Ttl | null>("key_ttl", args);

@@ -592,6 +592,16 @@ member: Value,
  */
 score: Value, };
 
+export type StreamEntry = { 
+/**
+ * ID given by the server, such as `1700000000000-0`.
+ */
+id: string, 
+/**
+ * Its fields, in order.
+ */
+fields: Array<HashEntry>, };
+
 export type Content = { "type": "string", 
 /**
  * This piece.
@@ -612,7 +622,11 @@ members: Array<Value>, } | { "type": "sortedSet",
 /**
  * This page.
  */
-members: Array<ScoredMember>, };
+members: Array<ScoredMember>, } | { "type": "stream", 
+/**
+ * This page.
+ */
+entries: Array<StreamEntry>, };
 
 export type ValuePage = { 
 /**
@@ -628,6 +642,40 @@ length: number,
  * hashes and sets may repeat elements or return empty pages.
  */
 cursor: string | null, };
+
+export type NewValue = { "type": "string", 
+/**
+ * Its content.
+ */
+value: Value, } | { "type": "hash", 
+/**
+ * Field name.
+ */
+field: Value, 
+/**
+ * Its value.
+ */
+value: Value, } | { "type": "list", 
+/**
+ * The element.
+ */
+value: Value, } | { "type": "set", 
+/**
+ * The member.
+ */
+member: Value, } | { "type": "sortedSet", 
+/**
+ * The member.
+ */
+member: Value, 
+/**
+ * Its score, a [`Value::Float`].
+ */
+score: Value, } | { "type": "stream", 
+/**
+ * Fields of the entry, at least one.
+ */
+fields: Array<HashEntry>, };
 
 export type ValueEdit = { "type": "setString", 
 /**
@@ -709,7 +757,15 @@ score: Value, } | { "type": "removeScored",
 /**
  * The member.
  */
-member: Value, };
+member: Value, } | { "type": "addEntry", 
+/**
+ * At least one.
+ */
+fields: Array<HashEntry>, } | { "type": "removeEntry", 
+/**
+ * Its ID.
+ */
+id: string, };
 
 export type Ttl = { "type": "persistent" } | { "type": "expiresIn", "milliseconds": number };
 

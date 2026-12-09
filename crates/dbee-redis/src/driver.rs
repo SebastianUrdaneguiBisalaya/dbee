@@ -1,6 +1,6 @@
 //! Server settings and the connections opened from them.
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use async_trait::async_trait;
 use dbee_core::{ConnectionParams, Dialer, Driver, Error, ExecutionContext, Result, Transport};
@@ -145,6 +145,36 @@ impl RedisDriver {
     }
 }
 
+impl RedisDriver {
+    /// How many logical databases the server has, or `None` if it does not say,
+    /// as managed servers that forbid `CONFIG`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Connection`], [`Error::Cancelled`] or
+    /// [`Error::Timeout`].
+    pub async fn databases(&self, context: &ExecutionContext) -> Result<Option<u32>> {
+        let mut connection = self.connection().await?;
+        let answer = context
+            .run(async {
+                redis::cmd("CONFIG")
+                    .arg("GET")
+                    .arg("databases")
+                    .query_async::<HashMap<String, String>>(&mut connection)
+                    .await
+                    .map_err(connection_error)
+            })
+            .await;
+        match answer {
+            Ok(settings) => Ok(settings
+                .get("databases")
+                .and_then(|count| count.parse().ok())),
+            Err(Error::Query { .. }) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+}
+
 #[async_trait]
 impl Driver for RedisDriver {
     async fn ping(&self, context: &ExecutionContext) -> Result<()> {
@@ -261,6 +291,33 @@ mod tests {
         assert_eq!(selected(&third).await, "3");
         let missing = connector.database(200).connect(&context).await;
         assert!(matches!(missing, Err(Error::Connection { .. })));
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn counts_the_databases_unless_forbidden() {
+        let context = ExecutionContext::default();
+        let admin = connect(&params("localhost", false, None, None), "dbee")
+            .await
+            .unwrap();
+        assert_eq!(admin.databases(&context).await, Ok(Some(16)));
+        let mut connection = admin.connection().await.unwrap();
+        redis::cmd("ACL")
+            .arg(&[
+                "SETUSER", "counter", "reset", "on", ">pw", "+@all", "-config",
+            ])
+            .query_async::<()>(&mut connection)
+            .await
+            .unwrap();
+        let limited = connect(&params("localhost", false, None, Some("counter")), "pw")
+            .await
+            .unwrap();
+        assert_eq!(limited.databases(&context).await, Ok(None));
+        redis::cmd("ACL")
+            .arg(&["DELUSER", "counter"])
+            .query_async::<()>(&mut connection)
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

@@ -9,8 +9,8 @@ use dbee_core::{
     TlsMode, TransactionState, Value,
 };
 use dbee_redis::{
-    CommandReply, Content, HashEntry, KeyEntry, KeyKind, KeyPage, Reply, ScoredMember, Ttl,
-    ValueEdit, ValuePage,
+    CommandReply, Content, HashEntry, KeyEntry, KeyKind, KeyPage, NewValue, Reply, ScoredMember,
+    StreamEntry, Ttl, ValueEdit, ValuePage,
 };
 use dbee_storage::{Connection, ConnectionDraft, ConnectionId, EnvironmentColor, HistoryEntry};
 use ts_rs::{Config, TS};
@@ -72,8 +72,10 @@ fn generate() -> String {
         KeyPage::decl(&config),
         HashEntry::decl(&config),
         ScoredMember::decl(&config),
+        StreamEntry::decl(&config),
         Content::decl(&config),
         ValuePage::decl(&config),
+        NewValue::decl(&config),
         ValueEdit::decl(&config),
         Ttl::decl(&config),
         Reply::decl(&config),
