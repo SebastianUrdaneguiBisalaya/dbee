@@ -32,7 +32,7 @@ export function TabBar({ connection }: { connection: ConnectionId }) {
         .filter((tab) => tab.connection === connection)
         .map((tab) => {
           const { id, table } = tab;
-          const title = tabTitle(tab);
+          const title = tabTitle(tab, t.tabs.queryTitle);
           const name = table ? fullName(table) : title;
           const Icon = iconOf(tab);
           return (

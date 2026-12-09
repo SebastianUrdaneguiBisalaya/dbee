@@ -18,7 +18,7 @@ import { EditorView, keymap, lineNumbers, placeholder } from "@codemirror/view";
 import { useEffect, useRef, type RefObject } from "react";
 
 import type { Metadata } from "../../ipc";
-import { messages } from "../../stores/locale";
+import { useMessages } from "../../stores/locale";
 
 // The default colors are made for white, so dark mode lightens them.
 const highlight = HighlightStyle.define(
@@ -101,6 +101,9 @@ export function Editor({
 }) {
   const parent = useRef<HTMLDivElement>(null);
   const names = useRef(new Compartment());
+  const hint = useRef(new Compartment());
+  const placeholderText = useMessages().query.placeholder;
+  const startHint = useRef(placeholderText);
   // Kept in refs so the editor is created only once.
   const changed = useRef(onChange);
   const start = useRef(initial);
@@ -132,7 +135,7 @@ export function Editor({
             ...searchKeymap,
             indentWithTab,
           ]),
-          placeholder(messages().query.placeholder),
+          hint.current.of(placeholder(startHint.current)),
           EditorView.contentAttributes.of({ "aria-label": "SQL" }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) changed.current(update.state.doc.toString());
@@ -154,6 +157,11 @@ export function Editor({
       effects: names.current.reconfigure(language(dialect, metadata)),
     });
   }, [viewRef, dialect, metadata]);
+
+  // The placeholder follows the language without recreating the editor.
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: hint.current.reconfigure(placeholder(placeholderText)) });
+  }, [viewRef, placeholderText]);
 
   return <div ref={parent} className="h-full overflow-hidden text-foreground select-text" />;
 }

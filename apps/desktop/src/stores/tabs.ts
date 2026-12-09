@@ -66,7 +66,8 @@ export type Split = "both" | "editor" | "results";
 
 /** The SQL editor every tab has above its rows. */
 export type QueryState = {
-  title: string;
+  /** A table's name, or the number of a query, written in the language shown. */
+  title: string | number;
   sql: string;
   /** Seconds a statement may run: null keeps the connection's, 0 is no limit. */
   timeout: number | null;
@@ -174,7 +175,9 @@ export const isDirty = ({ pending }: Tab) => countChanges(pending) > 0;
 /** Whether closing the tab would lose something not saved in the database. */
 export const hasUnsaved = (tab: Tab) => isDirty(tab) || tab.editor.transaction !== "idle";
 
-export const tabTitle = ({ editor }: Tab) => editor.title;
+/** The name of a tab, in the current language. */
+export const tabTitle = ({ editor }: Tab, queryTitle: (number: number) => string) =>
+  typeof editor.title === "number" ? queryTitle(editor.title) : editor.title;
 
 /** Whether the rows below the editor are those of a statement, not of the table. */
 export const showsStatement = ({ table, editor }: Tab) => !table || editor.ran !== null;
@@ -197,7 +200,7 @@ const transactions = {
   rollback: rollbackTransaction,
 };
 
-const blank = (connection: ConnectionId, title: string, sql = ""): Tab => ({
+const blank = (connection: ConnectionId, title: string | number, sql = ""): Tab => ({
   id: crypto.randomUUID(),
   connection,
   table: null,
@@ -337,7 +340,7 @@ export const useTabs = create<State>()((set, get) => {
 
     newQuery: async (connection, sql = "") => {
       queries += 1;
-      const base = blank(connection, messages().tabs.queryTitle(queries), sql);
+      const base = blank(connection, queries, sql);
       const tab = { ...base, editor: { ...base.editor, editorSize: 40 } };
       add(tab);
       const operation = crypto.randomUUID();
