@@ -1,12 +1,24 @@
 import type { EditorView } from "@codemirror/view";
 import { useHotkeyAction } from "@usehotkeys/react";
-import { ArrowLeft, Ban, Check, Lock, Play, RotateCcw, Timer } from "lucide-react";
+import {
+  ArrowLeft,
+  Ban,
+  Check,
+  Lock,
+  PanelBottom,
+  PanelTop,
+  Play,
+  RotateCcw,
+  Rows2,
+  Timer,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Editor } from "#components/query/editor";
 import { ExportMenu } from "#components/tabs/export";
 import { Grid } from "#components/tabs/grid";
 import { TabView } from "#components/tabs/view";
+import { dialogOpen } from "#lib/actions";
 import { keysOf } from "#lib/shortcuts";
 import {
   AlertDialog,
@@ -25,6 +37,8 @@ import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
+  usePanelRef,
+  type PanelSize,
 } from "@dbee/ui/components/resizable";
 import {
   Select,
@@ -34,6 +48,7 @@ import {
   SelectValue,
 } from "@dbee/ui/components/select";
 import { Separator } from "@dbee/ui/components/separator";
+import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 
 import {
   cancelOperation,
@@ -42,7 +57,7 @@ import {
   type Metadata,
 } from "../../ipc";
 import { useConnections } from "../../stores/connections";
-import { showsStatement, useTabs, type QueryState, type Tab } from "../../stores/tabs";
+import { showsStatement, useTabs, type QueryState, type Split, type Tab } from "../../stores/tabs";
 
 const destroys: Record<Destructive, string> = {
   delete: "It removes rows.",
@@ -96,6 +111,42 @@ function TimeoutSelect({ tab, editor }: { tab: Tab; editor: QueryState }) {
   );
 }
 
+const splits: { value: Split; label: string; icon: typeof Rows2 }[] = [
+  { value: "editor", label: "Editor only", icon: PanelTop },
+  { value: "both", label: "Editor and rows", icon: Rows2 },
+  { value: "results", label: "Rows only", icon: PanelBottom },
+];
+
+/** Shows the editor, the rows or both. One of them is always pressed. */
+function SplitControl({ id, split }: { id: string; split: Split }) {
+  const arrange = useTabs((state) => state.arrange);
+  return (
+    <ToggleGroup
+      size="sm"
+      variant="outline"
+      aria-label="Layout"
+      value={[split]}
+      onValueChange={([next]) => {
+        if (next === "both" || next === "editor" || next === "results") {
+          arrange(id, { split: next });
+        }
+      }}
+    >
+      {splits.map(({ value, label, icon: Icon }) => (
+        <ToggleGroupItem key={value} value={value} aria-label={label} title={label}>
+          <Icon />
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
+
+// The other side, so a hidden one comes back instead of leaving nothing.
+const toggled = (split: Split, side: "editor" | "results"): Split => {
+  if (split === "both") return side === "editor" ? "results" : "editor";
+  return "both";
+};
+
 function Results({ tab }: { tab: Tab }) {
   const load = useTabs((state) => state.load);
   const { page, error, table, loading } = tab;
@@ -129,6 +180,9 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
   const run = useTabs((state) => state.run);
   const write = useTabs((state) => state.write);
   const transact = useTabs((state) => state.transact);
+  const arrange = useTabs((state) => state.arrange);
+  const top = usePanelRef();
+  const bottom = usePanelRef();
   const dialect = useConnections((state) =>
     state.connections.find(({ id }) => id === tab.connection)?.params.kind === "sqlite"
       ? "sqlite"
@@ -138,7 +192,7 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
   const view = useRef<EditorView>(null);
   const container = useRef<HTMLElement>(null);
   const { id, session, loading } = tab;
-  const { transaction, confirm, version, ran, rowsAffected } = editor;
+  const { transaction, confirm, version, ran, rowsAffected, split, editorSize } = editor;
   // Only a result with rows can be read again into a file.
   const readable = ran && rowsAffected === null && (tab.page?.columns.length ?? 0) > 0;
   const busy = loading !== null;
@@ -160,7 +214,9 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
     const state = view.current?.state;
     if (!state) return;
     const { from, to } = state.selection.main;
-    const sql = from === to ? state.doc.toString() : state.sliceDoc(from, to);
+    // A hidden editor shows no selection, so everything runs.
+    const whole = from === to || split === "results";
+    const sql = whole ? state.doc.toString() : state.sliceDoc(from, to);
     if (sql.trim()) void run(id, sql, 0, false);
   };
   useHotkeyAction("run", execute, {
@@ -168,6 +224,34 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
     ignoreInputs: false,
     preventDefault: true,
   });
+  const shortcut = { enabled: () => !dialogOpen(), ignoreInputs: false, preventDefault: true };
+  useHotkeyAction("toggleEditor", () => arrange(id, { split: toggled(split, "editor") }), shortcut);
+  useHotkeyAction(
+    "toggleResults",
+    () => arrange(id, { split: toggled(split, "results") }),
+    shortcut,
+  );
+
+  // The panels follow the control, the shortcuts and a run.
+  useEffect(() => {
+    if (split === "results") top.current?.collapse();
+    else top.current?.expand();
+    if (split === "editor") bottom.current?.collapse();
+    else bottom.current?.expand();
+  }, [split, top, bottom]);
+
+  // And the control follows a panel dragged to the edge.
+  const resized = (side: "editor" | "results") => (size: PanelSize) => {
+    const collapsed = size.asPercentage === 0;
+    if (side === "editor" && !collapsed && split === "both") {
+      arrange(id, { editorSize: size.asPercentage });
+    }
+    const other = side === "editor" ? bottom : top;
+    let next: Split = "both";
+    if (collapsed) next = side === "editor" ? "results" : "editor";
+    else if (other.current?.isCollapsed()) next = side;
+    if (next !== split) arrange(id, { split: next });
+  };
 
   return (
     <section ref={container} aria-label={editor.title} className="flex min-h-0 flex-1 flex-col">
@@ -224,19 +308,34 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
           </Badge>
         )}
         <TimeoutSelect tab={tab} editor={editor} />
-        {statement && (
-          <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          {statement && (
             <ExportMenu
               id={id}
               source={readable ? { kind: "query", sql: ran.sql } : null}
               disabled={busy}
             />
-          </div>
-        )}
+          )}
+          <SplitControl id={id} split={split} />
+        </div>
       </div>
-      <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
-        {/* A table tab opens on its rows, so its editor starts smaller. */}
-        <ResizablePanel defaultSize={tab.table ? "25%" : "40%"} minSize="10%">
+      <ResizablePanelGroup
+        orientation="vertical"
+        className="min-h-0 flex-1"
+        defaultLayout={{
+          editor: split === "results" ? 0 : split === "editor" ? 100 : editorSize,
+          results: split === "editor" ? 0 : split === "results" ? 100 : 100 - editorSize,
+        }}
+      >
+        {/* Double-clicking the handle goes back to these sizes. */}
+        <ResizablePanel
+          id="editor"
+          panelRef={top}
+          defaultSize={tab.table ? "25%" : "40%"}
+          minSize="10%"
+          collapsible
+          onResize={resized("editor")}
+        >
           <Editor
             initial={editor.sql}
             dialect={dialect}
@@ -245,8 +344,15 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
             viewRef={view}
           />
         </ResizablePanel>
-        <ResizableHandle />
-        <ResizablePanel minSize="20%" className="flex flex-col">
+        <ResizableHandle withHandle />
+        <ResizablePanel
+          id="results"
+          panelRef={bottom}
+          minSize="15%"
+          collapsible
+          onResize={resized("results")}
+          className="flex flex-col"
+        >
           {statement ? <Results tab={tab} /> : <TabView tab={tab} />}
         </ResizablePanel>
       </ResizablePanelGroup>

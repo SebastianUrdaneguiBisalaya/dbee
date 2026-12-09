@@ -21,10 +21,13 @@ import {
   Link,
   ListFilter,
   Lock,
+  PanelBottom,
+  PanelTop,
   Play,
   Plus,
   RefreshCw,
   RotateCcw,
+  Rows2,
   Search,
   Settings,
   Sun,
@@ -355,6 +358,23 @@ function QueryToolbar() {
         30s (connection)
         <ChevronDown data-icon="inline-end" />
       </Button>
+      <ToggleGroup
+        size="sm"
+        variant="outline"
+        aria-label="Layout"
+        value={["both"]}
+        className="ml-auto"
+      >
+        <ToggleGroupItem value="editor" aria-label="Editor only">
+          <PanelTop />
+        </ToggleGroupItem>
+        <ToggleGroupItem value="both" aria-label="Editor and rows">
+          <Rows2 />
+        </ToggleGroupItem>
+        <ToggleGroupItem value="results" aria-label="Rows only">
+          <PanelBottom />
+        </ToggleGroupItem>
+      </ToggleGroup>
     </div>
   );
 }
@@ -369,7 +389,7 @@ const sql = [
 
 function Editor() {
   return (
-    <div className="flex h-32 shrink-0 border-b font-mono text-xs leading-6">
+    <div className="flex h-32 shrink-0 font-mono text-xs leading-6">
       <div className="w-10 shrink-0 bg-muted/40 pt-1 pr-3 text-right text-muted-foreground">
         {sql.map(([keyword], index) => (
           <div key={keyword}>{index + 1}</div>
@@ -579,6 +599,10 @@ export function WindowMockup() {
             <section className="flex min-h-0 flex-1 flex-col">
               <QueryToolbar />
               <Editor />
+              {/* The handle between the editor and the rows, with its grip. */}
+              <div className="relative flex h-px shrink-0 items-center justify-center bg-border">
+                <div className="z-10 h-1 w-6 rounded-lg bg-border" />
+              </div>
               <TableHeader />
               <Filters />
               <Grid />
