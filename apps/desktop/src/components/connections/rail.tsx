@@ -12,10 +12,13 @@ import {
 import { cn } from "@dbee/ui/lib/utils";
 
 import { useConnections } from "../../stores/connections";
+import { useTabs } from "../../stores/tabs";
 
 /** One button per saved connection. Right click for more actions. */
 export function ConnectionRail() {
   const { connections, links, selected, open, disconnect } = useConnections();
+
+  const guard = useTabs((state) => state.guard);
 
   return (
     <nav
@@ -55,7 +58,16 @@ export function ConnectionRail() {
             </ContextMenuTrigger>
             <ContextMenuContent>
               {links[id] && (
-                <ContextMenuItem onClick={() => void disconnect(id)}>Disconnect</ContextMenuItem>
+                <ContextMenuItem
+                  onClick={() =>
+                    guard(
+                      (tab) => tab.connection === id,
+                      () => void disconnect(id),
+                    )
+                  }
+                >
+                  Disconnect
+                </ContextMenuItem>
               )}
               <ContextMenuItem onClick={() => useConnections.setState({ editing: connection })}>
                 Edit

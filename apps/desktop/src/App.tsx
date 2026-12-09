@@ -7,10 +7,15 @@ import { ConnectionRail } from "#components/connections/rail";
 import { Workspace } from "#components/connections/workspace";
 import { Sidebar } from "#components/schema/sidebar";
 import { StatusBar } from "#components/status-bar";
+import { DiscardDialog } from "#components/tabs/discard";
+import { Toaster } from "@dbee/ui/components/sonner";
 
+import { guardWindowClose } from "./ipc";
 import { useConnections } from "./stores/connections";
 import { useHostKey } from "./stores/host-key";
 import { usePalette } from "./stores/palette";
+import { isDirty, useTabs } from "./stores/tabs";
+import { useTheme } from "./stores/theme";
 
 // The form and its libraries load when first opened, to keep startup fast.
 const ConnectionDialog = lazy(async () => {
@@ -27,6 +32,14 @@ const CommandPalette = lazy(async () => {
 export function App() {
   const load = useConnections((state) => state.load);
   useEffect(() => void load(), [load]);
+  useEffect(() => {
+    const listening = guardWindowClose(
+      () => useTabs.getState().tabs.some(isDirty),
+      (close) => useTabs.setState({ discarding: close }),
+    );
+    return () => void listening.then((stop) => stop());
+  }, []);
+  const theme = useTheme((state) => state.theme);
   const editing = useConnections((state) => state.editing !== null);
   const deleting = useConnections((state) => state.deleting !== null);
   const asking = useHostKey((state) => state.prompt !== null);
@@ -63,6 +76,8 @@ export function App() {
         </Suspense>
       )}
       <DeleteConnectionDialog />
+      <DiscardDialog />
+      <Toaster theme={theme ?? "system"} position="bottom-center" />
       {/* Last, so it opens above the form that is testing a connection. */}
       <HostKeyDialog />
     </div>

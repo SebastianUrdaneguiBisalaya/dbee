@@ -26,6 +26,7 @@ const COMMANDS: &[&str] = &[
     "describe_table",
     "referencing_keys",
     "row_key",
+    "pick_cell_file",
     "metadata",
     "transaction_state",
     "begin_transaction",

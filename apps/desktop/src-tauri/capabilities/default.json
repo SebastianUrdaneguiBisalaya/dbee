@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions of the main window: dbee's own commands, window dragging, theme and the file picker",
+  "description": "Permissions of the main window: dbee's own commands, window dragging, closing, theme and the file picker",
   "windows": ["main"],
   "permissions": [
     "allow-list-connections",
@@ -28,6 +28,7 @@
     "allow-describe-table",
     "allow-referencing-keys",
     "allow-row-key",
+    "allow-pick-cell-file",
     "allow-metadata",
     "allow-transaction-state",
     "allow-begin-transaction",
@@ -41,6 +42,7 @@
     "allow-run-command",
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-set-theme",
+    "core:window:allow-destroy",
     "core:window:allow-start-dragging",
     "dialog:allow-open"
   ]

@@ -188,5 +188,19 @@ export const runCommand = (args: Call & { line: string; confirmed: boolean }) =>
 export const setWindowTheme = (theme: "light" | "dark" | null) =>
   getCurrentWindow().setTheme(theme);
 
+/**
+ * Calls `ask` instead of closing the window while `blocked`. `close` closes it
+ * anyway. Returns how to stop listening.
+ */
+export const guardWindowClose = (blocked: () => boolean, ask: (close: () => void) => void) =>
+  getCurrentWindow().onCloseRequested((event) => {
+    if (!blocked()) return;
+    event.preventDefault();
+    ask(() => void getCurrentWindow().destroy());
+  });
+
+/** Bytes of a file the user picks, up to 5 MB. Null if dismissed. */
+export const pickCellFile = () => invoke<number[] | null>("pick_cell_file");
+
 /** Native file picker. Null if dismissed. */
 export const pickFile = (title: string) => open({ title, multiple: false, directory: false });

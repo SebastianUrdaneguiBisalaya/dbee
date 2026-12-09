@@ -2,6 +2,9 @@
 
 mod commands;
 mod connect;
+mod files;
+#[cfg(target_os = "macos")]
+mod menu;
 mod redis;
 mod session;
 mod sql;
@@ -20,7 +23,10 @@ use tauri::Manager;
 ///
 /// Returns an error if Tauri cannot start the application.
 pub fn run() -> tauri::Result<()> {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::build).on_menu_event(menu::handle);
+    builder
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let directory = app.path().app_data_dir()?;
@@ -52,6 +58,7 @@ pub fn run() -> tauri::Result<()> {
             sql::describe_table,
             sql::referencing_keys,
             sql::row_key,
+            files::pick_cell_file,
             sql::metadata,
             sql::transaction_state,
             sql::begin_transaction,

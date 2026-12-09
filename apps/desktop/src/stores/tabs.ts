@@ -2,12 +2,14 @@ import { create } from "zustand";
 
 import { countChanges, noChanges, type Pending } from "#lib/changes";
 import { errorMessage } from "#lib/errors";
+import { toast } from "@dbee/ui/components/sonner";
 
 import {
   cancelOperation,
   closeSession,
   describeTable,
   openSession,
+  pickCellFile,
   queryTable,
   referencingKeys,
   rowKey,
@@ -80,8 +82,12 @@ type State = {
   discard: (id: string) => void;
   /** Forgets the changes that were saved and loads the page again. */
   applied: (id: string) => Promise<void>;
-  /** The tab waiting for an answer to be closed with pending changes. */
-  closing: string | null;
+  /** Fills a cell with the bytes of a file. */
+  attachFile: (id: string, row: RowRef, column: string) => Promise<void>;
+  /** The action waiting for an answer, because it loses pending changes. */
+  discarding: (() => void) | null;
+  /** Runs `action`, asking first if a tab it affects has pending changes. */
+  guard: (affects: (tab: Tab) => boolean, action: () => void) => void;
   show: (id: string, view: Tab["view"]) => void;
   describe: (id: string) => Promise<void>;
 };
@@ -125,6 +131,17 @@ export const useTabs = create<State>()((set, get) => {
     if (tab && !tab.loading) patch(id, { pending: change(tab.pending) });
   };
 
+  // Loading replaces the rows the pending changes refer to.
+  const refuse = (tab: Tab) => {
+    if (!isDirty(tab)) return false;
+    toast.warning("You have unapplied changes", {
+      id: tab.id,
+      description: "Apply or discard them to run this action.",
+      action: { label: "Discard changes", onClick: () => get().discard(tab.id) },
+    });
+    return true;
+  };
+
   const connect = async (tab: Tab, operation: string) => {
     if (tab.session) return tab.session;
     const session = crypto.randomUUID();
@@ -149,7 +166,7 @@ export const useTabs = create<State>()((set, get) => {
   return {
     tabs: [],
     active: {},
-    closing: null,
+    discarding: null,
 
     open: (connection, table, kind) => {
       const existing = get().tabs.find(
@@ -187,6 +204,7 @@ export const useTabs = create<State>()((set, get) => {
       const tab = find(id);
       if (!tab) return;
       release(tab);
+      toast.dismiss(id);
       set(({ tabs, active }) => {
         const siblings = tabs.filter(({ connection }) => connection === tab.connection);
         const index = siblings.findIndex((sibling) => sibling.id === id);
@@ -210,8 +228,7 @@ export const useTabs = create<State>()((set, get) => {
 
     load: async (id, offset) => {
       const tab = find(id);
-      // Loading replaces the rows the pending changes refer to.
-      if (!tab || tab.loading || isDirty(tab)) return;
+      if (!tab || tab.loading || refuse(tab)) return;
       const operation = crypto.randomUUID();
       patch(id, { loading: operation, error: null });
       try {
@@ -247,7 +264,7 @@ export const useTabs = create<State>()((set, get) => {
     refine: async (id, change) => {
       const tab = find(id);
       // Without a session, cancelling would abort the connection being opened.
-      if (!tab?.session || !tab.page || isDirty(tab)) return;
+      if (!tab?.session || !tab.page || refuse(tab)) return;
       if (tab.loading) void cancelOperation(tab.loading);
       patch(id, {
         query: { ...tab.query, ...change },
@@ -307,11 +324,32 @@ export const useTabs = create<State>()((set, get) => {
         inserts: [{ id: crypto.randomUUID(), values: {} }, ...pending.inserts],
       })),
 
-    discard: (id) => patch(id, { pending: noChanges }),
+    discard: (id) => {
+      toast.dismiss(id);
+      patch(id, { pending: noChanges });
+    },
 
     applied: async (id) => {
-      patch(id, { pending: noChanges });
+      get().discard(id);
       await get().load(id, find(id)?.page?.offset ?? 0);
+    },
+
+    attachFile: async (id, row, column) => {
+      const page = find(id)?.page;
+      try {
+        const bytes = await pickCellFile();
+        // The row may be another one if the page was replaced meanwhile.
+        if (!bytes || find(id)?.page !== page) return;
+        get().setCell(id, row, column, { type: "bytes", value: bytes });
+      } catch (error) {
+        toast.error(errorMessage(error));
+      }
+    },
+
+    guard: (affects, action) => {
+      const loses = get().tabs.some((tab) => affects(tab) && isDirty(tab));
+      if (loses) set({ discarding: action });
+      else action();
     },
 
     show: (id, view) => {

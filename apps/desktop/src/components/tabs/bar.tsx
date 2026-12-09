@@ -1,16 +1,6 @@
 import { X } from "lucide-react";
 
 import { fullName } from "#components/schema/structure";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@dbee/ui/components/alert-dialog";
 import { cn } from "@dbee/ui/lib/utils";
 
 import type { ConnectionId } from "../../ipc";
@@ -25,7 +15,7 @@ export function TabBar({ connection }: { connection: ConnectionId }) {
   const active = useTabs((state) => state.active[connection]);
   const activate = useTabs((state) => state.activate);
   const close = useTabs((state) => state.close);
-  const closing = useTabs((state) => state.closing);
+  const guard = useTabs((state) => state.guard);
 
   return (
     <nav aria-label="Tabs" className="flex shrink-0 overflow-x-auto border-b bg-sidebar">
@@ -54,7 +44,12 @@ export function TabBar({ connection }: { connection: ConnectionId }) {
               <button
                 type="button"
                 aria-label={`Close ${fullName(table)}`}
-                onClick={() => (isDirty(tab) ? useTabs.setState({ closing: id }) : close(id))}
+                onClick={() =>
+                  guard(
+                    (other) => other.id === id,
+                    () => close(id),
+                  )
+                }
                 className={cn("rounded p-0.5 text-muted-foreground hover:text-foreground", focus)}
               >
                 <X className="size-3.5" />
@@ -62,31 +57,6 @@ export function TabBar({ connection }: { connection: ConnectionId }) {
             </div>
           );
         })}
-      <AlertDialog
-        open={closing !== null}
-        onOpenChange={(open) => !open && useTabs.setState({ closing: null })}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Discard pending changes?</AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogDescription>
-            The changes of this tab were not applied to the database.
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                if (closing) close(closing);
-                useTabs.setState({ closing: null });
-              }}
-            >
-              Discard and close
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </nav>
   );
 }

@@ -53,6 +53,7 @@ import {
 } from "../../ipc";
 import { useConnections } from "../../stores/connections";
 import { withHostKey } from "../../stores/host-key";
+import { useTabs } from "../../stores/tabs";
 
 const kinds = ["postgres", "sqlite", "redis"] as const;
 
@@ -150,7 +151,7 @@ function ConnectionForm({
       .catch((error: unknown) => setStatus({ type: "error", message: errorMessage(error) }));
   }, [id]);
 
-  const save = form.handleSubmit(async (values) => {
+  const store = async (values: FormValues) => {
     try {
       const saved = await saveConnection({ id, ...toRequest(values) });
       await useConnections.getState().saved(saved);
@@ -158,6 +159,14 @@ function ConnectionForm({
     } catch (error) {
       setStatus({ type: "error", message: errorMessage(error) });
     }
+  };
+
+  // Saving reopens the connection, which closes its tabs.
+  const save = form.handleSubmit((values) => {
+    useTabs.getState().guard(
+      (tab) => tab.connection === id,
+      () => void store(values),
+    );
   });
 
   const test = form.handleSubmit(async (values) => {
