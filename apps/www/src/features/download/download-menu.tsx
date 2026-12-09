@@ -21,11 +21,11 @@ type Files = Messages["landing"]["download"]["files"];
 type Platform = {
   name: string;
   icon: ComponentType<SVGProps<SVGSVGElement>>;
-  /** The installers Tauri builds for the platform (`bundle.targets: "all"`). */
+  /** The installers the release workflow publishes for the platform. */
   files: { label: keyof Files; ext: string }[];
 };
 
-// Every file points at the releases page until the first release names its assets.
+// File names carry the version, so every file points at the latest release page.
 const platforms: Platform[] = [
   {
     name: "macOS",
@@ -38,10 +38,7 @@ const platforms: Platform[] = [
   {
     name: "Windows",
     icon: Windows,
-    files: [
-      { label: "installer", ext: ".exe" },
-      { label: "msi", ext: ".msi" },
-    ],
+    files: [{ label: "installer", ext: ".exe" }],
   },
   {
     name: "Linux",
@@ -49,7 +46,6 @@ const platforms: Platform[] = [
     files: [
       { label: "appImage", ext: ".AppImage" },
       { label: "deb", ext: ".deb" },
-      { label: "rpm", ext: ".rpm" },
     ],
   },
 ];
