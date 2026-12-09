@@ -2,8 +2,10 @@ import { ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
 
 import { fullName, Structure } from "#components/schema/structure";
 import { PendingChanges } from "#components/tabs/changes";
+import { ExportMenu } from "#components/tabs/export";
 import { Filters } from "#components/tabs/filters";
 import { Grid } from "#components/tabs/grid";
+import { ImportButton } from "#components/tabs/import";
 import { Button } from "@dbee/ui/components/button";
 import { Spinner } from "@dbee/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
@@ -94,6 +96,14 @@ export function TabView({ tab }: { tab: Tab }) {
             Structure
           </ToggleGroupItem>
         </ToggleGroup>
+        {view === "data" && (
+          <ExportMenu
+            id={id}
+            source={session ? { kind: "table", query: { table, ...query } } : null}
+            disabled={loading !== null}
+          />
+        )}
+        {canEdit && view === "data" && <ImportButton tab={tab} />}
         {canEdit && view === "data" && (
           <Button variant="ghost" size="sm" disabled={loading !== null} onClick={() => addRow(id)}>
             <Plus data-icon="inline-start" />

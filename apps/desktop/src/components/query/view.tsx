@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Editor } from "#components/query/editor";
+import { ExportMenu } from "#components/tabs/export";
 import { Grid } from "#components/tabs/grid";
 import {
   AlertDialog,
@@ -114,7 +115,9 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
   const view = useRef<EditorView>(null);
   const container = useRef<HTMLElement>(null);
   const { id, session, loading } = tab;
-  const { transaction, confirm, version } = editor;
+  const { transaction, confirm, version, ran, rowsAffected } = editor;
+  // Only a result with rows can be read again into a file.
+  const readable = ran && rowsAffected === null && (tab.page?.columns.length ?? 0) > 0;
   const busy = loading !== null;
 
   // Read again after a statement that may have changed the names.
@@ -150,6 +153,11 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
           <Play data-icon="inline-start" />
           Run
         </Button>
+        <ExportMenu
+          id={id}
+          source={readable ? { kind: "query", sql: ran.sql } : null}
+          disabled={busy}
+        />
         <div className="ml-auto flex items-center gap-2">
           {transaction === "idle" ? (
             <Button

@@ -2,7 +2,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 
 import type {
   ChangeSet,
@@ -203,4 +203,14 @@ export const guardWindowClose = (blocked: () => boolean, ask: (close: () => void
 export const pickCellFile = () => invoke<number[] | null>("pick_cell_file");
 
 /** Native file picker. Null if dismissed. */
-export const pickFile = (title: string) => open({ title, multiple: false, directory: false });
+export const pickFile = (title: string, extensions?: string[]) =>
+  open({
+    title,
+    multiple: false,
+    directory: false,
+    ...(extensions && { filters: [{ name: extensions.join(", "), extensions }] }),
+  });
+
+/** Native dialog to name a new file. Null if dismissed. */
+export const saveFile = (defaultPath: string, extension: string) =>
+  save({ defaultPath, filters: [{ name: extension, extensions: [extension] }] });

@@ -11,6 +11,10 @@ import {
   commitTransaction,
   describeTable,
   execute,
+  exportRows,
+  saveFile,
+  type ExportFormat,
+  type ExportSource,
   rollbackTransaction,
   transactionState,
   openSession,
@@ -80,6 +84,8 @@ export type Tab = {
   page: Page | null;
   /** The operation loading a page, to cancel it. */
   loading: string | null;
+  /** Whether what is loading is an export, which nothing else may cancel. */
+  exporting: boolean;
   error: string | null;
   structure: Load<Details> | null;
 };
@@ -118,6 +124,8 @@ type State = {
   /** Runs `action`, asking first if a tab it affects has pending changes. */
   guard: (affects: (tab: Tab) => boolean, action: () => void) => void;
   show: (id: string, view: Tab["view"]) => void;
+  /** Writes every row to a file the user names. */
+  exportRows: (id: string, source: ExportSource, format: ExportFormat) => Promise<void>;
   describe: (id: string) => Promise<void>;
 };
 
@@ -171,6 +179,7 @@ const blank = (connection: ConnectionId): Tab => ({
   session: null,
   page: null,
   loading: null,
+  exporting: false,
   error: null,
   structure: null,
 });
@@ -415,6 +424,10 @@ export const useTabs = create<State>()((set, get) => {
       const tab = find(id);
       // Without a session, cancelling would abort the connection being opened.
       if (!tab?.session || !tab.page || refuse(tab)) return;
+      if (tab.exporting) {
+        toast.warning("Wait for the export to finish, or cancel it.");
+        return;
+      }
       if (tab.loading) void cancelOperation(tab.loading);
       patch(id, {
         query: { ...tab.query, ...change },
@@ -500,6 +513,31 @@ export const useTabs = create<State>()((set, get) => {
       const loses = get().tabs.some((tab) => affects(tab) && hasUnsaved(tab));
       if (loses) set({ discarding: action });
       else action();
+    },
+
+    exportRows: async (id, source, format) => {
+      try {
+        const name = find(id)?.table?.name ?? "query";
+        const path = await saveFile(`${name}.${format}`, format);
+        const tab = find(id);
+        if (!path || !tab?.session || tab.loading) return;
+        const operation = crypto.randomUUID();
+        patch(id, { loading: operation, exporting: true });
+        try {
+          const count = await exportRows({
+            operation,
+            session: tab.session,
+            source,
+            format,
+            path,
+          });
+          toast.success(`${count} rows exported`);
+        } finally {
+          patch(id, { loading: null, exporting: false });
+        }
+      } catch (error) {
+        toast.error(errorMessage(error));
+      }
     },
 
     show: (id, view) => {
