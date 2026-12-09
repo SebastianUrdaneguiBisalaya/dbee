@@ -50,6 +50,7 @@ pub fn run() -> tauri::Result<()> {
             session::close_session,
             sql::execute,
             sql::query_table,
+            sql::count_table,
             sql::export_rows,
             sql::import_csv,
             sql::csv_sample,

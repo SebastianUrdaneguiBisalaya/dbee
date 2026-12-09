@@ -89,6 +89,15 @@ pub trait SqlDriver: Driver {
         context: &ExecutionContext,
     ) -> Result<ResultPage>;
 
+    /// Counts the rows of a table that match the filters of `query`. Kept apart
+    /// from [`SqlDriver::query_table`] so a slow count never delays the rows.
+    ///
+    /// # Errors
+    ///
+    /// See [`TableQuery::plan_count`]; also fails if the query is cancelled or
+    /// times out.
+    async fn count_table(&self, query: &TableQuery, context: &ExecutionContext) -> Result<u64>;
+
     /// Writes every row of `source` to the file at `path`, streaming them, and
     /// returns how many. Large exports need a context without a time limit.
     ///

@@ -3,7 +3,7 @@
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::Value;
+use crate::{Error, Result, Value};
 
 /// A column of a result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -27,4 +27,23 @@ pub struct ResultPage {
     pub has_more: bool,
     /// Rows changed by a write statement.
     pub rows_affected: Option<u64>,
+}
+
+impl ResultPage {
+    /// The number in the only cell of a `COUNT(*)` result.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidInput`] if the result is not one non-negative
+    /// integer.
+    pub fn into_count(self) -> Result<u64> {
+        match self.rows.first().and_then(|row| row.first()) {
+            Some(Value::Int(count)) => u64::try_from(*count).ok(),
+            Some(Value::Decimal(count)) => count.parse().ok(),
+            _ => None,
+        }
+        .ok_or_else(|| Error::InvalidInput {
+            message: "the count returned no number".into(),
+        })
+    }
 }

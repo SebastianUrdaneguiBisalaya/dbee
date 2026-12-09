@@ -17,6 +17,7 @@
     "allow-close-session",
     "allow-execute",
     "allow-query-table",
+    "allow-count-table",
     "allow-export-rows",
     "allow-import-csv",
     "allow-csv-sample",

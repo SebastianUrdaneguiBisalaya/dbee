@@ -177,6 +177,40 @@ pub struct PostgresDriver {
 }
 
 impl PostgresDriver {
+    /// Runs a generated read-only query and reads one page of it.
+    async fn select_plan(
+        &self,
+        plan: &PlannedStatement,
+        page: PageRequest,
+        context: &ExecutionContext,
+    ) -> Result<ResultPage> {
+        let guard = self.client(context).await?;
+        let client = open(&guard)?;
+        // Describes the columns of the result.
+        let statement = self
+            .supervise(&guard, context, client.prepare(&plan.sql))
+            .await?;
+        let setup = ExecutionContext::default();
+        let scope = self
+            .supervise(&guard, &setup, execute::begin(client))
+            .await?;
+        let outcome = self
+            .supervise(
+                &guard,
+                context,
+                execute::select(client, plan, &statement, page),
+            )
+            .await;
+        let mut ended = execute::end(client, scope, outcome.is_ok()).await;
+        // A late cancellation can hit the clean-up instead of the query.
+        if ended.is_err() && outcome.is_err() {
+            ended = execute::end(client, scope, false).await;
+        }
+        let result = outcome?;
+        ended.map_err(query_error)?;
+        Ok(result)
+    }
+
     /// Lists the databases that accept connections. Exploring another one needs
     /// a session connected to it.
     ///
@@ -460,31 +494,15 @@ impl SqlDriver for PostgresDriver {
     ) -> Result<ResultPage> {
         let structure = self.describe_table(&query.table, context).await?;
         let plan = query.plan(&structure, self.dialect(), page)?;
-        let guard = self.client(context).await?;
-        let client = open(&guard)?;
-        // Describes the columns of the result.
-        let statement = self
-            .supervise(&guard, context, client.prepare(&plan.sql))
-            .await?;
-        let setup = ExecutionContext::default();
-        let scope = self
-            .supervise(&guard, &setup, execute::begin(client))
-            .await?;
-        let outcome = self
-            .supervise(
-                &guard,
-                context,
-                execute::select(client, &plan, &statement, page),
-            )
-            .await;
-        let mut ended = execute::end(client, scope, outcome.is_ok()).await;
-        // A late cancellation can hit the clean-up instead of the query.
-        if ended.is_err() && outcome.is_err() {
-            ended = execute::end(client, scope, false).await;
-        }
-        let result = outcome?;
-        ended.map_err(query_error)?;
-        Ok(result)
+        self.select_plan(&plan, page, context).await
+    }
+
+    async fn count_table(&self, query: &TableQuery, context: &ExecutionContext) -> Result<u64> {
+        let structure = self.describe_table(&query.table, context).await?;
+        let plan = query.plan_count(&structure, self.dialect())?;
+        self.select_plan(&plan, PageRequest::new(0, 1), context)
+            .await?
+            .into_count()
     }
 
     async fn export(
@@ -1399,6 +1417,13 @@ mod tests {
         either.mode = MatchMode::Any;
         let matched = driver.query_table(&either, page, &context).await.unwrap();
         assert_eq!(matched.rows.len(), 2);
+
+        let ten = query(vec![("n", Condition::Equals(text("10")))]);
+        assert_eq!(driver.count_table(&ten, &context).await.unwrap(), 2);
+        assert_eq!(
+            driver.count_table(&query(vec![]), &context).await.unwrap(),
+            3
+        );
 
         let first = driver
             .query_table(&query(vec![]), PageRequest::new(0, 2), &context)

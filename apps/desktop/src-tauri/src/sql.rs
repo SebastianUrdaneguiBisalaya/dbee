@@ -55,10 +55,12 @@ pub(crate) enum ResultEvent {
     Done {
         has_more: bool,
         rows_affected: Option<u64>,
+        /// From the call to the last row, in milliseconds.
+        duration_ms: u64,
     },
 }
 
-fn events(page: ResultPage) -> impl Iterator<Item = ResultEvent> {
+fn events(page: ResultPage, duration_ms: u64) -> impl Iterator<Item = ResultEvent> {
     let mut rows = page.rows.into_iter();
     let chunks = std::iter::from_fn(move || {
         let chunk: Vec<_> = rows.by_ref().take(CHUNK).collect();
@@ -71,11 +73,14 @@ fn events(page: ResultPage) -> impl Iterator<Item = ResultEvent> {
     .chain(std::iter::once(ResultEvent::Done {
         has_more: page.has_more,
         rows_affected: page.rows_affected,
+        duration_ms,
     }))
 }
 
-fn send(channel: &Channel<ResultEvent>, page: ResultPage) -> Result<()> {
-    events(page).try_for_each(|event| {
+// The time the user waited, so it includes reaching the database.
+fn send(channel: &Channel<ResultEvent>, page: ResultPage, started: Instant) -> Result<()> {
+    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    events(page, duration_ms).try_for_each(|event| {
         channel.send(event).map_err(|error| Error::Connection {
             message: error.to_string(),
         })
@@ -104,7 +109,7 @@ pub(crate) async fn execute(
     if page.offset() == 0 && !matches!(outcome, Err(Error::Unconfirmed { .. })) {
         record(&state, &session, sql, started, outcome.is_ok()).await;
     }
-    send(&on_result, outcome?)
+    send(&on_result, outcome?, started)
 }
 
 #[tauri::command]
@@ -119,10 +124,25 @@ pub(crate) async fn query_table(
     let session = state.session(&session)?;
     let running = state.begin(&operation, session.settings.query_context());
     let driver = session.database.sql()?;
+    let started = Instant::now();
     send(
         &on_result,
         driver.query_table(&query, page, &running.context).await?,
+        started,
     )
+}
+
+#[tauri::command]
+pub(crate) async fn count_table(
+    state: State<'_, AppState>,
+    operation: String,
+    session: String,
+    query: TableQuery,
+) -> Result<u64> {
+    let session = state.session(&session)?;
+    let running = state.begin(&operation, session.settings.query_context());
+    let driver = session.database.sql()?;
+    driver.count_table(&query, &running.context).await
 }
 
 // Exports and imports take as long as the data needs, but can be cancelled.
@@ -418,7 +438,7 @@ mod tests {
             has_more: true,
             ..ResultPage::default()
         };
-        let sizes: Vec<_> = events(page)
+        let sizes: Vec<_> = events(page, 0)
             .filter_map(|event| match event {
                 ResultEvent::Rows { rows } => Some(rows.len()),
                 _ => None,

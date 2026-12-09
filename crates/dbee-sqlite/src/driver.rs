@@ -84,6 +84,18 @@ impl SqlDriver for SqliteDriver {
             .await
     }
 
+    async fn count_table(&self, query: &TableQuery, context: &ExecutionContext) -> Result<u64> {
+        let structure = self.describe_table(&query.table, context).await?;
+        let plan = query.plan_count(&structure, self.dialect())?;
+        let page = PageRequest::new(0, 1);
+        self.worker
+            .run(context, move |connection| {
+                execute::select(connection, &plan, page)
+            })
+            .await?
+            .into_count()
+    }
+
     async fn export(
         &self,
         source: &ExportSource,
@@ -719,6 +731,37 @@ mod tests {
             .unwrap();
         driver.rollback(&context).await.unwrap();
         assert_eq!(run(&driver, total, page).await.rows[0], [Value::Int(16)]);
+    }
+
+    #[tokio::test]
+    async fn counts_the_rows_that_match() {
+        use dbee_core::{Condition, Filter, MatchMode, TableQuery};
+
+        let driver = driver(
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER);
+             INSERT INTO t VALUES (1, 5), (2, 10), (3, 10), (4, NULL)",
+        );
+        let context = ExecutionContext::default();
+        let count = async |filters: Vec<Filter>| {
+            let query = TableQuery {
+                table: table("t"),
+                filters,
+                mode: MatchMode::All,
+                sort: Vec::new(),
+            };
+            driver.count_table(&query, &context).await
+        };
+        assert_eq!(count(vec![]).await.unwrap(), 4);
+        let ten = Filter {
+            column: "n".into(),
+            condition: Condition::Equals(Value::Text("10".into())),
+        };
+        assert_eq!(count(vec![ten]).await.unwrap(), 2);
+        let unknown = Filter {
+            column: "nope".into(),
+            condition: Condition::IsNull,
+        };
+        assert!(count(vec![unknown]).await.is_err());
     }
 
     #[tokio::test]
