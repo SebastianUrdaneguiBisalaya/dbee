@@ -29,7 +29,7 @@ export default async function Page({ searchParams }: Props) {
       <main>
         <Hero hero={t.hero} />
         <Anatomy anatomy={t.anatomy} />
-        <Window window={t.window} />
+        <Window window={t.window} locale={lang} />
         <Engines />
         <Limits limits={t.limits} />
         <Download cta={t.cta} footer={t.footer} />

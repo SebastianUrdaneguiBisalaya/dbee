@@ -6,6 +6,8 @@ export const app: Messages["desktop"]["app"] = {
     search: "Buscar",
     history: "Historial",
     theme: "Cambiar tema",
+    language: "Cambiar idioma",
+    otherLanguage: "English",
     updates: "Buscar actualizaciones",
     shortcuts: "Atajos de teclado",
     settings: "Ajustes",

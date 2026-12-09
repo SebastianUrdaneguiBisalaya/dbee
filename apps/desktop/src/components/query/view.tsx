@@ -53,7 +53,14 @@ import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 import { cancelOperation, metadata as loadMetadata, type Metadata } from "../../ipc";
 import { useConnections } from "../../stores/connections";
 import { useMessages } from "../../stores/locale";
-import { showsStatement, useTabs, type QueryState, type Split, type Tab } from "../../stores/tabs";
+import {
+  showsStatement,
+  tabTitle,
+  useTabs,
+  type QueryState,
+  type Split,
+  type Tab,
+} from "../../stores/tabs";
 
 type QueryMessages = ReturnType<typeof useMessages>["query"];
 
@@ -244,7 +251,11 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
   };
 
   return (
-    <section ref={container} aria-label={editor.title} className="flex min-h-0 flex-1 flex-col">
+    <section
+      ref={container}
+      aria-label={tabTitle(tab, t.tabs.queryTitle)}
+      className="flex min-h-0 flex-1 flex-col"
+    >
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
         <Button size="sm" disabled={busy} onClick={execute} title={q.runHint}>
           <Play data-icon="inline-start" />

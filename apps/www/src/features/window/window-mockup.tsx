@@ -17,6 +17,7 @@ import {
   Eye,
   History,
   KeyRound,
+  Languages,
   Layers,
   Link,
   ListFilter,
@@ -40,6 +41,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { getMessages, type Locale, type Messages } from "@dbee/i18n";
 import { Badge } from "@dbee/ui/components/badge";
 import { Button } from "@dbee/ui/components/button";
 import { Input } from "@dbee/ui/components/input";
@@ -53,6 +55,9 @@ import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 import { cn } from "@dbee/ui/lib/utils";
 
 const COLUMN_WIDTH = 180;
+
+/** The copy of the app, in the language of the page. */
+type Copy = { t: Messages["desktop"] };
 
 const columns = ["id", "customer", "email", "status", "total", "created_at"];
 
@@ -95,9 +100,16 @@ const rows: Row[] = [
 const focus =
   "outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset";
 
-function Header() {
+function Header({ t }: Copy) {
+  const { header } = t.app;
   return (
     <header className="flex h-11 shrink-0 items-center gap-2 border-b pr-2.5 pl-4">
+      {/* The window buttons of macOS, where the app leaves room for them. */}
+      <div className="flex w-20 shrink-0 items-center gap-2">
+        <span className="size-3 rounded-full bg-[#ff5f57]" />
+        <span className="size-3 rounded-full bg-[#febc2e]" />
+        <span className="size-3 rounded-full bg-[#28c840]" />
+      </div>
       <img src="/dbee-logo.png" alt="" className="size-5" />
       <span className="font-heading text-sm font-semibold">dbee</span>
       <div className="flex-1" />
@@ -111,36 +123,39 @@ function Header() {
         variant="secondary"
         size="sm"
         className="w-44 justify-start text-muted-foreground"
-        aria-label="Search"
+        aria-label={header.search}
       >
         <Search data-icon="inline-start" />
         <Kbd>⌘K</Kbd>
       </Button>
-      <Button variant="ghost" size="icon-sm" aria-label="History">
+      <Button variant="ghost" size="icon-sm" aria-label={header.history}>
         <History />
       </Button>
-      <Button variant="ghost" size="icon-sm" aria-label="Switch theme">
+      <Button variant="ghost" size="icon-sm" aria-label={header.theme}>
         <Sun />
       </Button>
-      <Button variant="ghost" size="icon-sm" aria-label="Check for updates">
+      <Button variant="ghost" size="icon-sm" aria-label={header.language}>
+        <Languages />
+      </Button>
+      <Button variant="ghost" size="icon-sm" aria-label={header.updates}>
         <CircleArrowUp />
       </Button>
-      <Button variant="ghost" size="icon-sm" aria-label="Keyboard shortcuts">
+      <Button variant="ghost" size="icon-sm" aria-label={header.shortcuts}>
         <CircleQuestionMark />
       </Button>
-      <Button variant="ghost" size="icon-sm" aria-label="Settings" disabled>
+      <Button variant="ghost" size="icon-sm" aria-label={header.settings} disabled>
         <Settings />
       </Button>
     </header>
   );
 }
 
-function Rail() {
+function Rail({ t }: Copy) {
   const item =
     "relative flex size-10 shrink-0 items-center justify-center rounded-lg border border-transparent";
   return (
     <nav
-      aria-label="Connections"
+      aria-label={t.connections.rail}
       className="flex w-14 shrink-0 flex-col items-center gap-2 border-r bg-sidebar py-2"
     >
       <div className={cn(item, "border-border bg-muted")}>
@@ -154,7 +169,7 @@ function Rail() {
       <div className={item}>
         <Redis className="size-5 opacity-50 grayscale" aria-hidden />
       </div>
-      <Button variant="outline" size="icon-lg" aria-label="New connection">
+      <Button variant="outline" size="icon-lg" aria-label={t.common.newConnection}>
         <Plus />
       </Button>
     </nav>
@@ -235,13 +250,14 @@ function Section({ title, children }: { title: string; children?: ReactNode }) {
   );
 }
 
-function StructurePanel() {
+function StructurePanel({ t }: Copy) {
   const line = "flex items-center gap-2 px-3 py-0.5 text-xs";
+  const copy = t.schema.structure;
   return (
-    <section aria-label="Structure" className="flex flex-col border-t pb-2">
-      <h2 className="px-3 pt-2 text-sm font-medium">Structure</h2>
+    <section aria-label={copy.title} className="flex flex-col border-t pb-2">
+      <h2 className="px-3 pt-2 text-sm font-medium">{copy.title}</h2>
       <p className="px-3 pb-1 text-xs text-muted-foreground">orders</p>
-      <Section title={`Columns (${structure.length})`}>
+      <Section title={copy.columns(structure.length)}>
         {structure.map(({ name, type, key }) => {
           const Icon = key === "primary" ? KeyRound : key === "foreign" ? Link : null;
           return (
@@ -255,17 +271,18 @@ function StructurePanel() {
           );
         })}
       </Section>
-      <Section title="Indexes (2)" />
-      <Section title="Relations (2)" />
+      <Section title={copy.indexes(2)} />
+      <Section title={copy.relations(2)} />
     </section>
   );
 }
 
-function Sidebar() {
+function Sidebar({ t }: Copy) {
+  const { sidebar } = t.schema;
   return (
-    <aside aria-label="Database" className="flex w-64 shrink-0 flex-col border-r bg-sidebar">
+    <aside aria-label={sidebar.title} className="flex w-64 shrink-0 flex-col border-r bg-sidebar">
       <div className="flex flex-col gap-2 px-2 pt-3">
-        <h2 className="px-1 text-sm font-medium">Database</h2>
+        <h2 className="px-1 text-sm font-medium">{sidebar.title}</h2>
         <Button variant="outline" size="sm" className="w-full justify-start">
           <Layers data-icon="inline-start" />
           <span className="truncate">public</span>
@@ -273,17 +290,17 @@ function Sidebar() {
         </Button>
       </div>
       <div className="flex gap-1 border-b p-2">
-        <Input type="search" aria-label="Search tables and views" placeholder="Search…" />
-        <Button variant="ghost" size="icon" aria-label="Refresh">
+        <Input type="search" aria-label={sidebar.searchLabel} placeholder={sidebar.search} />
+        <Button variant="ghost" size="icon" aria-label={sidebar.refresh}>
           <RefreshCw />
         </Button>
       </div>
       <Tree />
       <Label className="border-t p-3">
         <Switch size="sm" checked />
-        System schemas
+        {sidebar.system}
       </Label>
-      <StructurePanel />
+      <StructurePanel t={t} />
     </aside>
   );
 }
@@ -311,11 +328,14 @@ function Tab({
   );
 }
 
-function Tabs() {
+function Tabs({ t }: Copy) {
   return (
-    <nav aria-label="Tabs" className="flex shrink-0 overflow-x-auto border-b bg-sidebar">
+    <nav
+      aria-label={t.tabs.bar.label}
+      className="flex shrink-0 overflow-x-auto border-b bg-sidebar"
+    >
       <Tab icon={Table2} title="orders" active unsaved />
-      <Tab icon={Play} title="Query 1" />
+      <Tab icon={Play} title={t.tabs.queryTitle(1)} />
       <Tab icon={Eye} title="monthly_revenue" />
       <span className={cn("shrink-0 px-2 py-1.5 text-muted-foreground", focus)}>
         <Plus className="size-4" />
@@ -324,54 +344,55 @@ function Tabs() {
   );
 }
 
-function QueryToolbar() {
+function QueryToolbar({ t }: Copy) {
+  const { query } = t;
   return (
     <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5">
       <Button size="sm">
         <Play data-icon="inline-start" />
-        Run
+        {query.run}
         <Kbd className="bg-transparent text-current">⌘↵</Kbd>
       </Button>
       <Button variant="outline" size="sm" disabled>
         <Ban data-icon="inline-start" />
-        Cancel
+        {t.common.cancel}
       </Button>
       <Separator orientation="vertical" className="h-4" />
       <Button variant="ghost" size="sm" disabled>
         <Lock data-icon="inline-start" />
-        Begin
+        {query.begin}
       </Button>
       <Button variant="ghost" size="sm">
         <Check data-icon="inline-start" />
-        Commit
+        {query.commit}
       </Button>
       <Button variant="ghost" size="sm">
         <RotateCcw data-icon="inline-start" />
-        Rollback
+        {query.rollback}
       </Button>
       <Badge variant="secondary">
         <span className="size-1.5 rounded-full bg-primary" />
-        In transaction
+        {query.transaction.active}
       </Badge>
       <Button variant="outline" size="sm">
         <Timer data-icon="inline-start" />
-        30s (connection)
+        {query.connectionTimeout("30s")}
         <ChevronDown data-icon="inline-end" />
       </Button>
       <ToggleGroup
         size="sm"
         variant="outline"
-        aria-label="Layout"
+        aria-label={query.split.label}
         value={["both"]}
         className="ml-auto"
       >
-        <ToggleGroupItem value="editor" aria-label="Editor only">
+        <ToggleGroupItem value="editor" aria-label={query.split.editor}>
           <PanelTop />
         </ToggleGroupItem>
-        <ToggleGroupItem value="both" aria-label="Editor and rows">
+        <ToggleGroupItem value="both" aria-label={query.split.both}>
           <Rows2 />
         </ToggleGroupItem>
-        <ToggleGroupItem value="results" aria-label="Rows only">
+        <ToggleGroupItem value="results" aria-label={query.split.results}>
           <PanelBottom />
         </ToggleGroupItem>
       </ToggleGroup>
@@ -407,19 +428,20 @@ function Editor() {
   );
 }
 
-function TableHeader() {
+function TableHeader({ t }: Copy) {
+  const { view } = t.tabs;
   return (
     <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1">
       <h1 className="mr-auto truncate text-sm font-medium">public.orders</h1>
-      <ToggleGroup size="sm" aria-label="View" value={["data"]}>
-        <ToggleGroupItem value="data">Data</ToggleGroupItem>
-        <ToggleGroupItem value="structure">Structure</ToggleGroupItem>
+      <ToggleGroup size="sm" aria-label={view.label} value={["data"]}>
+        <ToggleGroupItem value="data">{view.data}</ToggleGroupItem>
+        <ToggleGroupItem value="structure">{view.structure}</ToggleGroupItem>
       </ToggleGroup>
       <Button variant="ghost" size="sm">
         <Plus data-icon="inline-start" />
-        Add row
+        {view.addRow}
       </Button>
-      <Button variant="ghost" size="icon-sm" aria-label="Refresh">
+      <Button variant="ghost" size="icon-sm" aria-label={view.refresh}>
         <RefreshCw />
       </Button>
     </div>
@@ -435,19 +457,20 @@ function Chip({ label }: { label: string }) {
   );
 }
 
-function Filters() {
+function Filters({ t }: Copy) {
+  const { filters } = t.tabs;
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
       <ListFilter className="size-4 text-muted-foreground" />
       <Chip label="status ≠ void" />
       <Chip label="total > 50" />
-      <ToggleGroup size="sm" variant="outline" aria-label="Match" value={["all"]}>
-        <ToggleGroupItem value="all">Match all</ToggleGroupItem>
-        <ToggleGroupItem value="any">any</ToggleGroupItem>
+      <ToggleGroup size="sm" variant="outline" aria-label={filters.match} value={["all"]}>
+        <ToggleGroupItem value="all">{filters.matchAll}</ToggleGroupItem>
+        <ToggleGroupItem value="any">{filters.matchAny}</ToggleGroupItem>
       </ToggleGroup>
       <Button variant="outline" size="sm">
         <Plus data-icon="inline-start" />
-        Add filter
+        {filters.add}
       </Button>
       <Separator orientation="vertical" className="h-4" />
       <Button variant="outline" size="sm">
@@ -458,12 +481,12 @@ function Filters() {
       <div className="ml-auto flex items-center gap-2">
         <Button variant="outline" size="sm">
           <Download data-icon="inline-start" />
-          Export
+          {t.tabs.export.label}
           <ChevronDown data-icon="inline-end" />
         </Button>
         <Button variant="outline" size="sm">
           <Upload data-icon="inline-start" />
-          Import CSV
+          {t.tabs.import.button}
         </Button>
       </div>
     </div>
@@ -527,23 +550,25 @@ function Grid() {
   );
 }
 
-function Pending() {
+function Pending({ t }: Copy) {
+  const { changes } = t.tabs;
   return (
     <div className="flex shrink-0 items-center gap-2 border-t bg-primary/10 px-3 py-1 text-xs">
       <span className="size-2 shrink-0 rounded-full bg-primary" />
-      <span>3 pending changes</span>
+      <span>{changes.pending(3)}</span>
       <Button variant="ghost" size="xs" className="ml-auto">
-        Preview SQL
+        {changes.preview}
       </Button>
       <Button variant="ghost" size="xs">
-        Discard
+        {changes.discard}
       </Button>
-      <Button size="xs">Commit</Button>
+      <Button size="xs">{changes.commit}</Button>
     </div>
   );
 }
 
-function StatusBar() {
+function StatusBar({ t }: Copy) {
+  const { status } = t.app;
   return (
     <footer className="flex h-9 shrink-0 items-center gap-3 border-t bg-sidebar px-3 text-xs text-muted-foreground">
       <span className="flex items-center gap-1">
@@ -551,31 +576,31 @@ function StatusBar() {
         TLS
       </span>
       <Separator orientation="vertical" className="h-4" />
-      <span className="tabular-nums">500 rows · 24 ms</span>
+      <span className="tabular-nums">{status.rows(500, "500")} · 24 ms</span>
       <div className="flex flex-1 justify-center">
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon-xs" aria-label="First page" disabled>
+          <Button variant="ghost" size="icon-xs" aria-label={status.first} disabled>
             <ChevronsLeft />
           </Button>
-          <Button variant="ghost" size="icon-xs" aria-label="Previous page" disabled>
+          <Button variant="ghost" size="icon-xs" aria-label={status.previous} disabled>
             <ChevronLeft />
           </Button>
           <span className="min-w-12 text-center tabular-nums">1 / 25</span>
-          <Button variant="ghost" size="icon-xs" aria-label="Next page">
+          <Button variant="ghost" size="icon-xs" aria-label={status.next}>
             <ChevronRight />
           </Button>
-          <Button variant="ghost" size="icon-xs" aria-label="Last page">
+          <Button variant="ghost" size="icon-xs" aria-label={status.last}>
             <ChevronsRight />
           </Button>
         </div>
       </div>
       <Button variant="ghost" size="xs" className="text-muted-foreground">
-        Schema: <span className="text-foreground">public</span>
+        {t.schema.picker.label} <span className="text-foreground">public</span>
         <ChevronsUpDown data-icon="inline-end" />
       </Button>
       <Label className="gap-1.5 text-xs font-normal text-muted-foreground">
         <History className="size-3.5" />
-        History
+        {status.history}
         <Switch size="sm" />
       </Label>
     </footer>
@@ -584,31 +609,34 @@ function StatusBar() {
 
 /**
  * The app window, composed from the same UI components and classes as `apps/desktop`, with fixed
- * sample data. It is a picture: not focusable and hidden from assistive technology.
+ * sample data and the app's own copy in `locale`. It is a picture: not focusable and hidden from
+ * assistive technology.
  */
-export function WindowMockup() {
+export function WindowMockup({ locale }: { locale: Locale }) {
+  // Resolved here: the copy has functions, which cannot be passed from the server.
+  const t = getMessages(locale).desktop;
   return (
     <div className="overflow-x-auto rounded-xl border bg-background shadow-2xl">
       <div aria-hidden inert className="flex h-[760px] min-w-[1180px] flex-col overflow-hidden">
-        <Header />
+        <Header t={t} />
         <div className="flex min-h-0 flex-1">
-          <Rail />
-          <Sidebar />
+          <Rail t={t} />
+          <Sidebar t={t} />
           <main className="flex min-w-0 flex-1 flex-col">
-            <Tabs />
+            <Tabs t={t} />
             <section className="flex min-h-0 flex-1 flex-col">
-              <QueryToolbar />
+              <QueryToolbar t={t} />
               <Editor />
               {/* The handle between the editor and the rows, with its grip. */}
               <div className="relative flex h-px shrink-0 items-center justify-center bg-border">
                 <div className="z-10 h-1 w-6 rounded-lg bg-border" />
               </div>
-              <TableHeader />
-              <Filters />
+              <TableHeader t={t} />
+              <Filters t={t} />
               <Grid />
-              <Pending />
+              <Pending t={t} />
             </section>
-            <StatusBar />
+            <StatusBar t={t} />
           </main>
         </div>
       </div>
