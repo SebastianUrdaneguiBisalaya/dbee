@@ -37,7 +37,7 @@ export function Support({ support }: { support: Copy }) {
   );
 }
 
-/** One cell: a check, a dash, nothing when it does not apply, or a short note. */
+/** One cell: a check, a dash for no, a long dash when it does not apply, or a short note. */
 function Cell({ value, copy }: { value: boolean | string | null; copy: Copy }) {
   const cell = "px-4 py-2.5";
   if (value === true) {
@@ -56,7 +56,8 @@ function Cell({ value, copy }: { value: boolean | string | null; copy: Copy }) {
   }
   if (value === null) {
     return (
-      <td className={cell}>
+      <td className={`${cell} text-muted-foreground/60`}>
+        <span aria-hidden>—</span>
         <span className="sr-only">{copy.notApplicable}</span>
       </td>
     );
