@@ -1,6 +1,7 @@
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
 
 import { fullName, Structure } from "#components/schema/structure";
+import { PendingChanges } from "#components/tabs/changes";
 import { Filters } from "#components/tabs/filters";
 import { Grid } from "#components/tabs/grid";
 import { Button } from "@dbee/ui/components/button";
@@ -8,13 +9,15 @@ import { Spinner } from "@dbee/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 
 import { cancelOperation } from "../../ipc";
-import { PAGE_SIZE, useTabs, type Tab } from "../../stores/tabs";
+import { useConnections } from "../../stores/connections";
+import { isDirty, PAGE_SIZE, useTabs, type Tab } from "../../stores/tabs";
 
 function Pagination({ tab }: { tab: Tab }) {
   const load = useTabs((state) => state.load);
   const { id, page, loading } = tab;
   const offset = page?.offset ?? 0;
   const count = page?.rows.length ?? 0;
+  const blocked = loading !== null || isDirty(tab);
 
   return (
     <footer className="flex shrink-0 items-center gap-2 border-t px-3 py-1 text-xs text-muted-foreground">
@@ -33,7 +36,7 @@ function Pagination({ tab }: { tab: Tab }) {
         className="ml-auto"
         aria-label="Previous page"
         title="Previous page"
-        disabled={loading !== null || offset === 0}
+        disabled={blocked || offset === 0}
         onClick={() => void load(id, Math.max(0, offset - PAGE_SIZE))}
       >
         <ChevronLeft />
@@ -43,7 +46,7 @@ function Pagination({ tab }: { tab: Tab }) {
         size="icon-xs"
         aria-label="Next page"
         title="Next page"
-        disabled={loading !== null || !page?.hasMore}
+        disabled={blocked || !page?.hasMore}
         onClick={() => void load(id, offset + PAGE_SIZE)}
       >
         <ChevronRight />
@@ -58,7 +61,15 @@ export function TabView({ tab }: { tab: Tab }) {
   const show = useTabs((state) => state.show);
   const describe = useTabs((state) => state.describe);
   const toggleSort = useTabs((state) => state.toggleSort);
-  const { id, table, view, session, query, page, error, structure } = tab;
+  const setCell = useTabs((state) => state.setCell);
+  const toggleDelete = useTabs((state) => state.toggleDelete);
+  const addRow = useTabs((state) => state.addRow);
+  const readOnly = useConnections(
+    (state) => state.connections.find(({ id }) => id === tab.connection)?.readOnly ?? true,
+  );
+  const { id, table, kind, view, session, query, page, pending, loading, error, structure } = tab;
+  const dirty = isDirty(tab);
+  const canEdit = !readOnly && kind === "table" && session !== null && page !== null;
 
   const refresh = () => {
     if (view === "structure") void describe(id);
@@ -82,9 +93,16 @@ export function TabView({ tab }: { tab: Tab }) {
             Structure
           </ToggleGroupItem>
         </ToggleGroup>
+        {canEdit && view === "data" && (
+          <Button variant="ghost" size="sm" disabled={loading !== null} onClick={() => addRow(id)}>
+            <Plus data-icon="inline-start" />
+            Add row
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon-sm"
+          disabled={view === "data" && dirty}
           aria-label="Refresh"
           title="Refresh"
           onClick={refresh}
@@ -96,11 +114,19 @@ export function TabView({ tab }: { tab: Tab }) {
         <Structure key={id} structure={structure} retry={() => void describe(id)} />
       ) : (
         <>
-          <Filters tab={tab} />
+          {/* Filtering would move the rows that have pending changes. */}
+          <fieldset disabled={dirty} className="contents">
+            <Filters tab={tab} />
+          </fieldset>
+          {canEdit && !tab.key && !loading && (
+            <p className="border-b px-3 py-1 text-xs text-muted-foreground">
+              Without a primary key or unique index, rows can only be added.
+            </p>
+          )}
           {error && (
             <div className="flex items-center gap-2 border-b px-3 py-2 text-sm">
               <p className="mr-auto text-destructive select-text">{error}</p>
-              <Button size="sm" variant="outline" onClick={refresh}>
+              <Button size="sm" variant="outline" disabled={dirty} onClick={refresh}>
                 Retry
               </Button>
             </div>
@@ -111,10 +137,21 @@ export function TabView({ tab }: { tab: Tab }) {
               page={page}
               sort={query.sort}
               onSort={(column, additive) => toggleSort(id, column, additive)}
+              editing={
+                canEdit
+                  ? {
+                      pending,
+                      identified: tab.key !== null,
+                      setCell: (row, column, value) => setCell(id, row, column, value),
+                      toggleDelete: (row) => toggleDelete(id, row),
+                    }
+                  : undefined
+              }
             />
           ) : (
             <div className="flex-1" />
           )}
+          <PendingChanges key={id} tab={tab} />
           <Pagination tab={tab} />
         </>
       )}

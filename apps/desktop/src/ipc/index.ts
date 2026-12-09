@@ -147,6 +147,10 @@ export const describeTable = (args: Call & { table: TableRef }) =>
 export const referencingKeys = (args: Call & { table: TableRef }) =>
   invoke<ReferencingKey[]>("referencing_keys", args);
 
+/** Columns that identify a row, or null if rows can only be inserted. */
+export const rowKey = (args: Call & { table: TableRef }) =>
+  invoke<string[] | null>("row_key", args);
+
 /** Names to autocomplete, cached by the session unless `refresh`. */
 export const metadata = (args: Call & { refresh: boolean }) => invoke<Metadata>("metadata", args);
 

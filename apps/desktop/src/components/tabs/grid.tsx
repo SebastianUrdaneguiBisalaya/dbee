@@ -1,24 +1,24 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 
+import { Cell } from "#components/tabs/cell";
+import { countChanges, type Pending } from "#lib/changes";
 import { cn } from "@dbee/ui/lib/utils";
 
 import type { Sort, Value } from "../../ipc";
-import type { Page } from "../../stores/tabs";
+import type { Page, RowRef } from "../../stores/tabs";
 
 const ROW_HEIGHT = 28;
 const COLUMN_WIDTH = 180;
-// Longer values are cut, so a huge one cannot freeze the layout.
-const MAX_TEXT = 1000;
+const GUTTER_WIDTH = 36;
 
-const text = (value: Value) => {
-  if (value.type === "null") return "NULL";
-  if (value.type === "bytes") {
-    const hex = value.value.slice(0, 32).map((byte) => byte.toString(16).padStart(2, "0"));
-    return `\\x${hex.join("")}${value.value.length > 32 ? "…" : ""}`;
-  }
-  return String(value.value).slice(0, MAX_TEXT);
+export type Editing = {
+  pending: Pending;
+  /** Whether loaded rows can be identified, so changed and deleted. */
+  identified: boolean;
+  setCell: (row: RowRef, column: string, value: Value | undefined) => void;
+  toggleDelete: (row: RowRef) => void;
 };
 
 /** One page of rows. Only the cells in sight are rendered. */
@@ -26,17 +26,24 @@ export function Grid({
   page,
   sort,
   onSort,
+  editing,
 }: {
   page: Page;
   sort: Sort[];
   onSort: (column: string, additive: boolean) => void;
+  /** Missing when the rows cannot be edited. */
+  editing?: Editing | undefined;
 }) {
   const { columns, rows } = page;
+  // New rows come first.
+  const inserts = editing?.pending.inserts ?? [];
+  const count = inserts.length + rows.length;
+  const gutter = editing ? GUTTER_WIDTH : 0;
   const scroller = useRef<HTMLDivElement>(null);
   // The React Compiler is not used, so nothing memoizes what they return.
   // oxlint-disable-next-line react/incompatible-library
   const vertical = useVirtualizer({
-    count: rows.length,
+    count,
     getScrollElement: () => scroller.current,
     estimateSize: () => ROW_HEIGHT,
     scrollMargin: ROW_HEIGHT,
@@ -48,10 +55,11 @@ export function Grid({
     count: columns.length,
     getScrollElement: () => scroller.current,
     estimateSize: () => COLUMN_WIDTH,
+    paddingStart: gutter,
     overscan: 2,
   });
-  // Another page starts at its first row.
-  useEffect(() => scroller.current?.scrollTo({ top: 0 }), [page]);
+  // Another page, or a new row, is at the top.
+  useEffect(() => scroller.current?.scrollTo({ top: 0 }), [page, inserts.length]);
   const cells = horizontal.getVirtualItems();
 
   return (
@@ -63,7 +71,7 @@ export function Grid({
       className="min-h-0 flex-1 overflow-auto font-mono text-xs outline-none select-text focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
     >
       <table
-        aria-rowcount={rows.length + 1}
+        aria-rowcount={count + 1}
         aria-colcount={columns.length}
         className="relative block"
         style={{ width: horizontal.getTotalSize(), height: vertical.getTotalSize() + ROW_HEIGHT }}
@@ -89,6 +97,8 @@ export function Grid({
                     <button
                       type="button"
                       title={`${column.name} · ${column.typeName}. Shift to sort by several.`}
+                      // Sorting would move the rows that have pending changes.
+                      disabled={editing && countChanges(editing.pending) > 0}
                       onClick={(event) => onSort(column.name, event.shiftKey)}
                       className="flex size-full items-center gap-1 px-2 outline-none hover:bg-background/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
                     >
@@ -103,32 +113,62 @@ export function Grid({
           </tr>
         </thead>
         <tbody className="contents">
-          {vertical.getVirtualItems().map(({ index, start }) => (
-            <tr
-              key={index}
-              className="absolute inset-x-0 block border-b hover:bg-muted/50"
-              style={{ top: start, height: ROW_HEIGHT }}
-            >
-              {cells.map((cell) => {
-                const value = rows[index]?.[cell.index];
-                if (!value) return null;
-                const shown = text(value);
-                return (
+          {vertical.getVirtualItems().map(({ index, start }) => {
+            const inserted = inserts[index];
+            const position = index - inserts.length;
+            const row: RowRef = inserted
+              ? { type: "new", id: inserted.id }
+              : { type: "loaded", index: position };
+            const deleted = !inserted && editing?.pending.deletes.includes(position);
+            const changes = inserted ? inserted.values : editing?.pending.updates[position];
+            const canChange = editing && (inserted || (editing.identified && !deleted));
+            const removable = editing && (inserted || editing.identified);
+            return (
+              <tr
+                key={inserted?.id ?? position}
+                className={cn(
+                  "absolute inset-x-0 block border-b hover:bg-muted/50",
+                  inserted && "bg-primary/10",
+                  deleted && "bg-destructive/15 line-through",
+                )}
+                style={{ top: start, height: ROW_HEIGHT }}
+              >
+                {editing && (
                   <td
-                    key={cell.index}
-                    title={shown}
-                    className={cn(
-                      "absolute top-0 block h-full truncate border-r px-2 leading-7",
-                      value.type === "null" && "text-muted-foreground italic",
-                    )}
-                    style={{ left: cell.start, width: COLUMN_WIDTH }}
+                    className="sticky left-0 z-[5] flex h-full items-center justify-center border-r bg-background"
+                    style={{ width: GUTTER_WIDTH }}
                   >
-                    {shown}
+                    {removable && (
+                      <button
+                        type="button"
+                        aria-label={deleted ? "Keep row" : "Delete row"}
+                        title={deleted ? "Keep row" : "Delete row"}
+                        onClick={() => editing.toggleDelete(row)}
+                        className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                      >
+                        {deleted ? <Undo2 className="size-3" /> : <Trash2 className="size-3" />}
+                      </button>
+                    )}
                   </td>
-                );
-              })}
-            </tr>
-          ))}
+                )}
+                {cells.map((cell) => {
+                  const column = columns[cell.index]?.name;
+                  if (column === undefined) return null;
+                  return (
+                    <Cell
+                      // Another row in the same place must not keep the editor.
+                      key={column}
+                      original={inserted ? undefined : rows[position]?.[cell.index]}
+                      change={changes?.[column]}
+                      edit={canChange ? (value) => editing.setCell(row, column, value) : undefined}
+                      left={cell.start}
+                      width={COLUMN_WIDTH}
+                    />
+                  );
+                })}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
