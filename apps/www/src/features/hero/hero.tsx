@@ -7,7 +7,7 @@ import { buttonVariants } from "@dbee/ui/components/button";
 export function Hero({ hero }: { hero: Messages["landing"]["hero"] }) {
   return (
     <section className="mx-auto flex max-w-4xl flex-col items-center px-6 pt-24 pb-16 text-center">
-      <p className="font-mono text-xs text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {hero.status}{" "}
         <a
           href={license}
@@ -35,7 +35,7 @@ export function Hero({ hero }: { hero: Messages["landing"]["hero"] }) {
           {hero.source}
         </a>
       </div>
-      <p className="mt-4 font-mono text-xs text-muted-foreground">macOS · Windows · Linux</p>
+      <p className="mt-4 text-xs text-muted-foreground">macOS · Windows · Linux</p>
     </section>
   );
 }

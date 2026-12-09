@@ -79,7 +79,7 @@ export function DownloadMenu({ files }: { files: Files }) {
               >
                 <Download className="text-muted-foreground" />
                 {files[file.label]}
-                <span className="ml-auto font-mono text-xs text-muted-foreground">{file.ext}</span>
+                <span className="ml-auto text-xs text-muted-foreground">{file.ext}</span>
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>

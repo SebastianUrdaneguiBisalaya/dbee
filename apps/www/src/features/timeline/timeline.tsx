@@ -603,14 +603,12 @@ export function Timeline({
               <span className="size-[7px] rounded-full bg-primary" />
             </span>
             <div className={cn(flip ? "lg:order-2" : "lg:text-right")}>
-              <p className="font-mono text-xs text-muted-foreground">
-                {String(index + 1).padStart(2, "0")}
-              </p>
+              <p className="text-xs text-muted-foreground">{String(index + 1).padStart(2, "0")}</p>
               <h3 className="mt-2 font-heading text-3xl font-bold tracking-tight">{item.title}</h3>
               <p className="mt-3 text-muted-foreground lg:text-lg">{item.body}</p>
               <ul
                 className={cn(
-                  "mt-5 flex flex-wrap gap-2 font-mono text-xs text-muted-foreground",
+                  "mt-5 flex flex-wrap gap-2 text-xs text-muted-foreground",
                   !flip && "lg:justify-end",
                 )}
               >

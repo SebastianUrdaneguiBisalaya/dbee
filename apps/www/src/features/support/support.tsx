@@ -32,7 +32,7 @@ export function Support({ support }: { support: Copy }) {
           </tbody>
         </table>
       </div>
-      <p className="mt-3 font-mono text-xs text-muted-foreground">{support.redisTypes}</p>
+      <p className="mt-3 text-xs text-muted-foreground">{support.redisTypes}</p>
     </section>
   );
 }

@@ -27,7 +27,7 @@ export function LocaleSwitcher({ label }: { label: string }) {
           size="sm"
           aria-pressed={locale === lang}
           onClick={() => void setLang(locale)}
-          className="font-mono uppercase"
+          className="uppercase"
         >
           {locale}
         </Button>

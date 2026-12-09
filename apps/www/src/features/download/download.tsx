@@ -23,7 +23,7 @@ export function Download({
         <div className="mt-8">
           <DownloadMenu files={download.files} />
         </div>
-        <p className="mt-4 font-mono text-xs text-muted-foreground">
+        <p className="mt-4 text-xs text-muted-foreground">
           {download.status}{" "}
           <a
             href={releases}
@@ -35,7 +35,7 @@ export function Download({
           </a>
         </p>
       </div>
-      <footer className="mt-32 flex flex-wrap justify-between gap-4 border-t pt-6 font-mono text-xs text-muted-foreground">
+      <footer className="mt-32 flex flex-wrap justify-between gap-4 border-t pt-6 text-xs text-muted-foreground">
         <p>
           dbee ·{" "}
           <a
