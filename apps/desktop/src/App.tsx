@@ -9,11 +9,12 @@ import { Sidebar } from "#components/schema/sidebar";
 import { StatusBar } from "#components/status-bar";
 import { DiscardDialog } from "#components/tabs/discard";
 import { closeTab, dialogOpen, newQuery } from "#lib/actions";
-import { Toaster } from "@dbee/ui/components/sonner";
+import { toast, Toaster } from "@dbee/ui/components/sonner";
 
 import { guardWindowClose } from "./ipc";
 import { useConnections } from "./stores/connections";
 import { useHostKey } from "./stores/host-key";
+import { messages } from "./stores/locale";
 import { usePalette } from "./stores/palette";
 import { showShortcuts, toggleHistory, usePanels } from "./stores/panels";
 import { hasUnsaved, useTabs } from "./stores/tabs";
@@ -54,11 +55,16 @@ export function App() {
   const load = useConnections((state) => state.load);
   useEffect(() => void load(), [load]);
   useEffect(() => {
+    // Without the guard, closing loses unsaved changes silently, so the user is told.
     const listening = guardWindowClose(
       () => useTabs.getState().tabs.some(hasUnsaved),
       (close) => useTabs.setState({ discarding: close }),
-    );
-    return () => void listening.then((stop) => stop());
+    ).catch((error: unknown) => {
+      console.error(error);
+      toast.warning(messages().app.errors.closeGuard);
+      return null;
+    });
+    return () => void listening.then((stop) => stop?.());
   }, []);
   const theme = useTheme((state) => state.theme);
   const editing = useConnections((state) => state.editing !== null);
