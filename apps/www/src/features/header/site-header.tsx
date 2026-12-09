@@ -9,8 +9,8 @@ export function SiteHeader({ nav }: { nav: Messages["landing"]["nav"] }) {
   return (
     <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-6 px-6">
-        <a href="#top" className="flex items-center gap-2 font-heading font-bold">
-          <img src="/dbee-logo.png" alt="" className="size-5" />
+        <a href="#top" className="flex items-center gap-2.5 font-heading text-lg font-bold">
+          <img src="/dbee-logo.png" alt="" className="size-8" />
           dbee
         </a>
         <nav className="hidden items-center gap-6 text-sm text-muted-foreground md:flex">

@@ -15,7 +15,7 @@ export function Download({
   return (
     <section id="download" className="mx-auto max-w-6xl scroll-mt-20 px-6 pt-40 pb-10">
       <div className="flex flex-col items-center text-center">
-        <img src="/dbee-logo.png" alt="" className="size-20" />
+        <img src="/dbee-logo.png" alt="" className="size-28" />
         <h2 className="mt-6 font-heading text-4xl font-bold tracking-tight text-balance">
           {download.title}
         </h2>
