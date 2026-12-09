@@ -1,6 +1,7 @@
 // The only place that calls `invoke`. Commands reject with `Error`.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import type {
   ChangeSet,
@@ -172,3 +173,7 @@ export const setTtl = (args: Call & { key: Value; seconds: number | null }) =>
 /** Rejects with `unconfirmed` until a destructive command is sent as `confirmed`. */
 export const runCommand = (args: Call & { line: string; confirmed: boolean }) =>
   invoke<CommandReply>("run_command", args);
+
+/** Theme of the native window; null follows the system. */
+export const setWindowTheme = (theme: "light" | "dark" | null) =>
+  getCurrentWindow().setTheme(theme);

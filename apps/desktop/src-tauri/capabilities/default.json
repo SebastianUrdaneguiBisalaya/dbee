@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions of the main window: only dbee's own commands",
+  "description": "Permissions of the main window: dbee's own commands, window dragging and theme",
   "windows": ["main"],
   "permissions": [
     "allow-list-connections",
@@ -12,6 +12,9 @@
     "allow-test-connection",
     "allow-cancel-operation",
     "allow-list-history",
-    "allow-clear-history"
+    "allow-clear-history",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-set-theme",
+    "core:window:allow-start-dragging"
   ]
 }
