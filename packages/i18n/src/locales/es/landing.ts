@@ -50,6 +50,7 @@ export const landing: Messages["landing"] = {
         redis: "Consola de comandos",
       },
       { feature: "Cancelar una query en curso", postgres: true, sqlite: true, redis: true },
+      { feature: "Consultas guardadas", postgres: true, sqlite: true, redis: false },
       {
         feature: "Editar en sitio, revisar, confirmar",
         postgres: true,
@@ -80,7 +81,7 @@ export const landing: Messages["landing"] = {
       },
       {
         title: "Escribe, ejecuta, cancela",
-        body: "El editor completa tablas y columnas desde tu esquema. Cualquier sentencia se puede cancelar, cada conexión puede fijar un tiempo límite y las transacciones son explícitas.",
+        body: "El editor completa tablas y columnas desde tu esquema. Cualquier sentencia se puede cancelar, cada conexión puede fijar un tiempo límite y las transacciones son explícitas. Guarda una consulta con un nombre, con parámetros como :email, y ábrela de nuevo desde ⌘K.",
         facts: ["⌘↵", "Tiempo límite", "BEGIN · COMMIT · ROLLBACK"],
       },
       {
