@@ -9,7 +9,8 @@ use dbee_core::{
     TableStructure, TableSummary, TlsMode, TransactionState, Transport, Value,
 };
 use dbee_core::{
-    CsvImport, ExportFile, ExportFormat, ExportSource, ImportRows, PlannedStatement, TableQuery,
+    CsvImport, ExportFile, ExportFormat, ExportSource, ImportRows, PlannedStatement, SchemaDiagram,
+    TableQuery,
 };
 use futures_util::future::join_all;
 use secrecy::{ExposeSecret, SecretString};
@@ -704,6 +705,16 @@ impl SqlDriver for PostgresDriver {
         .await
     }
 
+    async fn diagram(
+        &self,
+        schema: Option<&str>,
+        context: &ExecutionContext,
+    ) -> Result<SchemaDiagram> {
+        let client = self.client(context).await?;
+        self.supervise(&client, context, schema::diagram(open(&client)?, schema))
+            .await
+    }
+
     async fn transaction_state(&self, context: &ExecutionContext) -> Result<TransactionState> {
         let client = self.client(context).await?;
         self.supervise(&client, context, execute::transaction_state(open(&client)?))
@@ -1030,6 +1041,117 @@ mod tests {
 
         let missing = driver.describe_table(&table("nope"), &context).await;
         assert!(matches!(missing, Err(Error::InvalidInput { .. })));
+        driver.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn diagram_reads_one_schema_and_its_relations() {
+        let driver = connect(TlsMode::Prefer, "dbee").await.unwrap();
+        let context = ExecutionContext::default();
+        driver
+            .client
+            .lock()
+            .await
+            .as_ref()
+            .unwrap()
+            .batch_execute(
+                r#"DROP SCHEMA IF EXISTS "Diagram", diagram_other CASCADE;
+                CREATE SCHEMA "Diagram";
+                CREATE SCHEMA diagram_other;
+                CREATE TABLE diagram_other.region (id int PRIMARY KEY);
+                CREATE TABLE "Diagram".author (
+                    id bigint, region int REFERENCES diagram_other.region, name text NOT NULL,
+                    PRIMARY KEY (region, id)
+                );
+                CREATE TABLE "Diagram"."Book" (
+                    id int PRIMARY KEY, a_region int, a_id bigint, parent int REFERENCES "Diagram"."Book",
+                    CONSTRAINT written_by FOREIGN KEY (a_region, a_id) REFERENCES "Diagram".author
+                );
+                CREATE TABLE "Diagram".sale (id int, at date, book int REFERENCES "Diagram"."Book")
+                    PARTITION BY RANGE (at);
+                CREATE TABLE "Diagram".sale_2026 PARTITION OF "Diagram".sale
+                    FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
+                CREATE VIEW "Diagram".names AS SELECT name FROM "Diagram".author;"#,
+            )
+            .await
+            .unwrap();
+
+        let diagram = driver.diagram(Some("Diagram"), &context).await.unwrap();
+        assert!(!diagram.truncated);
+        // Partitions are drawn through their parent.
+        let tables: Vec<_> = diagram
+            .tables
+            .iter()
+            .map(|table| (table.table.name.as_str(), table.kind))
+            .collect();
+        assert_eq!(
+            tables,
+            [
+                ("Book", TableKind::Table),
+                ("author", TableKind::Table),
+                ("names", TableKind::View),
+                ("sale", TableKind::Table),
+            ]
+        );
+        let author: Vec<_> = diagram.tables[1]
+            .columns
+            .iter()
+            .map(|c| {
+                (
+                    c.name.as_str(),
+                    c.type_name.as_str(),
+                    c.primary_key,
+                    c.nullable,
+                )
+            })
+            .collect();
+        assert_eq!(
+            author,
+            [
+                ("id", "bigint", true, false),
+                ("region", "integer", true, false),
+                ("name", "text", false, false),
+            ]
+        );
+
+        // The key into another schema cannot be drawn.
+        let relations: Vec<_> = diagram
+            .relations
+            .iter()
+            .map(|relation| {
+                (
+                    relation.table.name.as_str(),
+                    relation.columns.join(","),
+                    relation.referenced_table.name.as_str(),
+                    relation.referenced_columns.join(","),
+                )
+            })
+            .collect();
+        assert_eq!(
+            relations,
+            [
+                ("Book", "parent".into(), "Book", "id".into()),
+                ("Book", "a_region,a_id".into(), "author", "region,id".into()),
+                ("sale", "book".into(), "Book", "id".into()),
+            ]
+        );
+        assert!(
+            diagram
+                .relations
+                .iter()
+                .all(|relation| relation.table.schema.as_deref() == Some("Diagram"))
+        );
+
+        // Without a schema, the current one is read.
+        let public = driver.diagram(None, &context).await.unwrap();
+        assert_eq!(public.schema, "public");
+        assert!(
+            public
+                .tables
+                .iter()
+                .all(|table| table.table.schema.as_deref() == Some("public"))
+        );
         driver.close().await.unwrap();
     }
 

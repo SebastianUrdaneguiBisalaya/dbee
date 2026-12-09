@@ -62,6 +62,7 @@ export const landing = {
       { feature: "Export CSV and JSON", postgres: true, sqlite: true, redis: false },
       { feature: "Import CSV", postgres: true, sqlite: true, redis: false },
       { feature: "Follow foreign keys", postgres: true, sqlite: true, redis: null },
+      { feature: "Entity-relationship diagram", postgres: true, sqlite: true, redis: null },
       { feature: "TTL management", postgres: null, sqlite: null, redis: true },
     ],
     redisTypes: "Redis types: String, Hash, List, Set, Sorted set, Stream.",
@@ -111,6 +112,11 @@ export const landing = {
         facts: ["⌘K", "⌘⇧H", "⌘."],
       },
     ],
+  },
+  diagram: {
+    title: "See the whole schema at once",
+    lead: "Open the entity-relationship diagram of any schema in its own tab. Tables are laid out by their foreign keys, stay where you drag them, and export to SVG or PNG.",
+    label: "The entity-relationship diagram of a schema in dbee",
   },
   download: {
     title: "Point it at a database you already run.",

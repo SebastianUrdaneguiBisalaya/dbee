@@ -31,6 +31,14 @@ CREATE INDEX history_by_connection ON history (connection_id, id);",
     saved_at      INTEGER NOT NULL,
     UNIQUE (connection_id, name)
 );",
+    "CREATE TABLE diagram_positions (
+    connection_id TEXT NOT NULL,
+    schema_name   TEXT NOT NULL,
+    table_name    TEXT NOT NULL,
+    x             REAL NOT NULL,
+    y             REAL NOT NULL,
+    PRIMARY KEY (connection_id, schema_name, table_name)
+);",
 ];
 
 /// Handle to the local data of dbee.

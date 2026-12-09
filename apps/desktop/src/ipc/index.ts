@@ -17,6 +17,7 @@ import type {
   HistoryEntry,
   KeyPage,
   Metadata,
+  NodePosition,
   PageRequest,
   NewValue,
   PlannedStatement,
@@ -24,6 +25,7 @@ import type {
   ResultEvent,
   SavedQuery,
   SavedSecrets,
+  SchemaDiagram,
   SecretInput,
   TableQuery,
   TableRef,
@@ -182,6 +184,22 @@ export const describeTable = (args: Call & { table: TableRef }) =>
 /** Foreign keys that point at the table. */
 export const referencingKeys = (args: Call & { table: TableRef }) =>
   invoke<ReferencingKey[]>("referencing_keys", args);
+
+/** Tables and relations of a schema; null asks for the default one. */
+export const diagram = (args: Call & { schema: string | null }) =>
+  invoke<SchemaDiagram>("diagram", args);
+
+/** Where the user left the tables of a diagram. */
+export const diagramPositions = (id: ConnectionId, schema: string) =>
+  invoke<NodePosition[]>("diagram_positions", { id, schema });
+
+/** Replaces them; an empty list forgets the layout. */
+export const saveDiagramPositions = (id: ConnectionId, schema: string, positions: NodePosition[]) =>
+  invoke<void>("save_diagram_positions", { id, schema, positions });
+
+/** Asks where to save an image of a diagram. False if dismissed. */
+export const saveDiagramImage = (format: "svg" | "png", bytes: Uint8Array) =>
+  invoke<boolean>("save_diagram_image", bytes, { headers: { "x-format": format } });
 
 /** Columns that identify a row, or null if rows can only be inserted. */
 export const rowKey = (args: Call & { table: TableRef }) =>

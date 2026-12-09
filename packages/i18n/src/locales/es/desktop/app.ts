@@ -20,6 +20,7 @@ export const app: Messages["desktop"]["app"] = {
     actions: "Acciones",
     newConnection: "Nueva conexión",
     newQuery: "Nueva consulta",
+    diagram: "Abrir el diagrama entidad-relación",
     history: "Mostrar u ocultar el historial",
     shortcuts: "Atajos de teclado",
     updates: "Buscar actualizaciones",

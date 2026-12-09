@@ -4,8 +4,9 @@
 //! pooler such as PgBouncer.
 
 use dbee_core::{
-    ColumnInfo, ForeignKey, IndexInfo, Metadata, MetadataColumn, MetadataFunction, MetadataTable,
-    ReferencingKey, TableKind, TableRef, TableStructure, TableSummary,
+    ColumnInfo, DiagramColumn, DiagramRelation, DiagramTable, ForeignKey, IndexInfo, Metadata,
+    MetadataColumn, MetadataFunction, MetadataTable, ReferencingKey, SchemaDiagram, TableKind,
+    TableRef, TableStructure, TableSummary,
 };
 use tokio_postgres::{Client, Error, Row, types::Type};
 
@@ -259,6 +260,120 @@ pub(crate) async fn referencing_keys(
             })
         })
         .collect()
+}
+
+/// Three queries whatever the size of the schema: the schema, its tables with
+/// their columns, and its foreign keys. Partitions are left out, as their
+/// parent table stands for them.
+pub(crate) async fn diagram(client: &Client, schema: Option<&str>) -> Result<SchemaDiagram, Error> {
+    let schema = match schema {
+        Some(schema) => schema.to_owned(),
+        None => current_schema(client)
+            .await?
+            .unwrap_or_else(|| "public".into()),
+    };
+    // One table and one column more than the limits tell of more.
+    let sql = format!(
+        "WITH t AS (
+             SELECT c.oid, c.relname, c.relkind IN ('v', 'm') AS is_view
+             FROM pg_catalog.pg_class c
+             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+             WHERE {RELATIONS} AND n.nspname = $1 AND NOT c.relispartition
+             ORDER BY c.relname
+             LIMIT {tables}
+         )
+         SELECT t.relname, t.is_view, a.attname,
+                pg_catalog.format_type(a.atttypid, a.atttypmod), NOT a.attnotnull,
+                EXISTS (SELECT 1
+                        FROM pg_catalog.pg_index i,
+                             unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+                        WHERE i.indrelid = t.oid AND i.indisprimary
+                          AND k.attnum = a.attnum AND k.position <= i.indnkeyatts)
+         FROM t
+         LEFT JOIN pg_catalog.pg_attribute a
+                ON a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
+         ORDER BY t.relname, a.attnum
+         LIMIT {columns}",
+        tables = SchemaDiagram::MAX_TABLES + 1,
+        columns = SchemaDiagram::MAX_COLUMNS + 1,
+    );
+    let rows = client.query_typed(&sql, &[(&schema, Type::TEXT)]).await?;
+    let mut diagram = SchemaDiagram {
+        schema: schema.clone(),
+        truncated: rows.len() > SchemaDiagram::MAX_COLUMNS,
+        ..SchemaDiagram::default()
+    };
+    for row in rows.iter().take(SchemaDiagram::MAX_COLUMNS) {
+        let table = TableRef {
+            schema: Some(schema.clone()),
+            name: row.try_get(0)?,
+        };
+        if diagram.tables.last().is_none_or(|last| last.table != table) {
+            if diagram.tables.len() == SchemaDiagram::MAX_TABLES {
+                diagram.truncated = true;
+                break;
+            }
+            diagram.tables.push(DiagramTable {
+                table,
+                kind: if row.try_get(1)? {
+                    TableKind::View
+                } else {
+                    TableKind::Table
+                },
+                columns: Vec::new(),
+            });
+        }
+        let name: Option<String> = row.try_get(2)?;
+        if let (Some(name), Some(last)) = (name, diagram.tables.last_mut()) {
+            last.columns.push(DiagramColumn {
+                name,
+                type_name: row.try_get(3)?,
+                nullable: row.try_get(4)?,
+                primary_key: row.try_get(5)?,
+            });
+        }
+    }
+    // `conparentid = 0` skips the copies made for each partition.
+    let sql = format!(
+        "SELECT con.conname, c.relname,
+                ARRAY(SELECT a.attname::text
+                      FROM unnest(con.conkey) WITH ORDINALITY AS k(attnum, position)
+                      JOIN pg_catalog.pg_attribute a
+                        ON a.attrelid = con.conrelid AND a.attnum = k.attnum
+                      ORDER BY k.position),
+                f.relname,
+                ARRAY(SELECT a.attname::text
+                      FROM unnest(con.confkey) WITH ORDINALITY AS k(attnum, position)
+                      JOIN pg_catalog.pg_attribute a
+                        ON a.attrelid = con.confrelid AND a.attnum = k.attnum
+                      ORDER BY k.position)
+         FROM pg_catalog.pg_constraint con
+         JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
+         JOIN pg_catalog.pg_class f ON f.oid = con.confrelid
+         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         JOIN pg_catalog.pg_namespace fn ON fn.oid = f.relnamespace
+         WHERE con.contype = 'f' AND con.conparentid = 0
+           AND n.nspname = $1 AND fn.nspname = $1
+         ORDER BY c.relname, con.conname
+         LIMIT {}",
+        SchemaDiagram::MAX_RELATIONS + 1
+    );
+    let rows = client.query_typed(&sql, &[(&schema, Type::TEXT)]).await?;
+    diagram.truncated |= rows.len() > SchemaDiagram::MAX_RELATIONS;
+    let in_schema = |name: String| TableRef {
+        schema: Some(schema.clone()),
+        name,
+    };
+    for row in rows.iter().take(SchemaDiagram::MAX_RELATIONS) {
+        diagram.relations.push(DiagramRelation {
+            name: Some(row.try_get(0)?),
+            table: in_schema(row.try_get(1)?),
+            columns: row.try_get(2)?,
+            referenced_table: in_schema(row.try_get(3)?),
+            referenced_columns: row.try_get(4)?,
+        });
+    }
+    Ok(diagram.without_dangling_relations())
 }
 
 async fn rows_of(client: &Client, sql: &str, oid: u32) -> Result<Vec<Row>, Error> {

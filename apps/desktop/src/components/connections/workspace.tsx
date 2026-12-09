@@ -21,6 +21,12 @@ const QueryView = lazy(async () => {
   return { default: query.QueryView };
 });
 
+// React Flow and the layout load with the first diagram.
+const DiagramView = lazy(async () => {
+  const diagram = await import("#components/diagram/view");
+  return { default: diagram.DiagramView };
+});
+
 const RedisView = lazy(async () => {
   const redis = await import("#components/redis/view");
   return { default: redis.RedisView };
@@ -48,7 +54,11 @@ export function Workspace() {
       <>
         <TabBar connection={connection.id} />
         <Suspense fallback={<Spinner className="m-3" />}>
-          <QueryView key={tab.id} tab={tab} editor={tab.editor} />
+          {tab.diagram ? (
+            <DiagramView key={tab.id} tab={tab} />
+          ) : (
+            <QueryView key={tab.id} tab={tab} editor={tab.editor} />
+          )}
         </Suspense>
       </>
     );

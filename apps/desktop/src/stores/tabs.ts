@@ -36,6 +36,7 @@ import {
   type Value,
 } from "../ipc";
 import { applySchema, followSchema, readSchema } from "./default-schema";
+import { schemaMayHaveChanged } from "./diagram";
 import { withHostKey } from "./host-key";
 import { messages } from "./locale";
 
@@ -96,6 +97,8 @@ export type Tab = {
   connection: ConnectionId;
   /** Null for a query tab. */
   table: TableRef | null;
+  /** The schema a diagram tab draws, null for the default one; absent otherwise. */
+  diagram?: { schema: string | null };
   editor: QueryState;
   kind: TableKind;
   /** Columns that identify a row, or null if there are none. */
@@ -124,6 +127,8 @@ type State = {
   active: Partial<Record<ConnectionId, string>>;
   /** Shows the tab of a table, opening one if there is none. */
   open: (connection: ConnectionId, table: TableRef, kind: TableKind) => void;
+  /** Shows the diagram of a schema, opening a tab for it if there is none. */
+  openDiagram: (connection: ConnectionId, schema: string | null) => void;
   /** Shows the rows of a table that match the filters, as a link between rows does. */
   follow: (connection: ConnectionId, table: TableRef, filters: Filter[]) => void;
   /** Opens an SQL editor with its own session, titled with a saved query's name. */
@@ -353,6 +358,14 @@ export const useTabs = create<State>()((set, get) => {
       void get().load(tab.id, 0);
     },
 
+    openDiagram: (connection, schema) => {
+      const existing = get().tabs.find(
+        (tab) => tab.connection === connection && tab.diagram && tab.diagram.schema === schema,
+      );
+      if (existing) return get().activate(existing.id);
+      add({ ...blank(connection, schema ?? messages().diagram.open), diagram: { schema } });
+    },
+
     follow: (connection, table, filters) => {
       const existing = get().tabs.find(
         (tab) => tab.connection === connection && tab.table && sameTable(tab.table, table),
@@ -444,6 +457,7 @@ export const useTabs = create<State>()((set, get) => {
           // Only a statement without columns can have changed the names.
           version: page.columns.length === 0 ? version + 1 : version,
         });
+        if (page.columns.length === 0) schemaMayHaveChanged(tab.connection);
       } catch (error) {
         if (isDbError(error) && error.kind === "unconfirmed") {
           edit(id, { confirm: { sql, reason: error.reason, parameters } });

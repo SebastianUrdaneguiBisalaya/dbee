@@ -1,4 +1,4 @@
-import { Eye, Play, Plus, Table2, X } from "lucide-react";
+import { Eye, Network, Play, Plus, Table2, X } from "lucide-react";
 
 import { fullName } from "#components/schema/structure";
 import { cn } from "@dbee/ui/lib/utils";
@@ -8,7 +8,8 @@ import { useMessages } from "../../stores/locale";
 import { hasUnsaved, tabTitle, useTabs, type Tab } from "../../stores/tabs";
 
 // The same icons as the sidebar, so a tab is easy to match with its table.
-const iconOf = ({ table, kind }: Tab) => (table ? (kind === "view" ? Eye : Table2) : Play);
+const iconOf = ({ table, kind, diagram }: Tab) =>
+  diagram ? Network : table ? (kind === "view" ? Eye : Table2) : Play;
 
 const focus =
   "outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset";

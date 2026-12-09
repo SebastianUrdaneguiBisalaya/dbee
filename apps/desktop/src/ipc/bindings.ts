@@ -367,6 +367,92 @@ indexes: Array<IndexInfo>,
  */
 foreignKeys: Array<ForeignKey>, };
 
+export type DiagramColumn = { 
+/**
+ * Column name.
+ */
+name: string, 
+/**
+ * Declared type.
+ */
+typeName: string, 
+/**
+ * Whether it accepts `NULL`.
+ */
+nullable: boolean, 
+/**
+ * Whether it is part of the primary key.
+ */
+primaryKey: boolean, };
+
+export type DiagramTable = { 
+/**
+ * The table or view.
+ */
+table: TableRef, 
+/**
+ * Whether it is a table or a view.
+ */
+kind: TableKind, 
+/**
+ * Columns in table order.
+ */
+columns: Array<DiagramColumn>, };
+
+export type DiagramRelation = { 
+/**
+ * Constraint name, if the database names it.
+ */
+name: string | null, 
+/**
+ * Referencing table.
+ */
+table: TableRef, 
+/**
+ * Referencing columns.
+ */
+columns: Array<string>, 
+/**
+ * Referenced table.
+ */
+referencedTable: TableRef, 
+/**
+ * Referenced columns, matching `columns` by position.
+ */
+referencedColumns: Array<string>, };
+
+export type SchemaDiagram = { 
+/**
+ * The schema read, which a request without one resolves to.
+ */
+schema: string, 
+/**
+ * Tables and views, by name.
+ */
+tables: Array<DiagramTable>, 
+/**
+ * Foreign keys whose two tables are both in [`Self::tables`].
+ */
+relations: Array<DiagramRelation>, 
+/**
+ * Whether a limit left tables, columns or relations out.
+ */
+truncated: boolean, };
+
+export type NodePosition = { 
+/**
+ * Table name, within the schema of the diagram.
+ */
+table: string, 
+/**
+ * Horizontal position of its top left corner.
+ */
+x: number, 
+/**
+ * Vertical position of its top left corner.
+ */
+y: number, };
+
 export type Condition = { "operator": "equals", "operand": Value } | { "operator": "notEquals", "operand": Value } | { "operator": "lessThan", "operand": Value } | { "operator": "lessOrEqual", "operand": Value } | { "operator": "greaterThan", "operand": Value } | { "operator": "greaterOrEqual", "operand": Value } | { "operator": "contains", "operand": string } | { "operator": "startsWith", "operand": string } | { "operator": "endsWith", "operand": string } | { "operator": "in", "operand": Array<Value> } | { "operator": "isNull" } | { "operator": "isNotNull" };
 
 export type Filter = { 

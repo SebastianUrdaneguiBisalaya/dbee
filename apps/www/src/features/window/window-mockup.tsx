@@ -23,6 +23,7 @@ import {
   Link,
   ListFilter,
   Lock,
+  Network,
   PanelBottom,
   PanelTop,
   Play,
@@ -55,6 +56,7 @@ import { Switch } from "@dbee/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 import { cn } from "@dbee/ui/lib/utils";
 
+import { DiagramMockup } from "./diagram-mockup";
 import { ScaleToFit } from "./scale-to-fit";
 
 const COLUMN_WIDTH = 180;
@@ -65,6 +67,9 @@ const COLUMN_WIDTH = 180;
  */
 const WINDOW_WIDTH = 1340;
 const WINDOW_HEIGHT = 864;
+
+/** What the content area shows: a table under the editor, or a diagram. */
+type View = "table" | "diagram";
 
 /** The copy of the app, in the language of the page. */
 type Copy = { t: Messages["desktop"] };
@@ -208,10 +213,12 @@ const tree: Entry[] = [
   { name: "pg_toast", kind: "schema" },
 ];
 
-function Tree() {
+function Tree({ view }: { view: View }) {
   return (
     <ul className="min-h-0 flex-1 overflow-hidden px-1">
-      {tree.map(({ name, kind, open, active }) => {
+      {tree.map(({ name, kind, open, active: selected }) => {
+        // A diagram tab selects no table.
+        const active = selected && view === "table";
         const Icon = kind === "schema" ? ChevronRight : kind === "view" ? Eye : Table2;
         return (
           <li
@@ -287,12 +294,18 @@ function StructurePanel({ t }: Copy) {
   );
 }
 
-function Sidebar({ t }: Copy) {
+function Sidebar({ t, view }: Copy & { view: View }) {
   const { sidebar } = t.schema;
   return (
     <aside aria-label={sidebar.title} className="flex w-64 shrink-0 flex-col border-r bg-sidebar">
       <div className="flex flex-col gap-2 px-2 pt-3">
-        <h2 className="px-1 text-sm font-medium">{sidebar.title}</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="px-1 text-sm font-medium">{sidebar.title}</h2>
+          <Button variant="ghost" size="sm">
+            <Network data-icon="inline-start" />
+            {t.diagram.open}
+          </Button>
+        </div>
         <Button variant="outline" size="sm" className="w-full justify-start">
           <Layers data-icon="inline-start" />
           <span className="truncate">public</span>
@@ -305,12 +318,12 @@ function Sidebar({ t }: Copy) {
           <RefreshCw />
         </Button>
       </div>
-      <Tree />
+      <Tree view={view} />
       <Label className="border-t p-3">
         <Switch size="sm" checked />
         {sidebar.system}
       </Label>
-      <StructurePanel t={t} />
+      {view === "table" && <StructurePanel t={t} />}
     </aside>
   );
 }
@@ -338,15 +351,16 @@ function Tab({
   );
 }
 
-function Tabs({ t }: Copy) {
+function Tabs({ t, view }: Copy & { view: View }) {
   return (
     <nav
       aria-label={t.tabs.bar.label}
       className="flex shrink-0 overflow-x-auto border-b bg-sidebar"
     >
-      <Tab icon={Table2} title="orders" active unsaved />
+      <Tab icon={Table2} title="orders" active={view === "table"} unsaved />
       <Tab icon={Play} title={t.tabs.queryTitle(1)} />
       <Tab icon={Eye} title="monthly_revenue" />
+      <Tab icon={Network} title="public" active={view === "diagram"} />
       <span className={cn("shrink-0 px-2 py-1.5 text-muted-foreground", focus)}>
         <Plus className="size-4" />
       </span>
@@ -581,7 +595,7 @@ function Pending({ t }: Copy) {
   );
 }
 
-function StatusBar({ t }: Copy) {
+function StatusBar({ t, view }: Copy & { view: View }) {
   const { status } = t.app;
   return (
     <footer className="flex h-9 shrink-0 items-center gap-3 border-t bg-sidebar px-3 text-xs text-muted-foreground">
@@ -590,8 +604,8 @@ function StatusBar({ t }: Copy) {
         TLS
       </span>
       <Separator orientation="vertical" className="h-4" />
-      <span className="tabular-nums">{status.rows(500, "500")} · 24 ms</span>
-      <div className="flex flex-1 justify-center">
+      {view === "table" && <span className="tabular-nums">{status.rows(500, "500")} · 24 ms</span>}
+      <div className={cn("flex flex-1 justify-center", view === "diagram" && "invisible")}>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="icon-xs" aria-label={status.first} disabled>
             <ChevronsLeft />
@@ -626,9 +640,10 @@ function StatusBar({ t }: Copy) {
  * sample data and the app's own copy in `locale`. It is a picture: not focusable and hidden from
  * assistive technology.
  */
-export function WindowMockup({ locale }: { locale: Locale }) {
+export function WindowMockup({ locale, view = "table" }: { locale: Locale; view?: View }) {
   // Resolved here: the copy has functions, which cannot be passed from the server.
   const t = getMessages(locale).desktop;
+  const diagram = view === "diagram";
   return (
     <ScaleToFit width={WINDOW_WIDTH} height={WINDOW_HEIGHT}>
       <div
@@ -639,22 +654,26 @@ export function WindowMockup({ locale }: { locale: Locale }) {
         <Header t={t} />
         <div className="flex min-h-0 flex-1">
           <Rail t={t} />
-          <Sidebar t={t} />
+          <Sidebar t={t} view={view} />
           <main className="flex min-w-0 flex-1 flex-col">
-            <Tabs t={t} />
-            <section className="flex min-h-0 flex-1 flex-col">
-              <QueryToolbar t={t} />
-              <Editor />
-              {/* The handle between the editor and the rows, with its grip. */}
-              <div className="relative flex h-px shrink-0 items-center justify-center bg-border">
-                <div className="z-10 h-1 w-6 rounded-lg bg-border" />
-              </div>
-              <TableHeader t={t} />
-              <Filters t={t} />
-              <Grid />
-              <Pending t={t} />
-            </section>
-            <StatusBar t={t} />
+            <Tabs t={t} view={view} />
+            {diagram ? (
+              <DiagramMockup t={t} />
+            ) : (
+              <section className="flex min-h-0 flex-1 flex-col">
+                <QueryToolbar t={t} />
+                <Editor />
+                {/* The handle between the editor and the rows, with its grip. */}
+                <div className="relative flex h-px shrink-0 items-center justify-center bg-border">
+                  <div className="z-10 h-1 w-6 rounded-lg bg-border" />
+                </div>
+                <TableHeader t={t} />
+                <Filters t={t} />
+                <Grid />
+                <Pending t={t} />
+              </section>
+            )}
+            <StatusBar t={t} view={view} />
           </main>
         </div>
       </div>

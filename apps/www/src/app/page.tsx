@@ -4,7 +4,7 @@ import { Hero } from "@/features/hero/hero";
 import { loadSearchParams } from "@/features/i18n/search-params";
 import { Support } from "@/features/support/support";
 import { Timeline } from "@/features/timeline/timeline";
-import { Window } from "@/features/window/window";
+import { DiagramWindow, Window } from "@/features/window/window";
 import type { Metadata } from "next";
 
 import { getMessages } from "@dbee/i18n";
@@ -36,6 +36,7 @@ export default async function Page({ searchParams }: Props) {
           </div>
           <Timeline items={t.timeline.items} locale={lang} />
         </section>
+        <DiagramWindow diagram={t.diagram} locale={lang} />
         <Download download={t.download} footer={t.footer} />
       </main>
     </>
