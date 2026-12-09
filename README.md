@@ -35,7 +35,7 @@ Installed apps update themselves from later releases: an update is installed onl
 
 Looking at your data should not require a heavy web tool in every project's Docker setup. Run only your database, then open dbee.
 
-- **Light:** targets an installer under 20 MB and idle memory under 150 MB.
+- **Light:** an installer under 20 MB and idle memory under 150 MB (see [Performance](#performance)).
 - **Local-first:** no account, no cloud, no telemetry.
 - **Safe:** credentials stay in your operating system's credential store.
 - **Focused:** three databases, done well.
@@ -58,6 +58,33 @@ Looking at your data should not require a heavy web tool in every project's Dock
 - TTL management and a command console
 
 Progress is tracked in the [backend roadmap](https://github.com/SebastianUrdaneguiBisalaya/dbee/issues/1).
+
+## Performance
+
+Installer sizes of v0.1.0:
+
+| Installer | Size |
+|---|---|
+| macOS Apple Silicon (`.dmg`) | 5.5 MB |
+| macOS Intel (`.dmg`) | 6.0 MB |
+| Windows (`.exe`) | 4.0 MB |
+| Linux (`.deb`) | 5.8 MB |
+| Linux (`.AppImage`) | 84.0 MB |
+
+The AppImage is the exception to the 20 MB target: it bundles the WebKitGTK libraries that the `.deb` takes from the system.
+
+Memory on macOS (Apple M2, 16 GB), as Activity Monitor counts it: the app plus the WebKit processes it starts.
+
+| State | Memory |
+|---|---|
+| Fresh window | ~100 MB |
+| In use: one PostgreSQL connection, three table tabs | ~150 MB |
+
+Most of it is WebKit itself, about 100 MB in a fresh window. The app's JavaScript heap is about 24 MB in use. To measure a build:
+
+```sh
+./scripts/measure-memory.sh [path/to/dbee.app]
+```
 
 ## Stack
 
