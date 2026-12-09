@@ -1,4 +1,5 @@
-import { Structure } from "#components/schema/structure";
+import { TabBar } from "#components/tabs/bar";
+import { TabView } from "#components/tabs/view";
 import { Button } from "@dbee/ui/components/button";
 import {
   Empty,
@@ -10,24 +11,21 @@ import {
 import { Spinner } from "@dbee/ui/components/spinner";
 
 import { useConnections } from "../../stores/connections";
-import { useSchema } from "../../stores/schema";
+import { activeTab, useTabs } from "../../stores/tabs";
 
 /** What the content area shows about the selected connection. */
 export function Workspace() {
   const { connections, loadError, selected, links, load, open, disconnect } = useConnections();
   const connection = connections.find(({ id }) => id === selected);
   const link = connection && links[connection.id];
-  const explorer = useSchema((state) => connection && state.explorers[connection.id]);
+  const tab = useTabs((state) => connection && activeTab(state, connection.id));
 
-  if (
-    connection &&
-    link?.status === "connected" &&
-    explorer?.session === link.session &&
-    explorer.selected &&
-    explorer.structure
-  ) {
+  if (connection && link?.status === "connected" && tab) {
     return (
-      <Structure id={connection.id} table={explorer.selected} structure={explorer.structure} />
+      <>
+        <TabBar connection={connection.id} />
+        <TabView key={tab.id} tab={tab} />
+      </>
     );
   }
 
@@ -50,9 +48,7 @@ export function Workspace() {
     action = <Button onClick={() => void open(connection.id)}>Connect</Button>;
     if (link?.status === "connected") {
       description =
-        connection.params.kind === "redis"
-          ? "Connected."
-          : "Select a table or view to see its structure.";
+        connection.params.kind === "redis" ? "Connected." : "Select a table or view to open it.";
       action = null;
     } else if (link?.status === "connecting") {
       description = "Connecting…";

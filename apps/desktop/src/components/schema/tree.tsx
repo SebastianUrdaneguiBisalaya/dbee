@@ -5,7 +5,8 @@ import { useMemo, useRef } from "react";
 import { cn } from "@dbee/ui/lib/utils";
 
 import type { ConnectionId, TableSummary } from "../../ipc";
-import { sameTable, useSchema, type Explorer } from "../../stores/schema";
+import { useSchema, type Explorer } from "../../stores/schema";
+import { activeTab, sameTable, useTabs } from "../../stores/tabs";
 
 type Row =
   | { type: "schema"; schema: string; expanded: boolean }
@@ -41,7 +42,8 @@ const toRows = ({ objects, search, expanded }: Explorer): Row[] => {
 
 /** Schemas with their tables and views. */
 export function SchemaTree({ id, explorer }: { id: ConnectionId; explorer: Explorer }) {
-  const select = useSchema((state) => state.select);
+  const openTab = useTabs((state) => state.open);
+  const selected = useTabs((state) => activeTab(state, id)?.table);
   const toggle = useSchema((state) => state.toggle);
   const scroller = useRef<HTMLDivElement>(null);
   const rows = useMemo(() => toRows(explorer), [explorer]);
@@ -81,11 +83,9 @@ export function SchemaTree({ id, explorer }: { id: ConnectionId; explorer: Explo
                 type="button"
                 title={schema || row.summary.kind === "table" ? label : `${label} (view)`}
                 aria-expanded={schema ? row.expanded : undefined}
-                aria-current={!schema && sameTable(explorer.selected, row.summary.table)}
+                aria-current={!schema && selected && sameTable(selected, row.summary.table)}
                 onClick={() =>
-                  schema
-                    ? toggle(id, row.schema, !row.expanded)
-                    : void select(id, row.summary.table)
+                  schema ? toggle(id, row.schema, !row.expanded) : openTab(id, row.summary.table)
                 }
                 className={cn(
                   "flex size-full items-center gap-1.5 rounded-md px-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-current:bg-muted aria-current:font-medium",
