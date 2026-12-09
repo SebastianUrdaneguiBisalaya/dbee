@@ -117,6 +117,10 @@ export const queryTable = (
   onEvent: (event: ResultEvent) => void,
 ) => stream("query_table", args, onEvent);
 
+/** Rows of the table that match the filters of `query`. Can be slow on large tables. */
+export const countTable = (args: Call & { query: TableQuery }) =>
+  invoke<number>("count_table", args);
+
 export const exportRows = (
   args: Call & { source: ExportSource; format: ExportFormat; path: string },
 ) => invoke<number>("export_rows", args);

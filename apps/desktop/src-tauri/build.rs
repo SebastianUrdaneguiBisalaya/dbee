@@ -15,6 +15,7 @@ const COMMANDS: &[&str] = &[
     "close_session",
     "execute",
     "query_table",
+    "count_table",
     "export_rows",
     "import_csv",
     "csv_sample",

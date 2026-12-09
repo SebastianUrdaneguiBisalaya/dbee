@@ -546,7 +546,11 @@ export type Destructive = "delete" | "drop" | "truncate" | "updateAll" | "alterD
 
 export type TransactionState = "idle" | "active" | "failed";
 
-export type ResultEvent = { "type": "columns", columns: Array<Column>, } | { "type": "rows", rows: Array<Array<Value>>, } | { "type": "done", hasMore: boolean, rowsAffected: number | null, };
+export type ResultEvent = { "type": "columns", columns: Array<Column>, } | { "type": "rows", rows: Array<Array<Value>>, } | { "type": "done", hasMore: boolean, rowsAffected: number | null, 
+/**
+ * From the call to the last row, in milliseconds.
+ */
+durationMs: number, };
 
 export type KeyKind = "string" | "list" | "set" | "sortedSet" | "hash" | "stream" | "other";
 
