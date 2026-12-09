@@ -584,25 +584,25 @@ export function Timeline({
   const t = getMessages(locale).desktop;
   return (
     <ol className="relative">
-      {/* The line: on the left on small screens, centered on large ones. */}
+      {/* The line only on large screens: on small ones it takes width the frames need. */}
       <span
         aria-hidden
-        className="absolute top-2 bottom-2 left-[7px] w-px bg-gradient-to-b from-border via-border to-transparent lg:left-1/2"
+        className="absolute top-2 bottom-2 left-1/2 hidden w-px bg-gradient-to-b from-border via-border to-transparent lg:block"
       />
       {items.map((item, index) => {
         const flip = index % 2 === 1;
         return (
           <li
             key={item.title}
-            className="relative grid gap-8 pb-24 pl-10 last:pb-0 lg:grid-cols-2 lg:gap-20 lg:pl-0"
+            className="relative grid grid-cols-1 gap-6 pb-16 last:pb-0 lg:grid-cols-2 lg:gap-20 lg:pb-24"
           >
             <span
               aria-hidden
-              className="absolute top-1.5 left-0 flex size-[15px] items-center justify-center rounded-full border bg-background lg:left-1/2 lg:-translate-x-1/2"
+              className="absolute top-1.5 left-1/2 hidden size-[15px] -translate-x-1/2 items-center justify-center rounded-full border bg-background lg:flex"
             >
               <span className="size-[7px] rounded-full bg-primary" />
             </span>
-            <div className={cn(flip ? "lg:order-2" : "lg:text-right")}>
+            <div className={cn("min-w-0", flip ? "lg:order-2" : "lg:text-right")}>
               <p className="text-xs text-muted-foreground">{String(index + 1).padStart(2, "0")}</p>
               <h3 className="mt-2 font-heading text-3xl font-bold tracking-tight">{item.title}</h3>
               <p className="mt-3 text-muted-foreground lg:text-lg">{item.body}</p>
@@ -619,7 +619,8 @@ export function Timeline({
                 ))}
               </ul>
             </div>
-            <div className={cn(flip && "lg:order-1")}>{frames[index]?.(t)}</div>
+            {/* min-w-0: a grid column must not grow to the frame's design width. */}
+            <div className={cn("min-w-0", flip && "lg:order-1")}>{frames[index]?.(t)}</div>
           </li>
         );
       })}

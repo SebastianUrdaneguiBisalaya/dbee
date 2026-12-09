@@ -6,6 +6,10 @@
 
 <p align="center">A minimal, fast, local-first desktop client for PostgreSQL, SQLite and Redis.</p>
 
+<p align="center">
+  <img src="public/dbee.png" alt="dbee showing a PostgreSQL table with filters, pending changes and an open transaction" width="100%" />
+</p>
+
 > **Status:** beta. Expect rough edges, and report them in [issues](https://github.com/SebastianUrdaneguiBisalaya/dbee/issues).
 
 ## Install
