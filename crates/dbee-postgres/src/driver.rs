@@ -200,6 +200,31 @@ impl PostgresDriver {
             .await
     }
 
+    /// Lists PostgreSQL's own schemas, which [`Self::list_schemas`] leaves out.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the catalog cannot be read within `context`.
+    pub async fn list_system_schemas(&self, context: &ExecutionContext) -> Result<Vec<String>> {
+        let client = self.client(context).await?;
+        let request = schema::list_system_schemas(open(&client)?);
+        self.supervise(&client, context, request).await
+    }
+
+    /// Lists the tables and views of PostgreSQL's own schemas.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the catalog cannot be read within `context`.
+    pub async fn list_system_tables(
+        &self,
+        context: &ExecutionContext,
+    ) -> Result<Vec<TableSummary>> {
+        let client = self.client(context).await?;
+        let request = schema::list_system_tables(open(&client)?);
+        self.supervise(&client, context, request).await
+    }
+
     // Waits for the session to be free, within the limits of `context`.
     async fn client(&self, context: &ExecutionContext) -> Result<MutexGuard<'_, Option<Client>>> {
         context.run(async { Ok(self.client.lock().await) }).await
@@ -865,6 +890,12 @@ mod tests {
                 .contains(&"Explore".into())
         );
         let tables = driver.list_tables(&context).await.unwrap();
+        let system = driver.list_system_schemas(&context).await.unwrap();
+        assert!(system.contains(&"pg_catalog".into()));
+        assert!(system.contains(&"information_schema".into()));
+        assert!(!system.contains(&"Explore".into()));
+        let system = driver.list_system_tables(&context).await.unwrap();
+        assert!(system.iter().any(|entry| entry.table.name == "pg_class"));
         let found: Vec<_> = tables
             .iter()
             .filter(|entry| entry.table.schema.as_deref() == Some("Explore"))

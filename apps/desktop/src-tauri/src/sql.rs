@@ -206,17 +206,24 @@ pub(crate) async fn list_databases(
     }
 }
 
-// SQLite names its schemas in `list_tables`.
+// SQLite names its schemas in `list_tables`. `system` adds PostgreSQL's own.
 #[tauri::command]
 pub(crate) async fn list_schemas(
     state: State<'_, AppState>,
     operation: String,
     session: String,
+    system: bool,
 ) -> Result<Vec<String>> {
     let session = state.session(&session)?;
     let running = state.begin(&operation, ExecutionContext::default());
     match &session.database {
-        Database::Postgres(driver) => driver.list_schemas(&running.context).await,
+        Database::Postgres(driver) => {
+            let mut schemas = driver.list_schemas(&running.context).await?;
+            if system {
+                schemas.extend(driver.list_system_schemas(&running.context).await?);
+            }
+            Ok(schemas)
+        }
         Database::Sqlite(_) => Ok(Vec::new()),
         Database::Redis(_) => Err(Error::InvalidInput {
             message: "Redis does not speak SQL".into(),
@@ -229,10 +236,18 @@ pub(crate) async fn list_tables(
     state: State<'_, AppState>,
     operation: String,
     session: String,
+    system: bool,
 ) -> Result<Vec<TableSummary>> {
     let session = state.session(&session)?;
     let running = state.begin(&operation, ExecutionContext::default());
-    session.database.sql()?.list_tables(&running.context).await
+    let driver = session.database.sql()?;
+    let mut tables = driver.list_tables(&running.context).await?;
+    if let Database::Postgres(driver) = &session.database
+        && system
+    {
+        tables.extend(driver.list_system_tables(&running.context).await?);
+    }
+    Ok(tables)
 }
 
 #[tauri::command]

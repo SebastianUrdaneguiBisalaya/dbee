@@ -129,9 +129,13 @@ export const applyChanges = (args: Call & { changes: ChangeSet }) =>
 
 export const listDatabases = (args: Call) => invoke<string[]>("list_databases", args);
 
-export const listSchemas = (args: Call) => invoke<string[]>("list_schemas", args);
+/** `system` adds PostgreSQL's own schemas. */
+export const listSchemas = (args: Call & { system: boolean }) =>
+  invoke<string[]>("list_schemas", args);
 
-export const listTables = (args: Call) => invoke<TableSummary[]>("list_tables", args);
+/** `system` adds PostgreSQL's own schemas. */
+export const listTables = (args: Call & { system: boolean }) =>
+  invoke<TableSummary[]>("list_tables", args);
 
 export const describeTable = (args: Call & { table: TableRef }) =>
   invoke<TableStructure>("describe_table", args);

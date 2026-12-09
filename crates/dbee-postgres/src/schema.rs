@@ -36,14 +36,34 @@ pub(crate) async fn list_schemas(client: &Client) -> Result<Vec<String>, Error> 
     .await
 }
 
-pub(crate) async fn list_tables(client: &Client) -> Result<Vec<TableSummary>, Error> {
+// PostgreSQL's own schemas, without the temporary ones of each session.
+const SYSTEM: &str = r"(n.nspname = 'information_schema' OR n.nspname LIKE 'pg\_%')
+    AND n.nspname NOT LIKE 'pg\_temp\_%' AND n.nspname NOT LIKE 'pg\_toast\_temp\_%'";
+
+pub(crate) async fn list_system_schemas(client: &Client) -> Result<Vec<String>, Error> {
     let sql = format!(
-        r"SELECT n.nspname, c.relname, c.relkind IN ('v', 'm')
-          FROM pg_catalog.pg_class c
-          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-          WHERE {RELATIONS}
-            AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
-          ORDER BY n.nspname, c.relname"
+        "SELECT n.nspname FROM pg_catalog.pg_namespace n
+         WHERE {SYSTEM} ORDER BY n.nspname"
+    );
+    names(client, &sql).await
+}
+
+pub(crate) async fn list_tables(client: &Client) -> Result<Vec<TableSummary>, Error> {
+    let user = r"n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'";
+    tables(client, user).await
+}
+
+pub(crate) async fn list_system_tables(client: &Client) -> Result<Vec<TableSummary>, Error> {
+    tables(client, SYSTEM).await
+}
+
+async fn tables(client: &Client, schemas: &str) -> Result<Vec<TableSummary>, Error> {
+    let sql = format!(
+        "SELECT n.nspname, c.relname, c.relkind IN ('v', 'm')
+         FROM pg_catalog.pg_class c
+         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         WHERE {RELATIONS} AND {schemas}
+         ORDER BY n.nspname, c.relname"
     );
     let rows = client.query_typed(&sql, &[]).await?;
     rows.iter()
