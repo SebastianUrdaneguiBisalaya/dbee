@@ -1,4 +1,4 @@
-import { author, license, releases, repository } from "@/lib/links";
+import { author, license, releases, repository, version } from "@/lib/links";
 
 import type { Messages } from "@dbee/i18n";
 
@@ -24,7 +24,7 @@ export function Download({
           <DownloadMenu files={download.files} />
         </div>
         <p className="mt-4 text-xs text-muted-foreground">
-          {download.status}{" "}
+          {download.status(version)}{" "}
           <a
             href={releases}
             target="_blank"

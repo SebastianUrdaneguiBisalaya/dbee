@@ -87,13 +87,39 @@ dbee looks for a new version only when asked, in `latest.json` of the latest Git
 
 - The public key is in `apps/desktop/src-tauri/tauri.conf.json`. The private key and its password stay out of the repository, with a backup: if lost, installed apps cannot be updated.
 - A release build needs `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and signs with `bun run tauri build --config src-tauri/tauri.release.conf.json` from `apps/desktop`.
-- Releases are built on GitHub Actions (`.github/workflows/release.yml`), never on a local machine. Bump the version in `tauri.conf.json`, the Cargo workspace and `apps/desktop/package.json`, then push a matching tag such as `v0.1.0`. The workflow checks the tag, builds the installers and the updater files, and leaves a draft release to review and publish.
+- Releases are built on GitHub Actions (`.github/workflows/release.yml`), never on a local machine.
+
+To publish a new version:
+
+1. Bump the version in `apps/desktop/src-tauri/tauri.conf.json`, `version` in the root `Cargo.toml` and `apps/desktop/package.json`.
+2. Push a matching tag. The workflow checks that it matches the version, then builds the installers and the updater files:
+
+   ```sh
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+
+3. Review the draft release on GitHub and publish it.
+4. Set `version` in `apps/www/src/lib/links.ts`, so the landing page's download buttons point at the new installers. Not before step 3: the links break until the release is published.
 
 ## Project layout
 
 ```
-apps/desktop/   React interface and Tauri shell (src-tauri/)
-crates/         Rust business logic (boundaries: crates/dbee-core/src/lib.rs)
+apps/
+  desktop/            React interface
+    src-tauri/        Tauri shell: commands and wiring, no business logic
+  www/                Landing page (Next.js)
+crates/               Rust business logic, no Tauri dependency
+  dbee-core/          Shared types, errors and driver traits (boundaries: src/lib.rs)
+  dbee-postgres/      PostgreSQL driver
+  dbee-sqlite/        SQLite driver
+  dbee-redis/         Redis driver
+  dbee-ssh/           SSH tunnels
+  dbee-storage/       Saved connections, query history, OS keychain
+packages/
+  ui/                 Shared components and theme
+  i18n/               English and Spanish texts for the app and the landing
+.github/workflows/    Release builds (GitHub Actions)
 ```
 
 ## Contributing
