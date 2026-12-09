@@ -3,6 +3,18 @@ export const query = {
   placeholder: "Write SQL…",
   run: "Run",
   runHint: "Run the selection or everything",
+  parameters: {
+    title: "Values of the parameters",
+    description: "They are sent apart from the SQL, as text the database converts.",
+  },
+  save: {
+    label: "Save",
+    hint: "Save the SQL under a name, to open it again from the palette",
+    name: "Name",
+    replaces: "A saved query with this name is replaced.",
+    replace: "Replace",
+    saved: (name: string) => `Saved ${name}`,
+  },
   begin: "Begin",
   commit: "Commit",
   rollback: "Rollback",

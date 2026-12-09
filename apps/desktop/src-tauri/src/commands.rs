@@ -2,7 +2,7 @@
 
 use dbee_core::{Error, ExecutionContext, PageRequest, Result};
 use dbee_storage::{
-    Connection, ConnectionDraft, ConnectionId, Credentials, HistoryEntry, SecretChange,
+    Connection, ConnectionDraft, ConnectionId, Credentials, HistoryEntry, SavedQuery, SecretChange,
     SecretChanges, SecretString, Store,
 };
 use serde::{Deserialize, Serialize};
@@ -216,4 +216,34 @@ pub(crate) async fn clear_history(
     id: Option<ConnectionId>,
 ) -> Result<()> {
     with_store(&state, move |store| store.clear_history(id.as_ref())).await
+}
+
+#[tauri::command]
+pub(crate) async fn list_saved_queries(
+    state: State<'_, AppState>,
+    id: ConnectionId,
+) -> Result<Vec<SavedQuery>> {
+    with_store(&state, move |store| store.saved_queries(&id)).await
+}
+
+#[tauri::command]
+pub(crate) async fn save_query(
+    state: State<'_, AppState>,
+    id: ConnectionId,
+    name: String,
+    statement: String,
+) -> Result<SavedQuery> {
+    with_store(&state, move |store| {
+        store.save_query(&id, &name, &statement)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_saved_query(
+    state: State<'_, AppState>,
+    id: ConnectionId,
+    query: i64,
+) -> Result<()> {
+    with_store(&state, move |store| store.delete_saved_query(&id, query)).await
 }

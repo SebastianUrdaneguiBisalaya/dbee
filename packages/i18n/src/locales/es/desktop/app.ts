@@ -13,9 +13,10 @@ export const app: Messages["desktop"]["app"] = {
     settings: "Ajustes",
   },
   palette: {
-    placeholder: "Buscar conexiones y acciones…",
+    placeholder: "Buscar conexiones, consultas guardadas y acciones…",
     empty: "No se encontró nada.",
     connections: "Conexiones",
+    saved: "Consultas guardadas",
     actions: "Acciones",
     newConnection: "Nueva conexión",
     newQuery: "Nueva consulta",
@@ -32,7 +33,7 @@ export const app: Messages["desktop"]["app"] = {
       tabs: "Pestañas",
     },
     actions: {
-      search: "Buscar conexiones y acciones",
+      search: "Buscar conexiones, consultas guardadas y acciones",
       history: "Mostrar u ocultar el historial",
       shortcuts: "Mostrar los atajos de teclado",
       newConnection: "Nueva conexión",
@@ -40,6 +41,7 @@ export const app: Messages["desktop"]["app"] = {
       closeTab: "Cerrar la pestaña",
       reload: "Recargar la tabla",
       run: "Ejecutar el SQL",
+      saveQuery: "Guardar el SQL como consulta",
       toggleEditor: "Mostrar u ocultar el editor SQL",
       toggleResults: "Mostrar u ocultar las filas",
     },
@@ -56,6 +58,17 @@ export const app: Messages["desktop"]["app"] = {
     confirmTitle: "¿Vaciar el historial?",
     confirmBody: (connection) =>
       `Se olvidan todas las sentencias de ${connection}. No se puede deshacer.`,
+    view: "Mostrar",
+    recent: "Recientes",
+    saved: "Guardadas",
+  },
+  saved: {
+    empty:
+      "Aún no hay consultas guardadas. Guarda el SQL de un editor para encontrarlo aquí y en la paleta.",
+    copy: "Copiar sentencia",
+    delete: (name) => `Eliminar ${name}`,
+    confirmTitle: "¿Eliminar la consulta guardada?",
+    confirmBody: (name) => `Se elimina ${name}. No se puede deshacer.`,
   },
   status: {
     rows: (count, formatted) => `${formatted} ${count === 1 ? "fila" : "filas"}`,

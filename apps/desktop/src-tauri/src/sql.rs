@@ -1,16 +1,17 @@
 //! Commands of the PostgreSQL and SQLite sessions.
 
 use std::{
+    collections::BTreeMap,
     path::PathBuf,
     time::{Duration, Instant},
 };
 
 use dbee_core::{
     ChangeSet, Column, CsvImport, Error, ExecutionContext, ExportFormat, ExportSource, Metadata,
-    PageRequest, PlannedStatement, ReferencingKey, Result, ResultPage, TableQuery, TableRef,
-    TableStructure, TableSummary, TransactionState, Value,
+    PageRequest, PlannedStatement, ReferencingKey, Result, ResultPage, SqlDialect, TableQuery,
+    TableRef, TableStructure, TableSummary, TransactionState, Value,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{State, ipc::Channel};
 use ts_rs::TS;
 
@@ -25,20 +26,43 @@ use crate::{
 const CHUNK: usize = 500;
 
 impl Session {
-    // Refuses a destructive statement that the user has not confirmed.
+    // Refuses a destructive statement that the user has not confirmed, and
+    // sends the values of its named parameters apart from it.
     async fn execute(
         &self,
         sql: &str,
+        parameters: &BTreeMap<String, String>,
         page: PageRequest,
         confirmed: bool,
         context: &ExecutionContext,
     ) -> Result<ResultPage> {
         let driver = self.database.sql()?;
-        match driver.dialect().destructive(sql) {
-            Some(reason) if !confirmed => Err(Error::Unconfirmed { reason }),
-            _ => driver.execute(sql, page, context).await,
+        let dialect = driver.dialect();
+        if let (Some(reason), false) = (dialect.destructive(sql), confirmed) {
+            return Err(Error::Unconfirmed { reason });
         }
+        let (bound, params) = dialect.bind_parameters(sql, parameters)?;
+        driver.execute(&bound, &params, page, context).await
     }
+}
+
+/// The SQL variant a statement is read in, as the interface names it.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Dialect {
+    Postgres,
+    Sqlite,
+}
+
+/// The named parameters of `sql`, such as `email` for `:email`, which the
+/// interface asks values for before it runs the statement.
+#[tauri::command]
+pub(crate) async fn statement_parameters(dialect: Dialect, sql: String) -> Vec<String> {
+    match dialect {
+        Dialect::Postgres => SqlDialect::Postgres,
+        Dialect::Sqlite => SqlDialect::Sqlite,
+    }
+    .parameters(&sql)
 }
 
 /// A piece of a result. `Done` is always the last one.
@@ -107,6 +131,7 @@ pub(crate) async fn execute(
     operation: String,
     session: String,
     sql: String,
+    parameters: BTreeMap<String, String>,
     page: PageRequest,
     confirmed: bool,
     timeout_seconds: Option<u32>,
@@ -115,8 +140,9 @@ pub(crate) async fn execute(
     let session = state.session(&session)?;
     let running = state.begin(&operation, statement_context(&session, timeout_seconds));
     let started = Instant::now();
+    // History keeps the names, never the values.
     let outcome = session
-        .execute(&sql, page, confirmed, &running.context)
+        .execute(&sql, &parameters, page, confirmed, &running.context)
         .await;
     // Later pages repeat a statement already recorded, and an unconfirmed one
     // never ran.
@@ -466,8 +492,10 @@ mod tests {
             database,
             metadata: MetadataCache::default(),
         };
-        let run =
-            |sql, confirmed| session.execute(sql, PageRequest::default(), confirmed, &context);
+        let none = std::collections::BTreeMap::new();
+        let run = |sql, confirmed| {
+            session.execute(sql, &none, PageRequest::default(), confirmed, &context)
+        };
         run("CREATE TABLE t (a)", false).await.unwrap();
         assert_eq!(
             run("DROP TABLE t", false).await,

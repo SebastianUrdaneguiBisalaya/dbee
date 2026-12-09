@@ -44,8 +44,10 @@ function Pagination({ tab }: { tab: Tab }) {
   const busy = loading !== null;
   // A query tab asks for its statement again; a table tab for its rows.
   const go = (next: number) => {
-    if (editor.ran) void run(id, editor.ran.sql, next, editor.ran.confirmed);
-    else if (tab.table) void load(id, next);
+    if (editor.ran) {
+      const { sql, confirmed, parameters } = editor.ran;
+      void run(id, sql, next, confirmed, parameters);
+    } else if (tab.table) void load(id, next);
   };
   const current = Math.floor(offset / PAGE_SIZE) + 1;
   const pages = total === null ? null : Math.max(1, Math.ceil(total / PAGE_SIZE));

@@ -22,6 +22,7 @@ import type {
   PlannedStatement,
   ReferencingKey,
   ResultEvent,
+  SavedQuery,
   SavedSecrets,
   SecretInput,
   TableQuery,
@@ -74,6 +75,16 @@ export const listHistory = (id: ConnectionId, page: PageRequest) =>
 /** Clears all the history when `id` is null. */
 export const clearHistory = (id: ConnectionId | null) => invoke<void>("clear_history", { id });
 
+export const listSavedQueries = (id: ConnectionId) =>
+  invoke<SavedQuery[]>("list_saved_queries", { id });
+
+/** Replaces the query of the same name, if the connection has one. */
+export const saveQuery = (id: ConnectionId, name: string, statement: string) =>
+  invoke<SavedQuery>("save_query", { id, name, statement });
+
+export const deleteSavedQuery = (id: ConnectionId, query: number) =>
+  invoke<void>("delete_saved_query", { id, query });
+
 /** A running call, which `cancelOperation` stops by its `operation`. */
 type Call = { operation: string; session: string };
 
@@ -110,6 +121,8 @@ const stream = async (
 export const execute = (
   args: Call & {
     sql: string;
+    /** Values of the named parameters of `sql`, such as `email` for `:email`. */
+    parameters: Record<string, string>;
     page: PageRequest;
     confirmed: boolean;
     /** Null keeps the timeout of the connection; 0 removes the limit. */
@@ -117,6 +130,10 @@ export const execute = (
   },
   onEvent: (event: ResultEvent) => void,
 ) => stream("execute", args, onEvent);
+
+/** The named parameters of `sql`, such as `email` for `:email`, in order. */
+export const statementParameters = (dialect: "postgres" | "sqlite", sql: string) =>
+  invoke<string[]>("statement_parameters", { dialect, sql });
 
 export const queryTable = (
   args: Call & { query: TableQuery; page: PageRequest },

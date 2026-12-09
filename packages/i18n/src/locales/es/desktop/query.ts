@@ -5,6 +5,18 @@ export const query: Messages["desktop"]["query"] = {
   placeholder: "Escribe SQL…",
   run: "Ejecutar",
   runHint: "Ejecutar la selección o todo",
+  parameters: {
+    title: "Valores de los parámetros",
+    description: "Se envían aparte del SQL, como texto que la base de datos convierte.",
+  },
+  save: {
+    label: "Guardar",
+    hint: "Guardar el SQL con un nombre, para abrirlo de nuevo desde la paleta",
+    name: "Nombre",
+    replaces: "Se reemplaza la consulta guardada con este nombre.",
+    replace: "Reemplazar",
+    saved: (name) => `${name} guardada`,
+  },
   begin: "Iniciar",
   commit: "Confirmar",
   rollback: "Revertir",

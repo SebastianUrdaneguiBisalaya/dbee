@@ -11,6 +11,7 @@ export const keymap = {
   closeTab: { keys: "mod+shift+w", group: "tabs" },
   reload: { keys: "mod+r", group: "tabs" },
   run: { keys: "mod+enter", group: "tabs" },
+  saveQuery: { keys: "mod+s", group: "tabs" },
   toggleEditor: { keys: "mod+shift+e", group: "tabs" },
   toggleResults: { keys: "mod+shift+r", group: "tabs" },
 } as const satisfies Keymap;
