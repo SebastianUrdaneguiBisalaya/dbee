@@ -66,7 +66,7 @@ export function PendingChanges({ tab }: { tab: Tab }) {
   };
 
   return (
-    <div className="flex shrink-0 items-center gap-2 border-t bg-muted/50 px-3 py-1 text-xs">
+    <div className="flex shrink-0 items-center gap-2 border-t bg-primary/10 px-3 py-1 text-xs">
       <span>
         {count} pending {count === 1 ? "change" : "changes"}
       </span>
