@@ -20,7 +20,8 @@ export function DiagramWindow({
           <p className="mt-3 text-muted-foreground">{diagram.lead}</p>
         </div>
       </div>
-      <div className="mx-auto w-full max-w-[1680px] px-6">
+      {/* The same width as the hero window, so both are drawn at the same scale. */}
+      <div className="mx-auto max-w-6xl px-6">
         {/* The mockup is hidden from assistive technology, so it is described here. */}
         <p className="sr-only">{diagram.label}</p>
         <WindowMockup locale={locale} view="diagram" />

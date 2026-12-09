@@ -68,10 +68,6 @@ const COLUMN_WIDTH = 180;
 const WINDOW_WIDTH = 1340;
 const WINDOW_HEIGHT = 864;
 
-/** The diagram is wider, to fill the page and show a whole schema. */
-const DIAGRAM_WIDTH = 1680;
-const DIAGRAM_HEIGHT = 900;
-
 /** What the content area shows: a table under the editor, or a diagram. */
 type View = "table" | "diagram";
 
@@ -649,10 +645,7 @@ export function WindowMockup({ locale, view = "table" }: { locale: Locale; view?
   const t = getMessages(locale).desktop;
   const diagram = view === "diagram";
   return (
-    <ScaleToFit
-      width={diagram ? DIAGRAM_WIDTH : WINDOW_WIDTH}
-      height={diagram ? DIAGRAM_HEIGHT : WINDOW_HEIGHT}
-    >
+    <ScaleToFit width={WINDOW_WIDTH} height={WINDOW_HEIGHT}>
       <div
         aria-hidden
         inert

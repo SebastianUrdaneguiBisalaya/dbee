@@ -17,7 +17,7 @@ import { Button } from "@dbee/ui/components/button";
 import { cn } from "@dbee/ui/lib/utils";
 
 /** The sizes of a table in the app's diagram, so edges meet the same rows. */
-const NODE_WIDTH = 228;
+const NODE_WIDTH = 200;
 const HEADER_HEIGHT = 34;
 const ROW_HEIGHT = 24;
 
@@ -29,8 +29,8 @@ type Relation = { from: string; column: string; to: string; target: string };
 const tables: Table[] = [
   {
     name: "payments",
-    x: 40,
-    y: 40,
+    x: 24,
+    y: 24,
     columns: [
       { name: "id", type: "bigint", key: "primary" },
       { name: "order_id", type: "bigint", key: "foreign" },
@@ -41,8 +41,8 @@ const tables: Table[] = [
   },
   {
     name: "shipments",
-    x: 40,
-    y: 236,
+    x: 24,
+    y: 210,
     columns: [
       { name: "id", type: "bigint", key: "primary" },
       { name: "order_id", type: "bigint", key: "foreign" },
@@ -53,8 +53,8 @@ const tables: Table[] = [
   },
   {
     name: "reviews",
-    x: 40,
-    y: 432,
+    x: 24,
+    y: 396,
     columns: [
       { name: "id", type: "bigint", key: "primary" },
       { name: "product_id", type: "bigint", key: "foreign" },
@@ -65,7 +65,7 @@ const tables: Table[] = [
   },
   {
     name: "order_items",
-    x: 340,
+    x: 284,
     y: 150,
     columns: [
       { name: "id", type: "bigint", key: "primary" },
@@ -77,8 +77,8 @@ const tables: Table[] = [
   },
   {
     name: "orders",
-    x: 640,
-    y: 60,
+    x: 544,
+    y: 40,
     columns: [
       { name: "id", type: "bigint", key: "primary" },
       { name: "customer_id", type: "bigint", key: "foreign" },
@@ -89,8 +89,8 @@ const tables: Table[] = [
   },
   {
     name: "products",
-    x: 640,
-    y: 330,
+    x: 544,
+    y: 300,
     columns: [
       { name: "id", type: "bigint", key: "primary" },
       { name: "category_id", type: "bigint", key: "foreign", nullable: true },
@@ -101,8 +101,8 @@ const tables: Table[] = [
   },
   {
     name: "customers",
-    x: 960,
-    y: 40,
+    x: 804,
+    y: 24,
     columns: [
       { name: "id", type: "bigint", key: "primary" },
       { name: "name", type: "text" },
@@ -112,8 +112,8 @@ const tables: Table[] = [
   },
   {
     name: "categories",
-    x: 960,
-    y: 330,
+    x: 804,
+    y: 300,
     columns: [
       { name: "id", type: "bigint", key: "primary" },
       { name: "parent_id", type: "bigint", key: "foreign", nullable: true },
@@ -123,8 +123,8 @@ const tables: Table[] = [
   {
     name: "monthly_revenue",
     view: true,
-    x: 960,
-    y: 506,
+    x: 544,
+    y: 520,
     columns: [
       { name: "month", type: "date", nullable: true },
       { name: "revenue", type: "numeric", nullable: true },
@@ -164,7 +164,7 @@ const pathOf = ({ from, column, to, target }: Relation) => {
   const y2 = rowY(end, target);
   if (source === end) {
     const x = source.x + NODE_WIDTH;
-    return `M${x},${y1} C${x + 48},${y1} ${x + 48},${y2} ${x},${y2}`;
+    return `M${x},${y1} C${x + 22},${y1} ${x + 22},${y2} ${x},${y2}`;
   }
   const x1 = source.x + NODE_WIDTH;
   const x2 = end.x;
@@ -217,16 +217,16 @@ function Node({ table, t }: { table: Table; t: Messages["desktop"]["diagram"] })
 
 /** The overview in the corner: each table as a block, with the visible area. */
 function MiniMap() {
-  const scale = 0.14;
+  const scale = 0.13;
   return (
-    <div className="absolute right-4 bottom-4 h-[104px] w-[196px] overflow-hidden rounded-md border bg-card">
+    <div className="absolute right-4 bottom-4 h-[96px] w-[148px] overflow-hidden rounded-md border bg-card">
       {tables.map((table) => (
         <span
           key={table.name}
           className="absolute rounded-[2px] bg-border"
           style={{
-            left: 12 + table.x * scale,
-            top: 10 + table.y * scale,
+            left: 6 + table.x * scale,
+            top: 6 + table.y * scale,
             width: NODE_WIDTH * scale,
             height: (HEADER_HEIGHT + table.columns.length * ROW_HEIGHT) * scale,
           }}
