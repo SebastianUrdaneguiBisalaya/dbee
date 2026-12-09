@@ -1,5 +1,5 @@
 import type { EditorView } from "@codemirror/view";
-import { useHotkeys } from "@usehotkeys/react";
+import { useHotkeyAction } from "@usehotkeys/react";
 import { ChevronLeft, ChevronRight, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -139,11 +139,10 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
     const sql = from === to ? state.doc.toString() : state.sliceDoc(from, to);
     if (sql.trim()) void run(id, sql, 0, false);
   };
-  useHotkeys("mod+enter", execute, {
+  useHotkeyAction("run", execute, {
     element: container,
     ignoreInputs: false,
     preventDefault: true,
-    label: "Run SQL",
   });
 
   return (

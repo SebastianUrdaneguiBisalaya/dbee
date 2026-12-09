@@ -1,6 +1,7 @@
-import { Plus, SunMoon } from "lucide-react";
+import { History, Keyboard, Plus, SquareTerminal, SunMoon } from "lucide-react";
 
 import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
+import { newQuery } from "#lib/actions";
 import {
   Command,
   CommandDialog,
@@ -13,6 +14,7 @@ import {
 
 import { useConnections } from "../stores/connections";
 import { usePalette } from "../stores/palette";
+import { showShortcuts, toggleHistory } from "../stores/panels";
 import { useTheme } from "../stores/theme";
 
 const run = (action: () => void) => () => {
@@ -49,6 +51,18 @@ export function CommandPalette() {
             <CommandItem onSelect={run(() => useConnections.setState({ editing: "new" }))}>
               <Plus />
               New connection
+            </CommandItem>
+            <CommandItem onSelect={run(newQuery)}>
+              <SquareTerminal />
+              New query
+            </CommandItem>
+            <CommandItem onSelect={run(toggleHistory)}>
+              <History />
+              Show or hide the history
+            </CommandItem>
+            <CommandItem onSelect={run(showShortcuts)}>
+              <Keyboard />
+              Keyboard shortcuts
             </CommandItem>
             <CommandItem onSelect={run(() => useTheme.getState().toggle())}>
               <SunMoon />
