@@ -18,7 +18,7 @@ export function AppHeader() {
       // The window buttons of macOS sit over the left edge.
       className={cn(
         "flex h-11 shrink-0 items-center gap-2 border-b pr-2",
-        isMac ? "pl-20" : "pl-3",
+        isMac ? "pl-24" : "pl-4",
       )}
     >
       <img src={logo} alt="" className="pointer-events-none size-5" />
