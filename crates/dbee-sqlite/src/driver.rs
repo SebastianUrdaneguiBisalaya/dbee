@@ -8,7 +8,9 @@ use dbee_core::{
     ResultPage, SqlDialect, SqlDriver, TableRef, TableStructure, TableSummary, TransactionState,
     Value,
 };
-use dbee_core::{CsvImport, ExportFormat, ExportSource, ImportRows, PlannedStatement, TableQuery};
+use dbee_core::{
+    CsvImport, ExportFormat, ExportSource, ImportRows, PlannedStatement, SchemaDiagram, TableQuery,
+};
 use rusqlite::{Connection, OpenFlags};
 
 use crate::{changes, execute, schema, worker::Worker};
@@ -191,6 +193,19 @@ impl SqlDriver for SqliteDriver {
             .await
     }
 
+    async fn diagram(
+        &self,
+        schema: Option<&str>,
+        context: &ExecutionContext,
+    ) -> Result<SchemaDiagram> {
+        let schema = schema.map(str::to_owned);
+        self.worker
+            .run(context, move |connection| {
+                schema::diagram(connection, schema.as_deref())
+            })
+            .await
+    }
+
     async fn transaction_state(&self, context: &ExecutionContext) -> Result<TransactionState> {
         self.worker
             .run(context, |connection| {
@@ -313,6 +328,80 @@ mod tests {
 
         let missing = driver.describe_table(&table("nope"), &context).await;
         assert!(matches!(missing, Err(Error::InvalidInput { .. })));
+    }
+
+    #[tokio::test]
+    async fn diagram_reads_tables_columns_and_relations() {
+        let driver = driver(
+            r#"
+            CREATE TABLE Author (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+            CREATE TABLE book (
+                id INTEGER PRIMARY KEY,
+                author_id INTEGER REFERENCES AUTHOR,
+                editor_id INTEGER REFERENCES author (id),
+                parent_id INTEGER REFERENCES book (id)
+            );
+            CREATE TABLE pair (a INTEGER, b INTEGER, PRIMARY KEY (a, b));
+            CREATE TABLE tag (a INTEGER, b INTEGER, FOREIGN KEY (a, b) REFERENCES pair);
+            CREATE TABLE orphan (x INTEGER REFERENCES gone (id));
+            CREATE TABLE broken (id INTEGER);
+            CREATE VIEW stale AS SELECT id FROM broken;
+            DROP TABLE broken;
+            "#,
+        );
+        let diagram = driver
+            .diagram(None, &ExecutionContext::default())
+            .await
+            .unwrap();
+        assert!(!diagram.truncated);
+        assert_eq!(diagram.schema, "main");
+        let names: Vec<_> = diagram
+            .tables
+            .iter()
+            .map(|table| (table.table.name.as_str(), table.kind))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("Author", TableKind::Table),
+                ("book", TableKind::Table),
+                ("orphan", TableKind::Table),
+                ("pair", TableKind::Table),
+                // A view of a dropped table is still drawn, without columns.
+                ("stale", TableKind::View),
+                ("tag", TableKind::Table),
+            ]
+        );
+        assert!(diagram.tables[4].columns.is_empty());
+        let author = &diagram.tables[0];
+        assert_eq!(author.table.schema.as_deref(), Some("main"));
+        assert!(author.columns[0].primary_key && !author.columns[1].primary_key);
+        assert!(!author.columns[1].nullable);
+
+        let relations: Vec<_> = diagram
+            .relations
+            .iter()
+            .map(|relation| {
+                (
+                    relation.table.name.as_str(),
+                    relation.columns.clone(),
+                    relation.referenced_table.name.as_str(),
+                    relation.referenced_columns.clone(),
+                )
+            })
+            .collect();
+        let strings = |names: &[&str]| names.iter().map(|&name| name.to_owned()).collect();
+        // Targets take the spelling of the table, and keys that name no
+        // column point at its primary key. `orphan` points at no table.
+        assert_eq!(
+            relations,
+            [
+                ("book", strings(&["parent_id"]), "book", strings(&["id"])),
+                ("book", strings(&["editor_id"]), "Author", strings(&["id"])),
+                ("book", strings(&["author_id"]), "Author", strings(&["id"])),
+                ("tag", strings(&["a", "b"]), "pair", strings(&["a", "b"])),
+            ]
+        );
     }
 
     #[tokio::test]

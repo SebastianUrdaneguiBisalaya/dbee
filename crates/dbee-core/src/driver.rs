@@ -14,8 +14,8 @@ use serde::Serialize;
 
 use crate::{
     ChangeSet, CsvImport, Error, ExecutionContext, ExportFormat, ExportSource, Metadata,
-    PageRequest, PlannedStatement, ReferencingKey, Result, ResultPage, SqlDialect, TableQuery,
-    TableRef, TableStructure, TableSummary, Value,
+    PageRequest, PlannedStatement, ReferencingKey, Result, ResultPage, SchemaDiagram, SqlDialect,
+    TableQuery, TableRef, TableStructure, TableSummary, Value,
 };
 
 /// What every database connection can do.
@@ -191,6 +191,19 @@ pub trait SqlDriver: Driver {
         table: &TableRef,
         context: &ExecutionContext,
     ) -> Result<Vec<ReferencingKey>>;
+
+    /// Reads the tables, columns and foreign keys of `schema`, or of the
+    /// default one, for an entity-relationship diagram. Bounded by the limits
+    /// of [`SchemaDiagram`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if the catalog cannot be read within `context`.
+    async fn diagram(
+        &self,
+        schema: Option<&str>,
+        context: &ExecutionContext,
+    ) -> Result<SchemaDiagram>;
 
     /// Executes one statement and returns the requested page of its result.
     /// `params` fill its placeholders in order, as text the database converts;
