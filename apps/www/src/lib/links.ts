@@ -8,7 +8,7 @@ export const releases = `${repository}/releases/latest`;
  * The published release the download buttons point at. Change it only after
  * the next release is published, or the links break until it is.
  */
-export const version = "0.1.0";
+export const version = "0.2.0";
 
 /** A direct link to one installer of that release, named as Tauri names it. */
 export const installer = (file: string) =>

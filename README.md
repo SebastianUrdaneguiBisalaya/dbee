@@ -61,26 +61,26 @@ Progress is tracked in the [backend roadmap](https://github.com/SebastianUrdaneg
 
 ## Performance
 
-Installer sizes of v0.1.0:
+Installer sizes of v0.2.0:
 
 | Installer | Size |
 |---|---|
-| macOS Apple Silicon (`.dmg`) | 5.5 MB |
-| macOS Intel (`.dmg`) | 6.0 MB |
-| Windows (`.exe`) | 4.0 MB |
-| Linux (`.deb`) | 5.8 MB |
-| Linux (`.AppImage`) | 84.0 MB |
+| macOS Apple Silicon (`.dmg`) | 5.7 MB |
+| macOS Intel (`.dmg`) | 6.2 MB |
+| Windows (`.exe`) | 4.2 MB |
+| Linux (`.deb`) | 5.9 MB |
+| Linux (`.AppImage`) | 84.1 MB |
 
 The AppImage is the exception to the 20 MB target: it bundles the WebKitGTK libraries that the `.deb` takes from the system.
 
-Memory on macOS (Apple M2, 16 GB), as Activity Monitor counts it: the app plus the WebKit processes it starts.
+Memory of v0.2.0 on macOS (Apple M2, 16 GB), as Activity Monitor counts it: the app plus the WebKit processes it starts.
 
 | State | Memory |
 |---|---|
 | Fresh window | ~100 MB |
-| In use: one PostgreSQL connection, opening and closing table tabs | 150–200 MB |
+| In use: one PostgreSQL connection, opening and closing table tabs and the diagram | ~260 MB |
 
-Most of it is WebKit itself, about 100 MB in a fresh window. The app's JavaScript heap is about 24 MB in use. To measure a build:
+Most of it is WebKit itself: the app process is about 30 MB, and WebKit's web content process grows the most with use. To measure a build:
 
 ```sh
 ./scripts/measure-memory.sh [path/to/dbee.app]
