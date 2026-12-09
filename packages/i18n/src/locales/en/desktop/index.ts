@@ -1,0 +1,10 @@
+import { app } from "./app";
+import { common } from "./common";
+import { connections } from "./connections";
+import { query } from "./query";
+import { redis } from "./redis";
+import { schema } from "./schema";
+import { tabs } from "./tabs";
+
+/** English copy of the desktop app, grouped like its views. */
+export const desktop = { common, app, connections, schema, tabs, query, redis };
