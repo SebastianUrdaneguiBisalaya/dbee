@@ -12,7 +12,7 @@ import {
   Rows2,
   Timer,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import { Editor } from "#components/query/editor";
 import { ExportMenu } from "#components/tabs/export";
@@ -50,9 +50,10 @@ import {
 import { Separator } from "@dbee/ui/components/separator";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 
-import { cancelOperation, metadata as loadMetadata, type Metadata } from "../../ipc";
+import { cancelOperation } from "../../ipc";
 import { useConnections } from "../../stores/connections";
 import { useMessages } from "../../stores/locale";
+import { loadMetadata, useMetadata } from "../../stores/metadata";
 import {
   showsStatement,
   tabTitle,
@@ -183,7 +184,7 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
       ? "sqlite"
       : "postgres",
   );
-  const [metadata, setMetadata] = useState<Metadata | null>(null);
+  const metadata = useMetadata((state) => state.entries[tab.connection]?.metadata ?? null);
   const view = useRef<EditorView>(null);
   const container = useRef<HTMLElement>(null);
   const { id, session, loading } = tab;
@@ -195,16 +196,10 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
   const t = useMessages();
   const q = t.query;
 
-  // Read again after a statement that may have changed the names.
+  // Shared by the tabs of the connection; read again after a statement that may have changed the names.
   useEffect(() => {
-    if (!session) return;
-    const operation = crypto.randomUUID();
-    loadMetadata({ operation, session, refresh: version > 0 })
-      .then(setMetadata)
-      // The editor works without completion.
-      .catch(console.warn);
-    return () => void cancelOperation(operation);
-  }, [session, version]);
+    if (session) void loadMetadata(tab.connection, id, session, version);
+  }, [tab.connection, id, session, version]);
 
   // The selection, or everything if there is none.
   const execute = () => {
