@@ -1,5 +1,6 @@
 import { useHotkeyAction } from "@usehotkeys/react";
 import { Plus, RefreshCw } from "lucide-react";
+import { useEffect } from "react";
 
 import { fullName, Structure } from "#components/schema/structure";
 import { PendingChanges } from "#components/tabs/changes";
@@ -25,6 +26,7 @@ export function TabView({ tab }: { tab: Tab }) {
   const toggleDelete = useTabs((state) => state.toggleDelete);
   const addRow = useTabs((state) => state.addRow);
   const attachFile = useTabs((state) => state.attachFile);
+  const follow = useTabs((state) => state.follow);
   const readOnly = useConnections(
     (state) => state.connections.find(({ id }) => id === tab.connection)?.readOnly ?? true,
   );
@@ -32,6 +34,12 @@ export function TabView({ tab }: { tab: Tab }) {
   const t = useMessages();
   const v = t.tabs.view;
   const canEdit = !readOnly && kind === "table" && session !== null && page !== null;
+  const details = structure?.status === "ready" ? structure.data : null;
+
+  // The relations make foreign keys and the row numbers links to other rows.
+  useEffect(() => {
+    if (session && !structure) void describe(id);
+  }, [describe, id, session, structure]);
 
   const refresh = () => {
     if (view === "structure") void describe(id);
@@ -124,6 +132,15 @@ export function TabView({ tab }: { tab: Tab }) {
                       setCell: (row, column, value) => setCell(id, row, column, value),
                       toggleDelete: (row) => toggleDelete(id, row),
                       attachFile: (row, column) => void attachFile(id, row, column),
+                    }
+                  : undefined
+              }
+              links={
+                details
+                  ? {
+                      outgoing: details.foreignKeys,
+                      incoming: details.referencingKeys,
+                      follow: (link) => follow(tab.connection, link.table, link.filters),
                     }
                   : undefined
               }

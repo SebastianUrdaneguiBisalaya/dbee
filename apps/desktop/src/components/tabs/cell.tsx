@@ -1,3 +1,4 @@
+import { ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 
 import { fromHex, MAX_TYPED_BYTES, toHex } from "#lib/bytes";
@@ -45,6 +46,7 @@ export function Cell({
   attach,
   left,
   width,
+  link,
 }: {
   /** Undefined for a new row. */
   original: Value | undefined;
@@ -56,6 +58,8 @@ export function Cell({
   attach?: (() => void) | undefined;
   left: number;
   width: number;
+  /** Opens the row this value references, for a foreign key. */
+  link?: { label: string; open: () => void } | undefined;
 }) {
   // The pending value from before editing, which Escape brings back.
   const [editing, setEditing] = useState<{ before: Value | undefined } | null>(null);
@@ -100,9 +104,10 @@ export function Cell({
         if (!event.currentTarget.contains(event.relatedTarget)) setEditing(null);
       }}
       className={cn(
-        "absolute top-0 block h-full truncate border-r px-2 leading-7 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+        "group absolute top-0 block h-full truncate border-r px-2 leading-7 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
         (!value || value.type === "null") && "text-muted-foreground italic",
         change && "bg-primary/20",
+        link && "pr-7",
       )}
       style={{ left, width }}
     >
@@ -158,7 +163,24 @@ export function Cell({
           </button>
         </div>
       ) : (
-        shown
+        <>
+          {shown}
+          {link && (
+            <button
+              type="button"
+              aria-label={link.label}
+              title={link.label}
+              onClick={link.open}
+              // Opening the editor too would leave it behind in the old tab.
+              onDoubleClick={(event) => event.stopPropagation()}
+              // Enter on the button opens the row, not the editor of the cell.
+              onKeyDown={(event) => event.stopPropagation()}
+              className="absolute inset-y-0 right-0 flex w-6 items-center justify-center text-muted-foreground not-italic opacity-0 outline-none group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+            >
+              <ArrowUpRight className="size-3.5" />
+            </button>
+          )}
+        </>
       )}
     </td>
   );

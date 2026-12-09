@@ -26,6 +26,7 @@ import {
   type Column,
   type ConnectionId,
   type Destructive,
+  type Filter,
   type TransactionState,
   type ReferencingKey,
   type TableKind,
@@ -118,6 +119,8 @@ type State = {
   active: Partial<Record<ConnectionId, string>>;
   /** Shows the tab of a table, opening one if there is none. */
   open: (connection: ConnectionId, table: TableRef, kind: TableKind) => void;
+  /** Shows the rows of a table that match the filters, as a link between rows does. */
+  follow: (connection: ConnectionId, table: TableRef, filters: Filter[]) => void;
   /** Opens an empty SQL editor with its own session. */
   newQuery: (connection: ConnectionId, sql?: string) => Promise<void>;
   write: (id: string, sql: string) => void;
@@ -334,6 +337,28 @@ export const useTabs = create<State>()((set, get) => {
       const base = blank(connection, table.name);
       // A table tab opens on its rows, so its editor starts smaller.
       const tab = { ...base, table, kind, editor: { ...base.editor, editorSize: 25 } };
+      add(tab);
+      void get().load(tab.id, 0);
+    },
+
+    follow: (connection, table, filters) => {
+      const existing = get().tabs.find(
+        (tab) => tab.connection === connection && tab.table && sameTable(tab.table, table),
+      );
+      if (existing) {
+        get().activate(existing.id);
+        void get().refine(existing.id, { filters, mode: "all" });
+        return;
+      }
+      // Only a table can be the end of a foreign key.
+      const base = blank(connection, table.name);
+      const tab: Tab = {
+        ...base,
+        table,
+        kind: "table",
+        query: { ...base.query, filters },
+        editor: { ...base.editor, editorSize: 25 },
+      };
       add(tab);
       void get().load(tab.id, 0);
     },
