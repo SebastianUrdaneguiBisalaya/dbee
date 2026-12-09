@@ -1,7 +1,6 @@
 import { lazy, Suspense } from "react";
 
 import { TabBar } from "#components/tabs/bar";
-import { TabView } from "#components/tabs/view";
 import { Button } from "@dbee/ui/components/button";
 import {
   Empty,
@@ -15,7 +14,7 @@ import { Spinner } from "@dbee/ui/components/spinner";
 import { useConnections } from "../../stores/connections";
 import { activeTab, useTabs } from "../../stores/tabs";
 
-// The editor and its libraries load with the first query tab.
+// The editor and its libraries load with the first tab.
 const QueryView = lazy(async () => {
   const query = await import("#components/query/view");
   return { default: query.QueryView };
@@ -45,13 +44,9 @@ export function Workspace() {
     return (
       <>
         <TabBar connection={connection.id} />
-        {tab.editor ? (
-          <Suspense fallback={<Spinner className="m-3" />}>
-            <QueryView key={tab.id} tab={tab} editor={tab.editor} />
-          </Suspense>
-        ) : (
-          <TabView key={tab.id} tab={tab} />
-        )}
+        <Suspense fallback={<Spinner className="m-3" />}>
+          <QueryView key={tab.id} tab={tab} editor={tab.editor} />
+        </Suspense>
       </>
     );
   }

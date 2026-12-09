@@ -1,11 +1,13 @@
 import type { EditorView } from "@codemirror/view";
 import { useHotkeyAction } from "@usehotkeys/react";
-import { Play } from "lucide-react";
+import { ArrowLeft, Ban, Check, Lock, Play, RotateCcw, Timer } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Editor } from "#components/query/editor";
 import { ExportMenu } from "#components/tabs/export";
 import { Grid } from "#components/tabs/grid";
+import { TabView } from "#components/tabs/view";
+import { keysOf } from "#lib/shortcuts";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,11 +20,20 @@ import {
 } from "@dbee/ui/components/alert-dialog";
 import { Badge } from "@dbee/ui/components/badge";
 import { Button } from "@dbee/ui/components/button";
+import { Kbd } from "@dbee/ui/components/kbd";
 import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from "@dbee/ui/components/resizable";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@dbee/ui/components/select";
+import { Separator } from "@dbee/ui/components/separator";
 
 import {
   cancelOperation,
@@ -31,7 +42,7 @@ import {
   type Metadata,
 } from "../../ipc";
 import { useConnections } from "../../stores/connections";
-import { useTabs, type QueryState, type Tab } from "../../stores/tabs";
+import { showsStatement, useTabs, type QueryState, type Tab } from "../../stores/tabs";
 
 const destroys: Record<Destructive, string> = {
   delete: "It removes rows.",
@@ -46,17 +57,74 @@ const destroys: Record<Destructive, string> = {
 
 const transactionLabels = { active: "In transaction", failed: "Transaction failed" };
 
+const seconds = (value: number) =>
+  value === 0 ? "No limit" : value % 60 === 0 ? `${value / 60}m` : `${value}s`;
+
+const limits = [5, 15, 30, 60, 300, 0];
+
+/** How long a statement of the tab may run, the connection's unless changed. */
+function TimeoutSelect({ tab, editor }: { tab: Tab; editor: QueryState }) {
+  const limit = useTabs((state) => state.limit);
+  const saved = useConnections(
+    (state) => state.connections.find(({ id }) => id === tab.connection)?.queryTimeoutSeconds,
+  );
+  const fallback = saved ?? 0;
+  const items = [
+    { value: "connection", label: `${seconds(fallback)} (connection)` },
+    ...limits.map((value) => ({ value: String(value), label: seconds(value) })),
+  ];
+  return (
+    <Select
+      items={items}
+      value={editor.timeout === null ? "connection" : String(editor.timeout)}
+      onValueChange={(next) => {
+        if (next) limit(tab.id, next === "connection" ? null : Number(next));
+      }}
+    >
+      <SelectTrigger size="sm" aria-label="Statement timeout" title="Statement timeout">
+        <Timer />
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {items.map(({ value, label }) => (
+          <SelectItem key={value} value={value}>
+            {label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 function Results({ tab }: { tab: Tab }) {
-  const { page, error } = tab;
+  const load = useTabs((state) => state.load);
+  const { page, error, table, loading } = tab;
   return (
     <div className="flex h-full flex-col">
+      {table && (
+        <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1">
+          <span className="mr-auto text-xs text-muted-foreground">Rows of the statement</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={loading !== null}
+            onClick={() => void load(tab.id, 0)}
+          >
+            <ArrowLeft data-icon="inline-start" />
+            Back to {table.name}
+          </Button>
+        </div>
+      )}
       {error && <p className="border-b px-3 py-2 text-sm text-destructive select-text">{error}</p>}
       {page && page.columns.length > 0 ? <Grid page={page} /> : <div className="flex-1" />}
     </div>
   );
 }
 
-/** An SQL editor over its results, with the controls of its transaction. */
+/**
+ * A tab: an SQL editor with the controls of its transaction, over the rows of
+ * its table or of the last statement.
+ */
 export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
   const run = useTabs((state) => state.run);
   const write = useTabs((state) => state.write);
@@ -74,6 +142,7 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
   // Only a result with rows can be read again into a file.
   const readable = ran && rowsAffected === null && (tab.page?.columns.length ?? 0) > 0;
   const busy = loading !== null;
+  const statement = showsStatement(tab);
 
   // Read again after a statement that may have changed the names.
   useEffect(() => {
@@ -102,50 +171,72 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
 
   return (
     <section ref={container} aria-label={editor.title} className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
         <Button size="sm" disabled={busy} onClick={execute} title="Run the selection or everything">
           <Play data-icon="inline-start" />
           Run
+          <Kbd className="bg-transparent text-current">{keysOf("run")}</Kbd>
         </Button>
-        <ExportMenu
-          id={id}
-          source={readable ? { kind: "query", sql: ran.sql } : null}
-          disabled={busy}
-        />
-        <div className="ml-auto flex items-center gap-2">
-          {transaction === "idle" ? (
-            <Button
-              variant="ghost"
-              size="sm"
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!busy || tab.exporting}
+          onClick={() => loading && void cancelOperation(loading)}
+        >
+          <Ban data-icon="inline-start" />
+          Cancel
+        </Button>
+        <Separator orientation="vertical" className="h-4" />
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy || transaction !== "idle"}
+          onClick={() => void transact(id, "begin")}
+        >
+          <Lock data-icon="inline-start" />
+          Begin
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy || transaction !== "active"}
+          onClick={() => void transact(id, "commit")}
+        >
+          <Check data-icon="inline-start" />
+          Commit
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy || transaction === "idle"}
+          onClick={() => void transact(id, "rollback")}
+        >
+          <RotateCcw data-icon="inline-start" />
+          Rollback
+        </Button>
+        {transaction !== "idle" && (
+          <Badge variant={transaction === "failed" ? "destructive" : "secondary"}>
+            <span
+              aria-hidden
+              className={`size-1.5 rounded-full ${transaction === "failed" ? "bg-destructive" : "bg-primary"}`}
+            />
+            {transactionLabels[transaction]}
+          </Badge>
+        )}
+        <TimeoutSelect tab={tab} editor={editor} />
+        {statement && (
+          <div className="ml-auto">
+            <ExportMenu
+              id={id}
+              source={readable ? { kind: "query", sql: ran.sql } : null}
               disabled={busy}
-              onClick={() => void transact(id, "begin")}
-            >
-              Begin transaction
-            </Button>
-          ) : (
-            <>
-              <Badge variant={transaction === "failed" ? "destructive" : "secondary"}>
-                {transactionLabels[transaction]}
-              </Badge>
-              {transaction === "active" && (
-                <Button size="sm" disabled={busy} onClick={() => void transact(id, "commit")}>
-                  Commit
-                </Button>
-              )}
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => void transact(id, "rollback")}
-              >
-                Roll back
-              </Button>
-            </>
-          )}
-        </div>
+            />
+          </div>
+        )}
       </div>
       <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
-        <ResizablePanel defaultSize="40%" minSize="15%">
+        {/* A table tab opens on its rows, so its editor starts smaller. */}
+        <ResizablePanel defaultSize={tab.table ? "25%" : "40%"} minSize="10%">
           <Editor
             initial={editor.sql}
             dialect={dialect}
@@ -155,8 +246,8 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
           />
         </ResizablePanel>
         <ResizableHandle />
-        <ResizablePanel minSize="20%">
-          <Results tab={tab} />
+        <ResizablePanel minSize="20%" className="flex flex-col">
+          {statement ? <Results tab={tab} /> : <TabView tab={tab} />}
         </ResizablePanel>
       </ResizablePanelGroup>
       {confirm && (
