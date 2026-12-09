@@ -109,9 +109,10 @@ export function TabView({ tab }: { tab: Tab }) {
               </Button>
             </div>
           )}
+          {/* No keys here: the view is mounted again for each tab, and two siblings
+              with the same key left stale copies of the rows in the page. */}
           {page ? (
             <Grid
-              key={id}
               page={page}
               sort={query.sort}
               onSort={(column, additive) => toggleSort(id, column, additive)}
@@ -130,7 +131,7 @@ export function TabView({ tab }: { tab: Tab }) {
           ) : (
             <div className="flex-1" />
           )}
-          <PendingChanges key={id} tab={tab} />
+          <PendingChanges tab={tab} />
         </>
       )}
     </section>
