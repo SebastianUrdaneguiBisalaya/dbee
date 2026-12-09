@@ -11,6 +11,7 @@ import {
   type Connection,
   type ConnectionId,
 } from "../ipc";
+import { forgetSchema, readSchema } from "./default-schema";
 import { withHostKey } from "./host-key";
 import { useRedis } from "./redis";
 import { useTabs } from "./tabs";
@@ -74,8 +75,10 @@ export const useConnections = create<State>()((set, get) => {
           openSession({ operation, session, id, database: null, approvedFingerprint }),
         );
         // Disconnected while it was still connecting.
-        if (isCurrent(id, session)) setLink(id, { status: "connected", session });
-        else await closeSession(session);
+        if (isCurrent(id, session)) {
+          setLink(id, { status: "connected", session });
+          void readSchema(id, session);
+        } else await closeSession(session);
       } catch (error) {
         if (isCurrent(id, session)) {
           setLink(id, { status: "failed", message: errorMessage(error) });
@@ -87,6 +90,7 @@ export const useConnections = create<State>()((set, get) => {
       const link = get().links[id];
       setLink(id, undefined);
       useTabs.getState().closeConnection(id);
+      forgetSchema(id);
       useRedis.getState().close(id);
       if (link?.status === "connecting") await cancelOperation(link.operation);
       if (link?.status === "connected") await closeSession(link.session);

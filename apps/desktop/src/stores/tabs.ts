@@ -34,6 +34,7 @@ import {
   type TableStructure,
   type Value,
 } from "../ipc";
+import { applySchema, followSchema, readSchema } from "./default-schema";
 import { withHostKey } from "./host-key";
 
 export const PAGE_SIZE = 500;
@@ -139,6 +140,8 @@ type State = {
   /** Writes every row to a file the user names. */
   exportRows: (id: string, source: ExportSource, format: ExportFormat) => Promise<void>;
   describe: (id: string) => Promise<void>;
+  /** Makes `schema` the default of every session of the connection. */
+  chooseSchema: (connection: ConnectionId, schema: string) => Promise<void>;
 };
 
 export const sameTable = (a: TableRef, b: TableRef) => a.schema === b.schema && a.name === b.name;
@@ -243,6 +246,9 @@ export const useTabs = create<State>()((set, get) => {
       await closeSession(session);
       return null;
     }
+    // Before the session is shown, so nothing reads it with the old schema.
+    await followSchema(tab.connection, session);
+    void readSchema(tab.connection, session);
     patch(tab.id, { session });
     return session;
   };
@@ -583,6 +589,20 @@ export const useTabs = create<State>()((set, get) => {
     show: (id, view) => {
       patch(id, { view });
       if (view === "structure" && !find(id)?.structure) void get().describe(id);
+    },
+
+    chooseSchema: async (connection, schema) => {
+      const own = get().tabs.filter((tab) => tab.connection === connection);
+      await applySchema(
+        connection,
+        own.flatMap(({ session }) => (session ? [session] : [])),
+        schema,
+      );
+      // Which names complete unqualified depends on the schema.
+      for (const { id } of own) {
+        const version = find(id)?.editor?.version;
+        if (version !== undefined) edit(id, { version: version + 1 });
+      }
     },
 
     describe: async (id) => {

@@ -7,6 +7,7 @@ import {
   Lock,
 } from "lucide-react";
 
+import { SchemaPicker } from "#components/schema/picker";
 import { Button } from "@dbee/ui/components/button";
 import { Label } from "@dbee/ui/components/label";
 import { Separator } from "@dbee/ui/components/separator";
@@ -142,6 +143,7 @@ export function StatusBar() {
           <Pagination tab={tab} />
         )}
       </div>
+      {connection?.params.kind === "postgres" && <SchemaPicker connection={connection.id} />}
       <Label className="gap-1.5 text-xs font-normal text-muted-foreground">
         <History className="size-3.5" />
         History
