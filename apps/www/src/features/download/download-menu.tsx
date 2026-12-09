@@ -72,7 +72,7 @@ export function DownloadMenu({ files }: { files: Files }) {
               <DropdownMenuItem
                 key={file.label}
                 render={({ children, ...props }) => (
-                  <a {...props} href={releases}>
+                  <a {...props} href={releases} target="_blank" rel="noopener noreferrer">
                     {children}
                   </a>
                 )}

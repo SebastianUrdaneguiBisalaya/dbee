@@ -9,7 +9,12 @@ export function Hero({ hero }: { hero: Messages["landing"]["hero"] }) {
     <section className="mx-auto flex max-w-4xl flex-col items-center px-6 pt-24 pb-16 text-center">
       <p className="font-mono text-xs text-muted-foreground">
         {hero.status}{" "}
-        <a href={license} className="underline-offset-4 hover:underline">
+        <a
+          href={license}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline-offset-4 hover:underline"
+        >
           {hero.license}
         </a>
       </p>
@@ -21,7 +26,12 @@ export function Hero({ hero }: { hero: Messages["landing"]["hero"] }) {
         <a href="#download" className={buttonVariants({ size: "lg" })}>
           {hero.download}
         </a>
-        <a href={repository} className={buttonVariants({ size: "lg", variant: "outline" })}>
+        <a
+          href={repository}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={buttonVariants({ size: "lg", variant: "outline" })}
+        >
           {hero.source}
         </a>
       </div>

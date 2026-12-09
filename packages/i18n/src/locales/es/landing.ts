@@ -128,5 +128,7 @@ export const landing: Messages["landing"] = {
     github: "GitHub",
     releases: "Versiones",
     license: "Licencia",
+    licenseName: "Apache 2.0 + Commons Clause",
+    createdBy: "Creado por",
   },
 };

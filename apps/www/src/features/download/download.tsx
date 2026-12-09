@@ -1,4 +1,4 @@
-import { license, releases, repository } from "@/lib/links";
+import { author, license, releases, repository } from "@/lib/links";
 
 import type { Messages } from "@dbee/i18n";
 
@@ -25,21 +25,60 @@ export function Download({
         </div>
         <p className="mt-4 font-mono text-xs text-muted-foreground">
           {download.status}{" "}
-          <a href={releases} className="underline-offset-4 hover:underline">
+          <a
+            href={releases}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline-offset-4 hover:underline"
+          >
             {download.releases}
           </a>
         </p>
       </div>
-      <footer className="mt-32 flex justify-between border-t pt-6 font-mono text-xs text-muted-foreground">
-        <span>dbee</span>
+      <footer className="mt-32 flex flex-wrap justify-between gap-4 border-t pt-6 font-mono text-xs text-muted-foreground">
+        <p>
+          dbee ·{" "}
+          <a
+            href={license}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-foreground"
+          >
+            {footer.licenseName}
+          </a>{" "}
+          · {footer.createdBy}{" "}
+          <a
+            href={author}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-foreground underline-offset-4 hover:underline"
+          >
+            Sebastian Marat Urdanegui Bisalaya
+          </a>
+        </p>
         <nav className="flex gap-6">
-          <a href={repository} className="hover:text-foreground">
+          <a
+            href={repository}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-foreground"
+          >
             {footer.github}
           </a>
-          <a href={releases} className="hover:text-foreground">
+          <a
+            href={releases}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-foreground"
+          >
             {footer.releases}
           </a>
-          <a href={license} className="hover:text-foreground">
+          <a
+            href={license}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-foreground"
+          >
             {footer.license}
           </a>
         </nav>

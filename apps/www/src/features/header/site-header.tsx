@@ -23,7 +23,12 @@ export function SiteHeader({ nav }: { nav: Messages["landing"]["nav"] }) {
           <a href="#download" className="hover:text-foreground">
             {nav.download}
           </a>
-          <a href={repository} className="hover:text-foreground">
+          <a
+            href={repository}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-foreground"
+          >
             {nav.github}
           </a>
         </nav>

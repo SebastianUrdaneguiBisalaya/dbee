@@ -129,5 +129,7 @@ export const landing = {
     github: "GitHub",
     releases: "Releases",
     license: "License",
+    licenseName: "Apache 2.0 + Commons Clause",
+    createdBy: "Created by",
   },
 };
