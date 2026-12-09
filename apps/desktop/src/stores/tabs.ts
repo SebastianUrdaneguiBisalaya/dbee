@@ -7,6 +7,7 @@ import { toast } from "@dbee/ui/components/sonner";
 import {
   cancelOperation,
   closeSession,
+  countTable,
   beginTransaction,
   commitTransaction,
   describeTable,
@@ -37,7 +38,14 @@ import { withHostKey } from "./host-key";
 
 export const PAGE_SIZE = 500;
 
-export type Page = { columns: Column[]; rows: Value[][]; offset: number; hasMore: boolean };
+export type Page = {
+  columns: Column[];
+  rows: Value[][];
+  offset: number;
+  hasMore: boolean;
+  /** How long the page took, or null until it has loaded. */
+  durationMs: number | null;
+};
 
 /** A table structure, with the keys of other tables that point at it. */
 export type Details = TableStructure & { referencingKeys: ReferencingKey[] };
@@ -84,6 +92,10 @@ export type Tab = {
   page: Page | null;
   /** The operation loading a page, to cancel it. */
   loading: string | null;
+  /** Rows of the table that match the query, or null until counted. */
+  total: number | null;
+  /** The operation counting them, to cancel it. */
+  counting: string | null;
   /** Whether what is loading is an export, which nothing else may cancel. */
   exporting: boolean;
   error: string | null;
@@ -154,8 +166,9 @@ export const activeTab = ({ tabs, active }: State, connection: ConnectionId) =>
   tabs.find(({ id }) => id === active[connection]);
 
 // Cancels what a tab is doing and closes its session.
-const release = ({ session, loading, structure }: Tab) => {
+const release = ({ session, loading, counting, structure }: Tab) => {
   if (loading) void cancelOperation(loading);
+  if (counting) void cancelOperation(counting);
   if (structure?.status === "loading") void cancelOperation(structure.operation);
   if (session) void closeSession(session);
 };
@@ -179,6 +192,8 @@ const blank = (connection: ConnectionId): Tab => ({
   session: null,
   page: null,
   loading: null,
+  total: null,
+  counting: null,
   exporting: false,
   error: null,
   structure: null,
@@ -244,6 +259,21 @@ export const useTabs = create<State>()((set, get) => {
     }));
 
   // Statements can begin and end transactions too, so the server is asked.
+  // Counted after the rows, for the number of pages. A failure only hides it.
+  const countRows = async (id: string) => {
+    const tab = find(id);
+    if (!tab?.table || !tab.session) return;
+    const operation = crypto.randomUUID();
+    patch(id, { counting: operation });
+    try {
+      const query = { table: tab.table, ...tab.query };
+      const total = await countTable({ operation, session: tab.session, query });
+      if (find(id)?.counting === operation) patch(id, { total, counting: null });
+    } catch {
+      if (find(id)?.counting === operation) patch(id, { counting: null });
+    }
+  };
+
   const refreshTransaction = async (id: string) => {
     const session = find(id)?.session;
     if (!session) return;
@@ -304,7 +334,7 @@ export const useTabs = create<State>()((set, get) => {
       try {
         const session = await connect(tab, operation);
         if (!session) return;
-        const page: Page = { columns: [], rows: [], offset, hasMore: false };
+        const page: Page = { columns: [], rows: [], offset, hasMore: false, durationMs: null };
         let rowsAffected: number | null = null;
         await execute(
           { operation, session, sql, page: { offset, limit: PAGE_SIZE }, confirmed },
@@ -313,6 +343,7 @@ export const useTabs = create<State>()((set, get) => {
             else if (event.type === "rows") for (const row of event.rows) page.rows.push(row);
             else {
               page.hasMore = event.hasMore;
+              page.durationMs = event.durationMs;
               rowsAffected = event.rowsAffected;
             }
           },
@@ -390,11 +421,13 @@ export const useTabs = create<State>()((set, get) => {
       if (!tab?.table || tab.loading || refuse(tab)) return;
       const { table } = tab;
       const operation = crypto.randomUUID();
-      patch(id, { loading: operation, error: null });
+      // A count holds the session, so it waits until the rows are in.
+      if (tab.counting) void cancelOperation(tab.counting);
+      patch(id, { loading: operation, counting: null, error: null });
       try {
         const session = await connect(tab, operation);
         if (!session) return;
-        const page: Page = { columns: [], rows: [], offset, hasMore: false };
+        const page: Page = { columns: [], rows: [], offset, hasMore: false, durationMs: null };
         await queryTable(
           {
             operation,
@@ -405,13 +438,17 @@ export const useTabs = create<State>()((set, get) => {
           (event) => {
             if (event.type === "columns") page.columns = event.columns;
             else if (event.type === "rows") for (const row of event.rows) page.rows.push(row);
-            else page.hasMore = event.hasMore;
+            else {
+              page.hasMore = event.hasMore;
+              page.durationMs = event.durationMs;
+            }
           },
         );
         const key = tab.kind === "table" ? await rowKey({ operation, session, table }) : null;
         // A load that was superseded must not replace the newer one.
         if (find(id)?.loading === operation) {
           patch(id, { page, key, pending: noChanges, loading: null });
+          if (find(id)?.total === null) void countRows(id);
         }
       } catch (error) {
         if (find(id)?.loading === operation) {
@@ -432,8 +469,9 @@ export const useTabs = create<State>()((set, get) => {
       patch(id, {
         query: { ...tab.query, ...change },
         // The old rows do not answer the new query.
-        page: { columns: tab.page.columns, rows: [], offset: 0, hasMore: false },
+        page: { columns: tab.page.columns, rows: [], offset: 0, hasMore: false, durationMs: null },
         loading: null,
+        total: null,
       });
       await get().load(id, 0);
     },
@@ -494,6 +532,8 @@ export const useTabs = create<State>()((set, get) => {
 
     applied: async (id) => {
       get().discard(id);
+      // Inserts and deletes change the count.
+      patch(id, { total: null });
       await get().load(id, find(id)?.page?.offset ?? 0);
     },
 

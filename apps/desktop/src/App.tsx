@@ -90,6 +90,7 @@ export function App() {
         <Sidebar />
         <main className="flex min-w-0 flex-1 flex-col">
           <Workspace />
+          <StatusBar />
         </main>
         {history && (
           <Suspense>
@@ -97,7 +98,6 @@ export function App() {
           </Suspense>
         )}
       </div>
-      <StatusBar />
       {editing && (
         <Suspense>
           <ConnectionDialog />

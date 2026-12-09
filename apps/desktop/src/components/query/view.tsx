@@ -1,6 +1,6 @@
 import type { EditorView } from "@codemirror/view";
 import { useHotkeyAction } from "@usehotkeys/react";
-import { ChevronLeft, ChevronRight, Play } from "lucide-react";
+import { Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Editor } from "#components/query/editor";
@@ -23,7 +23,6 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@dbee/ui/components/resizable";
-import { Spinner } from "@dbee/ui/components/spinner";
 
 import {
   cancelOperation,
@@ -32,7 +31,7 @@ import {
   type Metadata,
 } from "../../ipc";
 import { useConnections } from "../../stores/connections";
-import { PAGE_SIZE, useTabs, type QueryState, type Tab } from "../../stores/tabs";
+import { useTabs, type QueryState, type Tab } from "../../stores/tabs";
 
 const destroys: Record<Destructive, string> = {
   delete: "It removes rows.",
@@ -47,56 +46,12 @@ const destroys: Record<Destructive, string> = {
 
 const transactionLabels = { active: "In transaction", failed: "Transaction failed" };
 
-function Results({ tab, editor }: { tab: Tab; editor: QueryState }) {
-  const run = useTabs((state) => state.run);
-  const { id, page, loading, error } = tab;
-  const { ran, rowsAffected } = editor;
-  const offset = page?.offset ?? 0;
-  const count = page?.rows.length ?? 0;
-
-  let summary = "";
-  if (rowsAffected !== null) summary = `${rowsAffected} rows affected`;
-  else if (count > 0) summary = `Rows ${offset + 1}–${offset + count}`;
-  else if (page) summary = "No rows";
-
-  const go = (next: number) => ran && void run(id, ran.sql, next, ran.confirmed);
-
+function Results({ tab }: { tab: Tab }) {
+  const { page, error } = tab;
   return (
     <div className="flex h-full flex-col">
       {error && <p className="border-b px-3 py-2 text-sm text-destructive select-text">{error}</p>}
       {page && page.columns.length > 0 ? <Grid page={page} /> : <div className="flex-1" />}
-      <footer className="flex shrink-0 items-center gap-2 border-t px-3 py-1 text-xs text-muted-foreground">
-        <span>{summary}</span>
-        {loading && (
-          <>
-            <Spinner />
-            <Button variant="outline" size="xs" onClick={() => void cancelOperation(loading)}>
-              Cancel
-            </Button>
-          </>
-        )}
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="ml-auto"
-          aria-label="Previous page"
-          title="Previous page"
-          disabled={loading !== null || offset === 0}
-          onClick={() => go(Math.max(0, offset - PAGE_SIZE))}
-        >
-          <ChevronLeft />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Next page"
-          title="Next page"
-          disabled={loading !== null || !page?.hasMore}
-          onClick={() => go(offset + PAGE_SIZE)}
-        >
-          <ChevronRight />
-        </Button>
-      </footer>
     </div>
   );
 }
@@ -201,7 +156,7 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
         </ResizablePanel>
         <ResizableHandle />
         <ResizablePanel minSize="20%">
-          <Results tab={tab} editor={editor} />
+          <Results tab={tab} />
         </ResizablePanel>
       </ResizablePanelGroup>
       {confirm && (

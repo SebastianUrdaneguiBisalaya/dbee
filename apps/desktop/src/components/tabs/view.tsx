@@ -1,5 +1,5 @@
 import { useHotkeyAction } from "@usehotkeys/react";
-import { ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
+import { Plus, RefreshCw } from "lucide-react";
 
 import { fullName, Structure } from "#components/schema/structure";
 import { PendingChanges } from "#components/tabs/changes";
@@ -9,54 +9,10 @@ import { Grid } from "#components/tabs/grid";
 import { ImportButton } from "#components/tabs/import";
 import { dialogOpen } from "#lib/actions";
 import { Button } from "@dbee/ui/components/button";
-import { Spinner } from "@dbee/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 
-import { cancelOperation } from "../../ipc";
 import { useConnections } from "../../stores/connections";
-import { PAGE_SIZE, useTabs, type Tab } from "../../stores/tabs";
-
-function Pagination({ tab }: { tab: Tab }) {
-  const load = useTabs((state) => state.load);
-  const { id, page, loading } = tab;
-  const offset = page?.offset ?? 0;
-  const count = page?.rows.length ?? 0;
-
-  return (
-    <footer className="flex shrink-0 items-center gap-2 border-t px-3 py-1 text-xs text-muted-foreground">
-      <span>{count > 0 ? `Rows ${offset + 1}–${offset + count}` : "No rows"}</span>
-      {loading && (
-        <>
-          <Spinner />
-          <Button variant="outline" size="xs" onClick={() => void cancelOperation(loading)}>
-            Cancel
-          </Button>
-        </>
-      )}
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        className="ml-auto"
-        aria-label="Previous page"
-        title="Previous page"
-        disabled={loading !== null || offset === 0}
-        onClick={() => void load(id, Math.max(0, offset - PAGE_SIZE))}
-      >
-        <ChevronLeft />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Next page"
-        title="Next page"
-        disabled={loading !== null || !page?.hasMore}
-        onClick={() => void load(id, offset + PAGE_SIZE)}
-      >
-        <ChevronRight />
-      </Button>
-    </footer>
-  );
-}
+import { useTabs, type Tab } from "../../stores/tabs";
 
 /** The rows or the structure of the table of a tab. */
 export function TabView({ tab }: { tab: Tab }) {
@@ -169,7 +125,6 @@ export function TabView({ tab }: { tab: Tab }) {
             <div className="flex-1" />
           )}
           <PendingChanges key={id} tab={tab} />
-          <Pagination tab={tab} />
         </>
       )}
     </section>
