@@ -6,7 +6,26 @@
 
 <p align="center">A minimal, fast, local-first desktop client for PostgreSQL, SQLite and Redis.</p>
 
-> **Status:** early development. There is no release yet, and the features below are planned.
+> **Status:** beta. Expect rough edges, and report them in [issues](https://github.com/SebastianUrdaneguiBisalaya/dbee/issues).
+
+## Install
+
+Download the installer for your platform from the [latest release](https://github.com/SebastianUrdaneguiBisalaya/dbee/releases/latest):
+
+| Platform | File |
+| --- | --- |
+| macOS, Apple Silicon | `dbee_<version>_aarch64.dmg` |
+| macOS, Intel | `dbee_<version>_x64.dmg` |
+| Windows x64 | `dbee_<version>_x64-setup.exe` |
+| Linux x64 | `dbee_<version>_amd64.AppImage` or `dbee_<version>_amd64.deb` |
+
+The builds are not signed by Apple or Microsoft, so the system warns on first launch:
+
+- **macOS** says dbee "cannot be opened" or "is damaged". Move it to Applications and run `xattr -cr /Applications/dbee.app`, or open it from Finder with right click → Open.
+- **Windows** SmartScreen says it "protected your PC". Click **More info** → **Run anyway**.
+- **Linux:** make the AppImage executable with `chmod +x dbee_*.AppImage`.
+
+Installed apps update themselves from later releases: an update is installed only if it is signed with the dbee updater key.
 
 ## Why
 
@@ -17,7 +36,7 @@ Looking at your data should not require a heavy web tool in every project's Dock
 - **Safe:** credentials stay in your operating system's credential store.
 - **Focused:** three databases, done well.
 
-## Planned features
+## Features
 
 **PostgreSQL and SQLite**
 
@@ -68,6 +87,7 @@ dbee looks for a new version only when asked, in `latest.json` of the latest Git
 
 - The public key is in `apps/desktop/src-tauri/tauri.conf.json`. The private key and its password stay out of the repository, with a backup: if lost, installed apps cannot be updated.
 - A release build needs `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and signs with `bun run tauri build --config src-tauri/tauri.release.conf.json` from `apps/desktop`.
+- Releases are built on GitHub Actions (`.github/workflows/release.yml`), never on a local machine. Bump the version in `tauri.conf.json`, the Cargo workspace and `apps/desktop/package.json`, then push a matching tag such as `v0.1.0`. The workflow checks the tag, builds the installers and the updater files, and leaves a draft release to review and publish.
 
 ## Project layout
 

@@ -15,7 +15,7 @@ export const landing: Messages["landing"] = {
     language: "Idioma",
   },
   hero: {
-    status: "En desarrollo temprano · Código disponible ·",
+    status: "Beta · Código disponible ·",
     license: "Apache 2.0 + Commons Clause",
     title: "Un cliente de escritorio para PostgreSQL, SQLite y Redis.",
     lead: "Ventana nativa, núcleo en Rust, sin cuenta. Las contraseñas quedan en el llavero del sistema, los resultados cargan página a página y nada se escribe en tu base de datos hasta que hayas leído el SQL.",
@@ -112,16 +112,14 @@ export const landing: Messages["landing"] = {
   download: {
     title: "Apúntalo a una base de datos que ya usas.",
     lead: "Sin cuenta y sin nada que configurar antes. Gratis, también en el trabajo. Elige tu sistema y el instalador que prefieras.",
-    status: "En desarrollo temprano ·",
+    status: "Beta ·",
     releases: "Todas las versiones",
     files: {
       appleSilicon: "Apple Silicon",
       intel: "Intel",
       installer: "Instalador",
-      msi: "Windows Installer",
       appImage: "AppImage",
       deb: "Debian, Ubuntu",
-      rpm: "Fedora, openSUSE",
     },
   },
   footer: {

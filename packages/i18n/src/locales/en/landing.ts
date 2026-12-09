@@ -16,7 +16,7 @@ export const landing = {
     language: "Language",
   },
   hero: {
-    status: "Early development · Source-available ·",
+    status: "Beta · Source-available ·",
     license: "Apache 2.0 + Commons Clause",
     title: "A desktop client for PostgreSQL, SQLite and Redis.",
     lead: "Native window, Rust core, no account. Passwords stay in your OS keychain, results load one page at a time, and nothing writes to your database until you have read the SQL.",
@@ -113,16 +113,14 @@ export const landing = {
   download: {
     title: "Point it at a database you already run.",
     lead: "No account and nothing to configure first. Free to use, including at work. Pick your platform and the installer you prefer.",
-    status: "Early development ·",
+    status: "Beta ·",
     releases: "All releases",
     files: {
       appleSilicon: "Apple Silicon",
       intel: "Intel",
       installer: "Installer",
-      msi: "Windows Installer",
       appImage: "AppImage",
       deb: "Debian, Ubuntu",
-      rpm: "Fedora, openSUSE",
     },
   },
   footer: {
