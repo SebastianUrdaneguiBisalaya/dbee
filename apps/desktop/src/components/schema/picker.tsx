@@ -1,10 +1,11 @@
-import { Check, ChevronsUpDown, Layers } from "lucide-react";
+import { ChevronsUpDown, Layers } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@dbee/ui/components/button";
 import {
   Command,
   CommandEmpty,
+  CommandGroup,
   CommandInput,
   CommandItem,
   CommandList,
@@ -66,19 +67,22 @@ export function SchemaPicker({
           <CommandInput placeholder={t.search} />
           <CommandList>
             <CommandEmpty>{t.empty}</CommandEmpty>
-            {schemas.map((schema) => (
-              <CommandItem
-                key={schema}
-                value={schema}
-                onSelect={() => {
-                  setOpen(false);
-                  if (schema !== current) void chooseSchema(connection, schema);
-                }}
-              >
-                {schema}
-                {schema === current && <Check className="ml-auto" />}
-              </CommandItem>
-            ))}
+            <CommandGroup>
+              {schemas.map((schema) => (
+                <CommandItem
+                  key={schema}
+                  value={schema}
+                  // The item draws its own check at the far right.
+                  data-checked={schema === current}
+                  onSelect={() => {
+                    setOpen(false);
+                    if (schema !== current) void chooseSchema(connection, schema);
+                  }}
+                >
+                  <span className="truncate">{schema}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
           </CommandList>
         </Command>
       </PopoverContent>
