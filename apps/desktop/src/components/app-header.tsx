@@ -17,26 +17,31 @@ export function AppHeader() {
       data-tauri-drag-region
       // The window buttons of macOS sit over the left edge.
       className={cn(
-        "flex h-14 shrink-0 items-center gap-3 border-b pr-3",
-        isMac ? "pl-24" : "pl-4",
+        "flex h-11 shrink-0 items-center gap-2 border-b pr-2",
+        isMac ? "pl-20" : "pl-3",
       )}
     >
-      <img src={logo} alt="" className="pointer-events-none size-7" />
-      <span className="pointer-events-none font-heading text-base font-semibold">dbee</span>
+      <img src={logo} alt="" className="pointer-events-none size-5" />
+      <span className="pointer-events-none font-heading text-sm font-semibold">dbee</span>
       <div data-tauri-drag-region className="h-full flex-1" />
       {/* Enabled by the command palette, history and settings features. */}
-      <Button variant="secondary" className="w-44 justify-start text-muted-foreground" disabled>
+      <Button
+        variant="secondary"
+        size="sm"
+        className="w-44 justify-start text-muted-foreground"
+        disabled
+      >
         <Search data-icon="inline-start" />
         <Kbd>{modifier}K</Kbd>
       </Button>
-      <Button variant="ghost" size="icon" aria-label="History" disabled>
+      <Button variant="ghost" size="icon-sm" aria-label="History" disabled>
         <History />
       </Button>
-      <Button variant="ghost" size="icon" aria-label="Switch theme" onClick={toggle}>
+      <Button variant="ghost" size="icon-sm" aria-label="Switch theme" onClick={toggle}>
         <Moon className="dark:hidden" />
         <Sun className="hidden dark:block" />
       </Button>
-      <Button variant="ghost" size="icon" aria-label="Settings" disabled>
+      <Button variant="ghost" size="icon-sm" aria-label="Settings" disabled>
         <Settings />
       </Button>
     </header>

@@ -7,7 +7,7 @@ export function App() {
     <div className="flex h-screen flex-col overflow-hidden select-none">
       <AppHeader />
       <div className="flex min-h-0 flex-1">
-        <nav aria-label="Connections" className="w-20 shrink-0 border-r bg-sidebar" />
+        <nav aria-label="Connections" className="w-14 shrink-0 border-r bg-sidebar" />
         <aside aria-label="Database" className="w-64 shrink-0 border-r bg-sidebar" />
         <main className="flex min-w-0 flex-1 flex-col">
           <Empty>
