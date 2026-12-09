@@ -14,7 +14,7 @@ import { guardWindowClose } from "./ipc";
 import { useConnections } from "./stores/connections";
 import { useHostKey } from "./stores/host-key";
 import { usePalette } from "./stores/palette";
-import { isDirty, useTabs } from "./stores/tabs";
+import { hasUnsaved, useTabs } from "./stores/tabs";
 import { useTheme } from "./stores/theme";
 
 // The form and its libraries load when first opened, to keep startup fast.
@@ -34,7 +34,7 @@ export function App() {
   useEffect(() => void load(), [load]);
   useEffect(() => {
     const listening = guardWindowClose(
-      () => useTabs.getState().tabs.some(isDirty),
+      () => useTabs.getState().tabs.some(hasUnsaved),
       (close) => useTabs.setState({ discarding: close }),
     );
     return () => void listening.then((stop) => stop());

@@ -13,6 +13,8 @@ const ROW_HEIGHT = 28;
 const COLUMN_WIDTH = 180;
 const GUTTER_WIDTH = 36;
 
+const UNSORTED: Sort[] = [];
+
 export type Editing = {
   pending: Pending;
   /** Whether loaded rows can be identified, so changed and deleted. */
@@ -25,13 +27,14 @@ export type Editing = {
 /** One page of rows. Only the cells in sight are rendered. */
 export function Grid({
   page,
-  sort,
+  sort = UNSORTED,
   onSort,
   editing,
 }: {
   page: Page;
-  sort: Sort[];
-  onSort: (column: string, additive: boolean) => void;
+  sort?: Sort[];
+  /** Missing when the result cannot be sorted. */
+  onSort?: ((column: string, additive: boolean) => void) | undefined;
   /** Missing when the rows cannot be edited. */
   editing?: Editing | undefined;
 }) {
@@ -94,7 +97,7 @@ export function Grid({
                   className="absolute top-0 block border-r text-left font-medium"
                   style={{ left: start, width: COLUMN_WIDTH, height: ROW_HEIGHT }}
                 >
-                  {column && (
+                  {column && onSort && (
                     <button
                       type="button"
                       title={`${column.name} · ${column.typeName}. Shift to sort by several.`}
@@ -105,6 +108,14 @@ export function Grid({
                       {sorted && <Arrow className="size-3 shrink-0" />}
                       {sorted && sort.length > 1 && <span>{position + 1}</span>}
                     </button>
+                  )}
+                  {!onSort && (
+                    <span
+                      title={column && `${column.name} · ${column.typeName}`}
+                      className="block truncate px-2 leading-7"
+                    >
+                      {column?.name}
+                    </span>
                   )}
                 </th>
               );
@@ -155,8 +166,8 @@ export function Grid({
                   if (column === undefined || typeName === undefined) return null;
                   return (
                     <Cell
-                      // Another row in the same place must not keep the editor.
-                      key={column}
+                      // A query can return the same name twice.
+                      key={cell.index}
                       original={inserted ? undefined : rows[position]?.[cell.index]}
                       change={changes?.[column]}
                       edit={canChange ? (value) => editing.setCell(row, column, value) : undefined}

@@ -43,7 +43,7 @@ const toRows = ({ objects, search, expanded }: Explorer): Row[] => {
 /** Schemas with their tables and views. */
 export function SchemaTree({ id, explorer }: { id: ConnectionId; explorer: Explorer }) {
   const openTab = useTabs((state) => state.open);
-  const selected = useTabs((state) => activeTab(state, id)?.table);
+  const selected = useTabs((state) => activeTab(state, id)?.table ?? undefined);
   const toggle = useSchema((state) => state.toggle);
   const scroller = useRef<HTMLDivElement>(null);
   const rows = useMemo(() => toRows(explorer), [explorer]);

@@ -1,10 +1,10 @@
-import { X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 
 import { fullName } from "#components/schema/structure";
 import { cn } from "@dbee/ui/lib/utils";
 
 import type { ConnectionId } from "../../ipc";
-import { isDirty, useTabs } from "../../stores/tabs";
+import { hasUnsaved, tabTitle, useTabs } from "../../stores/tabs";
 
 const focus =
   "outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset";
@@ -16,6 +16,7 @@ export function TabBar({ connection }: { connection: ConnectionId }) {
   const activate = useTabs((state) => state.activate);
   const close = useTabs((state) => state.close);
   const guard = useTabs((state) => state.guard);
+  const newQuery = useTabs((state) => state.newQuery);
 
   return (
     <nav aria-label="Tabs" className="flex shrink-0 overflow-x-auto border-b bg-sidebar">
@@ -23,6 +24,8 @@ export function TabBar({ connection }: { connection: ConnectionId }) {
         .filter((tab) => tab.connection === connection)
         .map((tab) => {
           const { id, table } = tab;
+          const title = tabTitle(tab);
+          const name = table ? fullName(table) : title;
           return (
             <div
               key={id}
@@ -33,17 +36,17 @@ export function TabBar({ connection }: { connection: ConnectionId }) {
             >
               <button
                 type="button"
-                title={fullName(table)}
+                title={name}
                 aria-current={id === active}
                 onClick={() => activate(id)}
                 className={cn("max-w-48 truncate px-3 py-1.5 text-sm", focus)}
               >
-                {table.name}
-                {isDirty(tab) && <span aria-label="has pending changes"> •</span>}
+                {title}
+                {hasUnsaved(tab) && <span aria-label="has unsaved changes"> •</span>}
               </button>
               <button
                 type="button"
-                aria-label={`Close ${fullName(table)}`}
+                aria-label={`Close ${name}`}
                 onClick={() =>
                   guard(
                     (other) => other.id === id,
@@ -57,6 +60,15 @@ export function TabBar({ connection }: { connection: ConnectionId }) {
             </div>
           );
         })}
+      <button
+        type="button"
+        aria-label="New query"
+        title="New query"
+        onClick={() => void newQuery(connection)}
+        className={cn("shrink-0 px-2 text-muted-foreground hover:text-foreground", focus)}
+      >
+        <Plus className="size-4" />
+      </button>
     </nav>
   );
 }

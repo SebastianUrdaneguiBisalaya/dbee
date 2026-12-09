@@ -70,6 +70,8 @@ export function TabView({ tab }: { tab: Tab }) {
   const { id, table, kind, view, session, query, page, pending, loading, error, structure } = tab;
   const canEdit = !readOnly && kind === "table" && session !== null && page !== null;
 
+  if (!table) return null;
+
   const refresh = () => {
     if (view === "structure") void describe(id);
     else void load(id, page?.offset ?? 0);
