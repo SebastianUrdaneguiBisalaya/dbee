@@ -1,7 +1,11 @@
-.PHONY: dev build check test-db db-up db-down db-clean
+.PHONY: dev dev-www build check test-db db-up db-down db-clean
 
 dev:
 	bun run dev
+
+# The landing page, at http://localhost:3000.
+dev-www:
+	bun run --filter @dbee/www dev
 
 build:
 	bun run build

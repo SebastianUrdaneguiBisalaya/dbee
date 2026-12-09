@@ -45,6 +45,8 @@
   "ignorePatterns": [
     "target/**",
     "**/dist/**",
+    "**/.next/**",
+    "apps/www/next-env.d.ts",
     "apps/desktop/src/ipc/bindings.ts"
   ],
   "overrides": [

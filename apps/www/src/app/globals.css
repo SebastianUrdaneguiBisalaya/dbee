@@ -1,0 +1,6 @@
+/* Theme, fonts and tokens come from the app UI, so both look the same. */
+@import "@dbee/ui/globals.css";
+
+html {
+  scroll-behavior: smooth;
+}
