@@ -58,6 +58,8 @@ pub fn run() -> tauri::Result<()> {
             sql::apply_changes,
             sql::list_databases,
             sql::list_schemas,
+            sql::current_schema,
+            sql::set_schema,
             sql::list_tables,
             sql::describe_table,
             sql::referencing_keys,

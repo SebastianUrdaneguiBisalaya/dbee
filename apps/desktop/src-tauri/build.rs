@@ -23,6 +23,8 @@ const COMMANDS: &[&str] = &[
     "apply_changes",
     "list_databases",
     "list_schemas",
+    "current_schema",
+    "set_schema",
     "list_tables",
     "describe_table",
     "referencing_keys",
