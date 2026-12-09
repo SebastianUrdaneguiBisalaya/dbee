@@ -13,10 +13,10 @@ import {
 } from "@dbee/ui/components/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@dbee/ui/components/tabs";
 
-import { cancelOperation, type ConnectionId, type TableRef } from "../../ipc";
-import { useSchema, type Details, type Explorer } from "../../stores/schema";
+import { cancelOperation, type TableRef } from "../../ipc";
+import type { Details, Load } from "../../stores/tabs";
 
-const fullName = ({ schema, name }: TableRef) => (schema ? `${schema}.${name}` : name);
+export const fullName = ({ schema, name }: TableRef) => (schema ? `${schema}.${name}` : name);
 
 type GridRow = { key: string; cells: ReactNode[] };
 
@@ -114,47 +114,30 @@ function StructureTabs({ columns, indexes, foreignKeys, referencingKeys }: Detai
   );
 }
 
-/** Columns, indexes and relations of the selected table. */
-export function Structure({
-  id,
-  table,
-  structure,
-}: {
-  id: ConnectionId;
-  table: TableRef;
-  structure: NonNullable<Explorer["structure"]>;
-}) {
+/** Columns, indexes and relations of a table. */
+export function Structure({ structure, retry }: { structure: Load<Details>; retry: () => void }) {
+  if (structure.status === "ready") return <StructureTabs {...structure.data} />;
   return (
-    <section aria-label="Structure" className="flex min-h-0 flex-1 flex-col">
-      <h1 className="truncate border-b px-3 py-2 text-sm font-medium select-text">
-        {fullName(table)}
-      </h1>
-      {structure.status === "ready" ? (
-        // A new table starts on its columns.
-        <StructureTabs key={fullName(table)} {...structure.data} />
+    <div className="flex flex-col items-start gap-2 p-3 text-sm text-muted-foreground">
+      {structure.status === "loading" ? (
+        <>
+          <Spinner />
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void cancelOperation(structure.operation)}
+          >
+            Cancel
+          </Button>
+        </>
       ) : (
-        <div className="flex flex-col items-start gap-2 p-3 text-sm text-muted-foreground">
-          {structure.status === "loading" ? (
-            <>
-              <Spinner />
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void cancelOperation(structure.operation)}
-              >
-                Cancel
-              </Button>
-            </>
-          ) : (
-            <>
-              <p className="select-text">{structure.message}</p>
-              <Button size="sm" onClick={() => void useSchema.getState().select(id, table)}>
-                Retry
-              </Button>
-            </>
-          )}
-        </div>
+        <>
+          <p className="select-text">{structure.message}</p>
+          <Button size="sm" onClick={retry}>
+            Retry
+          </Button>
+        </>
       )}
-    </section>
+    </div>
   );
 }
