@@ -18,6 +18,7 @@ use ts_rs::{Config, TS};
 use crate::{
     commands::{SavedSecrets, SecretInput},
     sql::ResultEvent,
+    updater::{DownloadProgress, UpdateStatus},
 };
 
 const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/ipc/bindings.ts");
@@ -80,6 +81,8 @@ fn generate() -> String {
         Ttl::decl(&config),
         Reply::decl(&config),
         CommandReply::decl(&config),
+        UpdateStatus::decl(&config),
+        DownloadProgress::decl(&config),
     ];
     let mut file = String::from("// Generated from Rust by `bindings.rs`. Do not edit.\n");
     for declaration in declarations {

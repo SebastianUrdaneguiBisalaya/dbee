@@ -9,6 +9,7 @@ mod redis;
 mod session;
 mod sql;
 mod state;
+mod updater;
 
 #[cfg(test)]
 mod bindings;
@@ -28,6 +29,8 @@ pub fn run() -> tauri::Result<()> {
     let builder = builder.menu(menu::build).on_menu_event(menu::handle);
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater::Found::default())
         .setup(|app| {
             let directory = app.path().app_data_dir()?;
             app.manage(state::AppState::open(&directory)?);
@@ -73,6 +76,8 @@ pub fn run() -> tauri::Result<()> {
             redis::key_ttl,
             redis::set_ttl,
             redis::run_command,
+            updater::check_update,
+            updater::install_update,
         ])
         .run(tauri::generate_context!())
 }

@@ -35,6 +35,8 @@ const COMMANDS: &[&str] = &[
     "scan_keys",
     "read_value",
     "edit_value",
+    "check_update",
+    "install_update",
     "create_key",
     "delete_key",
     "count_databases",

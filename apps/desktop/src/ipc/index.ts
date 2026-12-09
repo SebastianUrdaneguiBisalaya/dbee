@@ -11,6 +11,7 @@ import type {
   ConnectionDraft,
   ConnectionId,
   CsvImport,
+  DownloadProgress,
   ExportFormat,
   ExportSource,
   HistoryEntry,
@@ -29,6 +30,7 @@ import type {
   TableSummary,
   TransactionState,
   Ttl,
+  UpdateStatus,
   Value,
   ValueEdit,
   ValuePage,
@@ -225,3 +227,16 @@ export const pickFile = (title: string, extensions?: string[]) =>
 /** Native dialog to name a new file. Null if dismissed. */
 export const saveFile = (defaultPath: string, extension: string) =>
   save({ defaultPath, filters: [{ name: extension, extensions: [extension] }] });
+
+export const checkUpdate = (operation: string) =>
+  invoke<UpdateStatus>("check_update", { operation });
+
+/** Restarts the app when it succeeds. */
+export const installUpdate = (
+  operation: string,
+  onProgress: (progress: DownloadProgress) => void,
+) => {
+  const channel = new Channel<DownloadProgress>();
+  channel.onmessage = onProgress;
+  return invoke<void>("install_update", { operation, onProgress: channel });
+};

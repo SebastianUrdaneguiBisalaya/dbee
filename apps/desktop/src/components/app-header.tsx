@@ -1,4 +1,12 @@
-import { CircleQuestionMark, History, Moon, Search, Settings, Sun } from "lucide-react";
+import {
+  CircleArrowUp,
+  CircleQuestionMark,
+  History,
+  Moon,
+  Search,
+  Settings,
+  Sun,
+} from "lucide-react";
 
 import { CurrentConnection } from "#components/connections/current";
 import { isMac } from "#lib/platform";
@@ -11,6 +19,7 @@ import logo from "../../src-tauri/icons/128x128.png";
 import { usePalette } from "../stores/palette";
 import { showShortcuts, toggleHistory, usePanels } from "../stores/panels";
 import { useTheme } from "../stores/theme";
+import { useUpdates } from "../stores/updates";
 
 /** Top bar. On macOS it is also the title bar, so its empty space drags the window. */
 export function AppHeader() {
@@ -54,6 +63,15 @@ export function AppHeader() {
       <Button variant="ghost" size="icon-sm" aria-label="Switch theme" onClick={toggle}>
         <Moon className="dark:hidden" />
         <Sun className="hidden dark:block" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Check for updates"
+        title="Check for updates"
+        onClick={() => void useUpdates.getState().check()}
+      >
+        <CircleArrowUp />
       </Button>
       <Button
         variant="ghost"

@@ -18,6 +18,7 @@ import { usePalette } from "./stores/palette";
 import { showShortcuts, toggleHistory, usePanels } from "./stores/panels";
 import { hasUnsaved, useTabs } from "./stores/tabs";
 import { useTheme } from "./stores/theme";
+import { useUpdates } from "./stores/updates";
 
 // The form and its libraries load when first opened, to keep startup fast.
 const ConnectionDialog = lazy(async () => {
@@ -41,6 +42,11 @@ const ShortcutsDialog = lazy(async () => {
   return { default: dialog.ShortcutsDialog };
 });
 
+const UpdatesDialog = lazy(async () => {
+  const dialog = await import("#components/updates-dialog");
+  return { default: dialog.UpdatesDialog };
+});
+
 const idle = { enabled: () => !dialogOpen(), ignoreInputs: false, preventDefault: true };
 
 /** Window layout: header, connection rail, sidebar, content and status bar. */
@@ -59,6 +65,7 @@ export function App() {
   const deleting = useConnections((state) => state.deleting !== null);
   const asking = useHostKey((state) => state.prompt !== null);
   const searching = usePalette((state) => state.open);
+  const updating = useUpdates((state) => state.open);
   const history = usePanels((state) => state.history);
   const helping = usePanels((state) => state.shortcuts);
   useHotkeyAction(
@@ -104,6 +111,11 @@ export function App() {
       {helping && (
         <Suspense>
           <ShortcutsDialog />
+        </Suspense>
+      )}
+      {updating && (
+        <Suspense>
+          <UpdatesDialog />
         </Suspense>
       )}
       <DeleteConnectionDialog />

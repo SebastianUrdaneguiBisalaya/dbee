@@ -15,6 +15,12 @@
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdDNzA4NTRFMjY0MEM0MUEKUldRYXhFQW1Ub1Z3Zkt5RlA3M2plOG96SzA1UStKUStXRHdKbWtZcWlXNisvbkkxMGt5Y0FhS3MK",
+      "endpoints": ["https://github.com/SebastianUrdaneguiBisalaya/dbee/releases/latest/download/latest.json"]
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

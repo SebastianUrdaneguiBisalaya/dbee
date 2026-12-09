@@ -1,4 +1,4 @@
-import { History, Keyboard, Plus, SquareTerminal, SunMoon } from "lucide-react";
+import { CircleArrowUp, History, Keyboard, Plus, SquareTerminal, SunMoon } from "lucide-react";
 
 import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
 import { newQuery } from "#lib/actions";
@@ -16,6 +16,7 @@ import { useConnections } from "../stores/connections";
 import { usePalette } from "../stores/palette";
 import { showShortcuts, toggleHistory } from "../stores/panels";
 import { useTheme } from "../stores/theme";
+import { useUpdates } from "../stores/updates";
 
 const run = (action: () => void) => () => {
   usePalette.setState({ open: false });
@@ -63,6 +64,10 @@ export function CommandPalette() {
             <CommandItem onSelect={run(showShortcuts)}>
               <Keyboard />
               Keyboard shortcuts
+            </CommandItem>
+            <CommandItem onSelect={run(() => void useUpdates.getState().check())}>
+              <CircleArrowUp />
+              Check for updates
             </CommandItem>
             <CommandItem onSelect={run(() => useTheme.getState().toggle())}>
               <SunMoon />
