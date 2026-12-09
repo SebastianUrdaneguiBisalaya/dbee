@@ -139,8 +139,7 @@ export const describeTable = (args: Call & { table: TableRef }) =>
 /** Names to autocomplete, cached by the session unless `refresh`. */
 export const metadata = (args: Call & { refresh: boolean }) => invoke<Metadata>("metadata", args);
 
-export const transactionState = (args: Call) =>
-  invoke<TransactionState>("transaction_state", args);
+export const transactionState = (args: Call) => invoke<TransactionState>("transaction_state", args);
 
 export const beginTransaction = (args: Call) => invoke<void>("begin_transaction", args);
 

@@ -88,6 +88,8 @@ The repo is not in this layout yet. Do not create empty crates or packages ahead
 ## TypeScript and React
 
 - [ ] `strict` and `noUncheckedIndexedAccess`. No `any`.
+- [ ] `bun run lint`, `bun run format:check` and `bun run typecheck` pass.
+- [ ] Shared components and theme live in `packages/ui`. npm versions go in the Bun catalog.
 - [ ] `invoke` only through one typed IPC module.
 - [ ] No business logic or SQL building in the UI.
 - [ ] Virtualize every large list and grid.

@@ -1,0 +1,48 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "semi": true,
+  "singleQuote": false,
+  "trailingComma": "all",
+  "arrowParens": "always",
+  "bracketSpacing": true,
+  "endOfLine": "lf",
+  "insertFinalNewline": true,
+  "sortImports": {
+    "newlinesBetween": true,
+    "groups": [
+      [
+        "builtin",
+        "external"
+      ],
+      [
+        "internal",
+        "subpath"
+      ],
+      [
+        "parent",
+        "sibling",
+        "index"
+      ],
+      "side_effect",
+      "style",
+      "unknown"
+    ],
+    "internalPattern": [
+      "@dbee/",
+      "#"
+    ]
+  },
+  "sortTailwindcss": {
+    "stylesheet": "./packages/ui/src/styles/globals.css",
+    "functions": [
+      "cn",
+      "cva"
+    ]
+  },
+  "ignorePatterns": [
+    "**/*.{json,jsonc,json5,md,mdx,css,html,toml,yml,yaml}",
+    "target/**",
+    "**/dist/**",
+    "apps/desktop/src/ipc/bindings.ts"
+  ]
+}
