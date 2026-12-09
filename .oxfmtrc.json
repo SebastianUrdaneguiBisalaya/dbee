@@ -43,6 +43,8 @@
     "**/*.{json,jsonc,json5,md,mdx,css,html,toml,yml,yaml}",
     "target/**",
     "**/dist/**",
+    "**/.next/**",
+    "apps/www/next-env.d.ts",
     "apps/desktop/src/ipc/bindings.ts"
   ]
 }
