@@ -187,9 +187,9 @@ export function ImportButton({ tab }: { tab: Tab }) {
 
   return (
     <>
-      <Button variant="ghost" size="sm" disabled={loading !== null} onClick={() => void pick()}>
+      <Button variant="outline" size="sm" disabled={loading !== null} onClick={() => void pick()}>
         <Upload data-icon="inline-start" />
-        Import
+        Import CSV
       </Button>
       {source && (
         <ImportDialog

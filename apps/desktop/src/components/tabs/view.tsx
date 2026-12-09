@@ -61,14 +61,6 @@ export function TabView({ tab }: { tab: Tab }) {
             Structure
           </ToggleGroupItem>
         </ToggleGroup>
-        {view === "data" && (
-          <ExportMenu
-            id={id}
-            source={session ? { kind: "table", query: { table, ...query } } : null}
-            disabled={loading !== null}
-          />
-        )}
-        {canEdit && view === "data" && <ImportButton tab={tab} />}
         {canEdit && view === "data" && (
           <Button variant="ghost" size="sm" disabled={loading !== null} onClick={() => addRow(id)}>
             <Plus data-icon="inline-start" />
@@ -89,7 +81,20 @@ export function TabView({ tab }: { tab: Tab }) {
         <Structure key={id} structure={structure} retry={() => void describe(id)} />
       ) : (
         <>
-          <Filters tab={tab} />
+          <Filters
+            tab={tab}
+            actions={
+              <>
+                <ExportMenu
+                  id={id}
+                  variant="outline"
+                  source={session ? { kind: "table", query: { table, ...query } } : null}
+                  disabled={loading !== null}
+                />
+                {canEdit && <ImportButton tab={tab} />}
+              </>
+            }
+          />
           {canEdit && !tab.key && !loading && (
             <p className="border-b px-3 py-1 text-xs text-muted-foreground">
               Without a primary key or unique index, rows can only be added.
