@@ -74,7 +74,7 @@ export const tabs = {
   },
   export: {
     label: "Export",
-    allRows: (format: string) => `All rows as ${format}…`,
+    download: (format: string) => `Download ${format}`,
     busy: "Wait for the export to finish, or cancel it.",
     fileName: "query",
     exported: (count: number) => `${count} ${count === 1 ? "row" : "rows"} exported`,

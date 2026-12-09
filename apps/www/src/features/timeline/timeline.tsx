@@ -317,11 +317,11 @@ function Filters({ t }: { t: T }) {
       <div className="absolute top-11 right-3 w-52 rounded-lg bg-popover p-1 text-sm shadow-lg ring-1 ring-foreground/10">
         <div className="flex items-center gap-2 rounded-md bg-accent px-2 py-1">
           <FileSpreadsheet className="size-4 text-muted-foreground" />
-          {t.tabs.export.allRows("CSV")}
+          {t.tabs.export.download("CSV")}
         </div>
         <div className="flex items-center gap-2 px-2 py-1">
           <FileJson className="size-4 text-muted-foreground" />
-          {t.tabs.export.allRows("JSON")}
+          {t.tabs.export.download("JSON")}
         </div>
       </div>
       <div className="absolute inset-x-0 bottom-0 flex h-8 items-center justify-between border-t bg-sidebar px-3 text-xs text-muted-foreground">

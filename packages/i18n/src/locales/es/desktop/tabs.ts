@@ -76,7 +76,7 @@ export const tabs: Messages["desktop"]["tabs"] = {
   },
   export: {
     label: "Exportar",
-    allRows: (format) => `Todas las filas como ${format}…`,
+    download: (format) => `Descargar ${format}`,
     busy: "Espera a que termine la exportación o cancélala.",
     fileName: "consulta",
     exported: (count) => `${count} ${count === 1 ? "fila exportada" : "filas exportadas"}`,
