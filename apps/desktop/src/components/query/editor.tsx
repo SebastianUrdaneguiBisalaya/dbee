@@ -65,7 +65,9 @@ const namespace = ({ schemas, tables }: Metadata): SQLNamespace => {
   return root;
 };
 
-const language = (dialect: "postgres" | "sqlite", metadata: Metadata | null) => {
+type Dialect = "postgres" | "sqlite";
+
+const build = (dialect: Dialect, metadata: Metadata | null) => {
   const config = {
     dialect: dialect === "postgres" ? PostgreSQL : SQLite,
     upperCaseKeywords: true,
@@ -82,6 +84,17 @@ const language = (dialect: "postgres" | "sqlite", metadata: Metadata | null) => 
       },
     }),
   ];
+};
+
+// One completion source per set of names, shared by every editor that shows them:
+// built per editor, each tab of a large database held its own copy.
+const built = new WeakMap<Metadata, Partial<Record<Dialect, ReturnType<typeof build>>>>();
+const plain: Partial<Record<Dialect, ReturnType<typeof build>>> = {};
+
+const language = (dialect: Dialect, metadata: Metadata | null) => {
+  const cache = metadata ? (built.get(metadata) ?? {}) : plain;
+  if (metadata) built.set(metadata, cache);
+  return (cache[dialect] ??= build(dialect, metadata));
 };
 
 /** The SQL being written, with the names of the database to complete. */
