@@ -2,6 +2,7 @@ import {
   CircleArrowUp,
   CircleQuestionMark,
   History,
+  Languages,
   Moon,
   Search,
   Settings,
@@ -16,7 +17,7 @@ import { Kbd } from "@dbee/ui/components/kbd";
 import { cn } from "@dbee/ui/lib/utils";
 
 import logo from "../../src-tauri/icons/128x128.png";
-import { useMessages } from "../stores/locale";
+import { useLocale, useMessages } from "../stores/locale";
 import { usePalette } from "../stores/palette";
 import { showShortcuts, toggleHistory, usePanels } from "../stores/panels";
 import { useTheme } from "../stores/theme";
@@ -27,6 +28,7 @@ export function AppHeader() {
   const toggle = useTheme((state) => state.toggle);
   const history = usePanels((state) => state.history);
   const t = useMessages().app.header;
+  const switchLanguage = useLocale((state) => state.toggle);
 
   return (
     <header
@@ -65,6 +67,15 @@ export function AppHeader() {
       <Button variant="ghost" size="icon-sm" aria-label={t.theme} onClick={toggle}>
         <Moon className="dark:hidden" />
         <Sun className="hidden dark:block" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={t.language}
+        title={`${t.language} (${t.otherLanguage})`}
+        onClick={switchLanguage}
+      >
+        <Languages />
       </Button>
       <Button
         variant="ghost"

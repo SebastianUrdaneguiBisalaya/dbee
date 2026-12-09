@@ -4,6 +4,8 @@ export const app = {
     search: "Search",
     history: "History",
     theme: "Switch theme",
+    language: "Switch language",
+    otherLanguage: "Español",
     updates: "Check for updates",
     shortcuts: "Keyboard shortcuts",
     settings: "Settings",
