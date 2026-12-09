@@ -9,6 +9,8 @@ mod state;
 
 #[cfg(test)]
 mod bindings;
+#[cfg(test)]
+mod permissions;
 
 use tauri::Manager;
 
