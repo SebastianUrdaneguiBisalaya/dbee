@@ -257,7 +257,8 @@ impl Store {
         Ok(connection)
     }
 
-    /// Deletes a connection with its secrets, history and saved queries.
+    /// Deletes a connection with its secrets, history, saved queries and
+    /// diagram layouts.
     ///
     /// # Errors
     ///
@@ -270,6 +271,7 @@ impl Store {
         credentials.delete_ssh_secret(id)?;
         self.clear_history(Some(id))?;
         self.clear_saved_queries(id)?;
+        self.clear_diagram_positions(id)?;
         let changed = self
             .database()
             .execute("DELETE FROM connections WHERE id = ?1", [&id.0])
