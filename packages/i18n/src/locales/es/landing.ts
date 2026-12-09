@@ -61,6 +61,7 @@ export const landing: Messages["landing"] = {
       { feature: "Exportar CSV y JSON", postgres: true, sqlite: true, redis: false },
       { feature: "Importar CSV", postgres: true, sqlite: true, redis: false },
       { feature: "Navegar por claves foráneas", postgres: true, sqlite: true, redis: null },
+      { feature: "Diagrama entidad-relación", postgres: true, sqlite: true, redis: null },
       { feature: "Gestión de TTL", postgres: null, sqlite: null, redis: true },
     ],
     redisTypes: "Tipos de Redis: String, Hash, List, Set, Sorted set, Stream.",
@@ -110,6 +111,11 @@ export const landing: Messages["landing"] = {
         facts: ["⌘K", "⌘⇧H", "⌘."],
       },
     ],
+  },
+  diagram: {
+    title: "Todo el esquema de un vistazo",
+    lead: "Abre el diagrama entidad-relación de cualquier esquema en su propia pestaña. Las tablas se ordenan por sus claves foráneas, se quedan donde las arrastras y se exportan a SVG o PNG.",
+    label: "El diagrama entidad-relación de un esquema en dbee",
   },
   download: {
     title: "Apúntalo a una base de datos que ya usas.",
