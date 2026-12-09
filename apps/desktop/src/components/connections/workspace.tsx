@@ -1,3 +1,4 @@
+import { Structure } from "#components/schema/structure";
 import { Button } from "@dbee/ui/components/button";
 import {
   Empty,
@@ -9,12 +10,26 @@ import {
 import { Spinner } from "@dbee/ui/components/spinner";
 
 import { useConnections } from "../../stores/connections";
+import { useSchema } from "../../stores/schema";
 
 /** What the content area shows about the selected connection. */
 export function Workspace() {
   const { connections, loadError, selected, links, load, open, disconnect } = useConnections();
   const connection = connections.find(({ id }) => id === selected);
   const link = connection && links[connection.id];
+  const explorer = useSchema((state) => connection && state.explorers[connection.id]);
+
+  if (
+    connection &&
+    link?.status === "connected" &&
+    explorer?.session === link.session &&
+    explorer.selected &&
+    explorer.structure
+  ) {
+    return (
+      <Structure id={connection.id} table={explorer.selected} structure={explorer.structure} />
+    );
+  }
 
   let title = "No connection open";
   let description = "Choose a connection on the left.";
@@ -34,7 +49,10 @@ export function Workspace() {
     description = "Disconnected.";
     action = <Button onClick={() => void open(connection.id)}>Connect</Button>;
     if (link?.status === "connected") {
-      description = "Connected.";
+      description =
+        connection.params.kind === "redis"
+          ? "Connected."
+          : "Select a table or view to see its structure.";
       action = null;
     } else if (link?.status === "connecting") {
       description = "Connecting…";

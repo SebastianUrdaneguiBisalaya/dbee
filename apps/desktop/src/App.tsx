@@ -5,6 +5,7 @@ import { AppHeader } from "#components/app-header";
 import { DeleteConnectionDialog, HostKeyDialog } from "#components/connections/dialogs";
 import { ConnectionRail } from "#components/connections/rail";
 import { Workspace } from "#components/connections/workspace";
+import { Sidebar } from "#components/schema/sidebar";
 import { StatusBar } from "#components/status-bar";
 
 import { useConnections } from "./stores/connections";
@@ -45,7 +46,7 @@ export function App() {
       <AppHeader />
       <div className="flex min-h-0 flex-1">
         <ConnectionRail />
-        <aside aria-label="Database" className="w-64 shrink-0 border-r bg-sidebar" />
+        <Sidebar />
         <main className="flex min-w-0 flex-1 flex-col">
           <Workspace />
         </main>
