@@ -104,6 +104,12 @@ function Header({ t }: Copy) {
   const { header } = t.app;
   return (
     <header className="flex h-11 shrink-0 items-center gap-2 border-b pr-2.5 pl-4">
+      {/* The window buttons of macOS, where the app leaves room for them. */}
+      <div className="flex w-20 shrink-0 items-center gap-2">
+        <span className="size-3 rounded-full bg-[#ff5f57]" />
+        <span className="size-3 rounded-full bg-[#febc2e]" />
+        <span className="size-3 rounded-full bg-[#28c840]" />
+      </div>
       <img src="/dbee-logo.png" alt="" className="size-5" />
       <span className="font-heading text-sm font-semibold">dbee</span>
       <div className="flex-1" />
