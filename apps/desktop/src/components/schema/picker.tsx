@@ -1,4 +1,4 @@
-import { Check, ChevronsUpDown } from "lucide-react";
+import { Check, ChevronsUpDown, Layers } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@dbee/ui/components/button";
@@ -20,7 +20,14 @@ import { useTabs } from "../../stores/tabs";
  * The schema unqualified names resolve to in every session of a PostgreSQL
  * connection. Lists what the sidebar lists, system schemas included when shown.
  */
-export function SchemaPicker({ connection }: { connection: ConnectionId }) {
+export function SchemaPicker({
+  connection,
+  place = "bar",
+}: {
+  connection: ConnectionId;
+  /** The status bar shows it small; the sidebar shows it full width. */
+  place?: "bar" | "sidebar";
+}) {
   const [open, setOpen] = useState(false);
   const current = useDefaultSchema((state) => state.schemas[connection]);
   const objects = useSchema((state) => state.explorers[connection]?.objects);
@@ -30,14 +37,29 @@ export function SchemaPicker({ connection }: { connection: ConnectionId }) {
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={<Button variant="ghost" size="xs" className="text-muted-foreground" />}
-        title="Default schema of unqualified names"
+      {place === "bar" ? (
+        <PopoverTrigger
+          render={<Button variant="ghost" size="xs" className="text-muted-foreground" />}
+          title="Default schema of unqualified names"
+        >
+          Schema: <span className="text-foreground">{current}</span>
+          <ChevronsUpDown data-icon="inline-end" />
+        </PopoverTrigger>
+      ) : (
+        <PopoverTrigger
+          render={<Button variant="outline" size="sm" className="w-full justify-start" />}
+          title="Default schema of unqualified names"
+        >
+          <Layers data-icon="inline-start" />
+          <span className="truncate">{current}</span>
+          <ChevronsUpDown data-icon="inline-end" className="ml-auto" />
+        </PopoverTrigger>
+      )}
+      <PopoverContent
+        align={place === "bar" ? "end" : "start"}
+        side={place === "bar" ? "top" : "bottom"}
+        className="w-56 p-0"
       >
-        Schema: <span className="text-foreground">{current}</span>
-        <ChevronsUpDown data-icon="inline-end" />
-      </PopoverTrigger>
-      <PopoverContent align="end" side="top" className="w-56 p-0">
         <Command>
           <CommandInput placeholder="Search schemas…" />
           <CommandList>

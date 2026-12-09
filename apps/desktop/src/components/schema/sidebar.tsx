@@ -2,6 +2,8 @@ import { RefreshCw } from "lucide-react";
 import { useEffect } from "react";
 
 import { RedisKeys } from "#components/redis/keys";
+import { SchemaPicker } from "#components/schema/picker";
+import { StructurePanel } from "#components/schema/structure-panel";
 import { SchemaTree } from "#components/schema/tree";
 import { Button } from "@dbee/ui/components/button";
 import { Input } from "@dbee/ui/components/input";
@@ -12,6 +14,7 @@ import { Switch } from "@dbee/ui/components/switch";
 import { cancelOperation, type ConnectionId } from "../../ipc";
 import { useConnections } from "../../stores/connections";
 import { useSchema } from "../../stores/schema";
+import { activeTab, useTabs } from "../../stores/tabs";
 
 function Browser({
   id,
@@ -26,6 +29,7 @@ function Browser({
   const explorer = useSchema((state) => state.explorers[id]);
   const load = useSchema((state) => state.load);
   const setSearch = useSchema((state) => state.setSearch);
+  const tab = useTabs((state) => activeTab(state, id));
   const stale = explorer?.session !== session || explorer.system !== showSystem;
   useEffect(() => {
     if (stale) void load(id, session);
@@ -35,6 +39,10 @@ function Browser({
 
   return (
     <>
+      <div className="flex flex-col gap-2 px-2 pt-3">
+        <h2 className="px-1 text-sm font-medium">Database</h2>
+        {postgres && <SchemaPicker connection={id} place="sidebar" />}
+      </div>
       <div className="flex gap-1 border-b p-2">
         <Input
           type="search"
@@ -83,6 +91,7 @@ function Browser({
           System schemas
         </Label>
       )}
+      {tab && <StructurePanel key={tab.id} tab={tab} />}
     </>
   );
 }
