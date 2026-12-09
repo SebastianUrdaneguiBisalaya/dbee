@@ -17,14 +17,14 @@ import { Switch } from "@dbee/ui/components/switch";
 import { cancelOperation } from "../ipc";
 import { useConnections } from "../stores/connections";
 import { toggleHistory, usePanels } from "../stores/panels";
-import { activeTab, PAGE_SIZE, useTabs, type Tab } from "../stores/tabs";
+import { activeTab, PAGE_SIZE, showsStatement, useTabs, type Tab } from "../stores/tabs";
 
 const count = new Intl.NumberFormat();
 
 /** What the active tab shows: rows and time, or rows affected by a write. */
 function summary({ page, editor }: Tab) {
   if (!page) return null;
-  const affected = editor?.rowsAffected;
+  const affected = editor.rowsAffected;
   const rows =
     affected === null || affected === undefined
       ? `${count.format(page.rows.length)} ${page.rows.length === 1 ? "row" : "rows"}`
@@ -41,8 +41,8 @@ function Pagination({ tab }: { tab: Tab }) {
   const busy = loading !== null;
   // A query tab asks for its statement again; a table tab for its rows.
   const go = (next: number) => {
-    if (editor?.ran) void run(id, editor.ran.sql, next, editor.ran.confirmed);
-    else if (!editor) void load(id, next);
+    if (editor.ran) void run(id, editor.ran.sql, next, editor.ran.confirmed);
+    else if (tab.table) void load(id, next);
   };
   const current = Math.floor(offset / PAGE_SIZE) + 1;
   const pages = total === null ? null : Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -139,9 +139,9 @@ export function StatusBar() {
         </>
       )}
       <div className="flex flex-1 justify-center">
-        {tab?.page && tab.page.columns.length > 0 && tab.view === "data" && (
-          <Pagination tab={tab} />
-        )}
+        {tab?.page &&
+          tab.page.columns.length > 0 &&
+          (showsStatement(tab) || tab.view === "data") && <Pagination tab={tab} />}
       </div>
       {connection?.params.kind === "postgres" && <SchemaPicker connection={connection.id} />}
       <Label className="gap-1.5 text-xs font-normal text-muted-foreground">

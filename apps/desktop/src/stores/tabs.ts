@@ -61,10 +61,12 @@ export type Query = Omit<TableQuery, "table">;
 
 export type RowRef = { type: "loaded"; index: number } | { type: "new"; id: string };
 
-/** What only a tab that runs SQL has. */
+/** The SQL editor every tab has above its rows. */
 export type QueryState = {
   title: string;
   sql: string;
+  /** Seconds a statement may run: null keeps the connection's, 0 is no limit. */
+  timeout: number | null;
   /** The statement of the shown results, to ask for its other pages. */
   ran: { sql: string; confirmed: boolean } | null;
   rowsAffected: number | null;
@@ -80,7 +82,7 @@ export type Tab = {
   connection: ConnectionId;
   /** Null for a query tab. */
   table: TableRef | null;
-  editor: QueryState | null;
+  editor: QueryState;
   kind: TableKind;
   /** Columns that identify a row, or null if there are none. */
   key: string[] | null;
@@ -111,6 +113,8 @@ type State = {
   /** Opens an empty SQL editor with its own session. */
   newQuery: (connection: ConnectionId, sql?: string) => Promise<void>;
   write: (id: string, sql: string) => void;
+  /** Seconds the statements of the tab may run; null keeps the connection's. */
+  limit: (id: string, timeout: number | null) => void;
   run: (id: string, sql: string, offset: number, confirmed: boolean) => Promise<void>;
   dismiss: (id: string) => void;
   transact: (id: string, action: "begin" | "commit" | "rollback") => Promise<void>;
@@ -159,10 +163,12 @@ const withValue = (
 export const isDirty = ({ pending }: Tab) => countChanges(pending) > 0;
 
 /** Whether closing the tab would lose something not saved in the database. */
-export const hasUnsaved = (tab: Tab) =>
-  isDirty(tab) || (tab.editor !== null && tab.editor.transaction !== "idle");
+export const hasUnsaved = (tab: Tab) => isDirty(tab) || tab.editor.transaction !== "idle";
 
-export const tabTitle = ({ table, editor }: Tab) => editor?.title ?? table?.name ?? "";
+export const tabTitle = ({ editor }: Tab) => editor.title;
+
+/** Whether the rows below the editor are those of a statement, not of the table. */
+export const showsStatement = ({ table, editor }: Tab) => !table || editor.ran !== null;
 
 /** The tab shown for a connection. */
 export const activeTab = ({ tabs, active }: State, connection: ConnectionId) =>
@@ -182,11 +188,20 @@ const transactions = {
   rollback: rollbackTransaction,
 };
 
-const blank = (connection: ConnectionId): Tab => ({
+const blank = (connection: ConnectionId, title: string, sql = ""): Tab => ({
   id: crypto.randomUUID(),
   connection,
   table: null,
-  editor: null,
+  editor: {
+    title,
+    sql,
+    timeout: null,
+    ran: null,
+    rowsAffected: null,
+    transaction: "idle",
+    confirm: null,
+    version: 0,
+  },
   kind: "view",
   key: null,
   pending: noChanges,
@@ -301,23 +316,14 @@ export const useTabs = create<State>()((set, get) => {
         (tab) => tab.connection === connection && tab.table && sameTable(tab.table, table),
       );
       if (existing) return get().activate(existing.id);
-      const tab = { ...blank(connection), table, kind };
+      const tab = { ...blank(connection, table.name), table, kind };
       add(tab);
       void get().load(tab.id, 0);
     },
 
     newQuery: async (connection, sql = "") => {
       queries += 1;
-      const editor: QueryState = {
-        title: `Query ${queries}`,
-        sql,
-        ran: null,
-        rowsAffected: null,
-        transaction: "idle",
-        confirm: null,
-        version: 0,
-      };
-      const tab = { ...blank(connection), editor };
+      const tab = blank(connection, `Query ${queries}`, sql);
       add(tab);
       const operation = crypto.randomUUID();
       patch(tab.id, { loading: operation });
@@ -331,9 +337,12 @@ export const useTabs = create<State>()((set, get) => {
 
     write: (id, sql) => edit(id, { sql }),
 
+    limit: (id, timeout) => edit(id, { timeout }),
+
     run: async (id, sql, offset, confirmed) => {
       const tab = find(id);
-      if (!tab?.editor || tab.loading) return;
+      // The rows of a statement would replace those the changes refer to.
+      if (!tab || tab.loading || refuse(tab)) return;
       const operation = crypto.randomUUID();
       patch(id, { loading: operation, error: null });
       edit(id, { confirm: null });
@@ -343,7 +352,14 @@ export const useTabs = create<State>()((set, get) => {
         const page: Page = { columns: [], rows: [], offset, hasMore: false, durationMs: null };
         let rowsAffected: number | null = null;
         await execute(
-          { operation, session, sql, page: { offset, limit: PAGE_SIZE }, confirmed },
+          {
+            operation,
+            session,
+            sql,
+            page: { offset, limit: PAGE_SIZE },
+            confirmed,
+            timeoutSeconds: tab.editor.timeout,
+          },
           (event) => {
             if (event.type === "columns") page.columns = event.columns;
             else if (event.type === "rows") for (const row of event.rows) page.rows.push(row);
@@ -355,7 +371,7 @@ export const useTabs = create<State>()((set, get) => {
           },
         );
         patch(id, { page });
-        const version = find(id)?.editor?.version ?? 0;
+        const version = find(id)?.editor.version ?? 0;
         edit(id, {
           ran: { sql, confirmed },
           rowsAffected,
@@ -454,6 +470,8 @@ export const useTabs = create<State>()((set, get) => {
         // A load that was superseded must not replace the newer one.
         if (find(id)?.loading === operation) {
           patch(id, { page, key, pending: noChanges, loading: null });
+          // The table is shown again instead of the rows of a statement.
+          edit(id, { ran: null, rowsAffected: null });
           if (find(id)?.total === null) void countRows(id);
         }
       } catch (error) {
@@ -600,7 +618,7 @@ export const useTabs = create<State>()((set, get) => {
       );
       // Which names complete unqualified depends on the schema.
       for (const { id } of own) {
-        const version = find(id)?.editor?.version;
+        const version = find(id)?.editor.version;
         if (version !== undefined) edit(id, { version: version + 1 });
       }
     },
