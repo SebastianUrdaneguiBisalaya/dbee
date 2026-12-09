@@ -12,6 +12,9 @@ import {
 import { Label } from "@dbee/ui/components/label";
 import { Textarea } from "@dbee/ui/components/textarea";
 
+export const FIELDS = "Fields, one per line as name=value";
+export const INVALID_FIELDS = "Write at least one line as name=value.";
+
 export type Prompt = {
   title: string;
   /** What will happen, for an action that asks for nothing. */

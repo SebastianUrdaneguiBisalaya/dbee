@@ -6,6 +6,9 @@ import { showReply } from "#lib/redis";
 import {
   cancelOperation,
   closeSession,
+  countDatabases,
+  createKey,
+  deleteKey,
   editValue,
   keyTtl,
   openSession,
@@ -18,6 +21,7 @@ import {
   type Content,
   type Destructive,
   type KeyEntry,
+  type NewValue,
   type Ttl,
   type Value,
   type ValueEdit,
@@ -52,6 +56,8 @@ export type Browser = {
   session: string | null;
   /** Whether `session` was opened here, so is closed here too. */
   owned: boolean;
+  /** How many databases the server has, or null if it did not say. */
+  databases: number | null;
   pattern: string;
   keys: KeyEntry[];
   cursor: string | null;
@@ -82,6 +88,10 @@ type State = {
   /** Applies an edit and reads the value again. Returns why it failed. */
   edit: (id: ConnectionId, edit: ValueEdit) => Promise<string | null>;
   expire: (id: ConnectionId, seconds: number | null) => Promise<string | null>;
+  /** Creates a key and opens it. Returns why it failed. */
+  create: (id: ConnectionId, key: Value, value: NewValue) => Promise<string | null>;
+  /** Deletes the selected key. Returns why it failed. */
+  remove: (id: ConnectionId) => Promise<string | null>;
   run: (id: ConnectionId, line: string, confirmed: boolean) => Promise<void>;
   dismiss: (id: ConnectionId) => void;
   show: (id: ConnectionId, panel: Browser["panel"]) => void;
@@ -93,6 +103,7 @@ const fresh = (database: number | null, session: string | null): Browser => ({
   database,
   session,
   owned: false,
+  databases: null,
   pattern: "",
   keys: [],
   cursor: null,
@@ -177,6 +188,10 @@ export const useRedis = create<State>()((set, get) => {
     start: (id, session) => {
       put(id, fresh(null, session));
       void get().scan(id, false);
+      void countDatabases({ operation: crypto.randomUUID(), session })
+        .then((databases) => patch(id, { databases }))
+        // The default list stays.
+        .catch(() => {});
     },
 
     select: async (id, database, main) => {
@@ -184,13 +199,15 @@ export const useRedis = create<State>()((set, get) => {
       if (previous) release(previous);
       const pattern = previous?.pattern ?? "";
       const panel = previous?.panel ?? "value";
+      const databases = previous?.databases ?? null;
+      const kept = { pattern, panel, databases };
       if (database === null) {
-        put(id, { ...fresh(null, main), pattern, panel });
+        put(id, { ...fresh(null, main), ...kept });
         return get().scan(id, false);
       }
       const session = crypto.randomUUID();
       const operation = crypto.randomUUID();
-      put(id, { ...fresh(database, null), pattern, panel, scanning: operation });
+      put(id, { ...fresh(database, null), ...kept, scanning: operation });
       const current = () => get().browsers[id]?.scanning === operation;
       try {
         await withHostKey((approvedFingerprint) =>
@@ -264,6 +281,47 @@ export const useRedis = create<State>()((set, get) => {
 
     expire: (id, seconds) =>
       change(id, (session, key, operation) => setTtl({ operation, session, key, seconds })),
+
+    create: async (id, key, value) => {
+      const session = get().browsers[id]?.session;
+      if (!session) return "The database is not open.";
+      try {
+        await createKey({ operation: crypto.randomUUID(), session, key, value });
+      } catch (error) {
+        return isDbError(error) && error.kind === "rowMismatch"
+          ? "A key with that name already exists."
+          : errorMessage(error);
+      }
+      const browser = get().browsers[id];
+      // Another database was chosen meanwhile.
+      if (browser?.session !== session) return null;
+      const entry: KeyEntry = { name: key, kind: value.type };
+      patch(id, { keys: [entry, ...browser.keys.filter(({ name }) => !sameKey(key, name))] });
+      await get().open(id, key);
+      return null;
+    },
+
+    remove: async (id) => {
+      const { session, selected, reading } = get().browsers[id] ?? {};
+      if (!session || !selected) return "No key is selected.";
+      try {
+        await deleteKey({ operation: crypto.randomUUID(), session, key: selected });
+      } catch (error) {
+        // Already gone is what was asked.
+        if (!(isDbError(error) && error.kind === "rowMismatch")) return errorMessage(error);
+      }
+      const browser = get().browsers[id];
+      if (browser?.session !== session) return null;
+      if (reading) void cancelOperation(reading);
+      patch(id, {
+        keys: browser.keys.filter(({ name }) => !sameKey(selected, name)),
+        selected: null,
+        value: null,
+        reading: null,
+        error: null,
+      });
+      return null;
+    },
 
     run: async (id, line, confirmed) => {
       const { session, running } = get().browsers[id] ?? {};

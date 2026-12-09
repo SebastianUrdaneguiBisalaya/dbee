@@ -1,4 +1,4 @@
-import type { Reply, Value } from "../ipc";
+import type { HashEntry, Reply, Value } from "../ipc";
 import { fromHex, toHex } from "./bytes";
 
 /** Redis holds text or bytes, and bytes are shown in hexadecimal. */
@@ -12,6 +12,26 @@ export const parseValue = (text: string, binary: boolean): Value | null => {
   if (!binary) return { type: "text", value: text };
   const bytes = fromHex(text);
   return bytes && { type: "bytes", value: bytes };
+};
+
+/** Fields written one per line as `name=value`, or null if a line is not. */
+export const parseFields = (text: string): HashEntry[] | null => {
+  const fields: HashEntry[] = [];
+  for (const line of text.split("\n").filter((each) => each.trim() !== "")) {
+    const at = line.indexOf("=");
+    if (at < 1) return null;
+    fields.push({
+      field: { type: "text", value: line.slice(0, at) },
+      value: { type: "text", value: line.slice(at + 1) },
+    });
+  }
+  return fields.length > 0 ? fields : null;
+};
+
+/** Null if the text is not a number. */
+export const parseScore = (text: string): Value | null => {
+  const number = Number(text);
+  return text.trim() === "" || Number.isNaN(number) ? null : { type: "float", value: number };
 };
 
 /** Joins the pieces of a string, which may have split a character in two. */

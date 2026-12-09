@@ -8,7 +8,51 @@ use dbee_core::{Error, ExecutionContext, Result, Value};
 use redis::Cmd;
 use serde::Deserialize;
 
-use crate::{RedisDriver, driver::connection_error, values::bytes};
+use crate::{
+    HashEntry, RedisDriver,
+    driver::connection_error,
+    values::{bytes, is_entry_id},
+};
+
+/// The first content of a key to create.
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum NewValue {
+    /// A string.
+    String {
+        /// Its content.
+        value: Value,
+    },
+    /// A hash with one field.
+    Hash {
+        /// Field name.
+        field: Value,
+        /// Its value.
+        value: Value,
+    },
+    /// A list with one element.
+    List {
+        /// The element.
+        value: Value,
+    },
+    /// A set with one member.
+    Set {
+        /// The member.
+        member: Value,
+    },
+    /// A sorted set with one member.
+    SortedSet {
+        /// The member.
+        member: Value,
+        /// Its score, a [`Value::Float`].
+        score: Value,
+    },
+    /// A stream with one entry.
+    Stream {
+        /// Fields of the entry, at least one.
+        fields: Vec<HashEntry>,
+    },
+}
 
 /// One change to the value of a key. Where `expected` is `None`, there must be
 /// nothing yet.
@@ -85,6 +129,16 @@ pub enum ValueEdit {
         /// The member.
         member: Value,
     },
+    /// Appends an entry to a stream, with an ID chosen by the server.
+    AddEntry {
+        /// At least one.
+        fields: Vec<HashEntry>,
+    },
+    /// Removes an entry of a stream.
+    RemoveEntry {
+        /// Its ID.
+        id: String,
+    },
 }
 
 // Each script answers 0, changing nothing, if the data is not as expected.
@@ -121,6 +175,16 @@ const SET_SCORE: &str = "
     redis.call('ZADD', KEYS[1], ARGV[3], ARGV[4])
     return 1";
 
+// `XADD` answers the new ID, but an edit answers a count.
+const ADD_ENTRY: &str = "
+    redis.call('XADD', KEYS[1], '*', unpack(ARGV))
+    return 1";
+// ARGV is the command that writes the first content, without the key.
+const CREATE: &str = "
+    if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+    redis.call(ARGV[1], KEYS[1], unpack(ARGV, 2))
+    return 1";
+
 impl RedisDriver {
     /// Applies one edit to `key`, creating it when adding to a missing one.
     ///
@@ -140,16 +204,7 @@ impl RedisDriver {
         if self.read_only {
             return Err(Error::ReadOnly);
         }
-        let command = command(bytes(key)?, edit)?;
-        let mut connection = self.connection().await?;
-        let changed: i64 = context
-            .run(async {
-                command
-                    .query_async(&mut connection)
-                    .await
-                    .map_err(connection_error)
-            })
-            .await?;
+        let changed = self.count(&command(bytes(key)?, edit)?, context).await?;
         // Additions answer 0 when the member was already there, which is fine.
         let idempotent = matches!(edit, ValueEdit::AddMember { .. });
         if changed == 0 && !idempotent {
@@ -157,6 +212,98 @@ impl RedisDriver {
         }
         Ok(())
     }
+
+    /// Creates `key` with its first content, never touching an existing one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ReadOnly`] on a read-only connection,
+    /// [`Error::RowMismatch`] if the key already exists,
+    /// [`Error::InvalidInput`] for a stream entry without fields,
+    /// [`Error::Query`] if the server refuses, and [`Error::Cancelled`] or
+    /// [`Error::Timeout`], after which the key may still have been created.
+    pub async fn create_key(
+        &self,
+        key: &Value,
+        value: &NewValue,
+        context: &ExecutionContext,
+    ) -> Result<()> {
+        if self.read_only {
+            return Err(Error::ReadOnly);
+        }
+        let mut command = redis::cmd("EVAL");
+        command.arg(CREATE).arg(1).arg(bytes(key)?);
+        match value {
+            NewValue::String { value } => {
+                command.arg("SET").arg(bytes(value)?);
+            }
+            NewValue::Hash { field, value } => {
+                command.arg("HSET").arg(bytes(field)?).arg(bytes(value)?);
+            }
+            NewValue::List { value } => {
+                command.arg("RPUSH").arg(bytes(value)?);
+            }
+            NewValue::Set { member } => {
+                command.arg("SADD").arg(bytes(member)?);
+            }
+            NewValue::SortedSet { member, score } => {
+                command.arg("ZADD").arg(number(score)?).arg(bytes(member)?);
+            }
+            NewValue::Stream { fields } => {
+                command.arg("XADD").arg("*");
+                entry(&mut command, fields)?;
+            }
+        }
+        match self.count(&command, context).await? {
+            0 => Err(Error::RowMismatch),
+            _ => Ok(()),
+        }
+    }
+
+    /// Deletes `key` and everything in it. The server frees it in background.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ReadOnly`] on a read-only connection,
+    /// [`Error::RowMismatch`] if the key does not exist, [`Error::Query`] if
+    /// the server refuses, and [`Error::Cancelled`] or [`Error::Timeout`],
+    /// after which the key may still have been deleted.
+    pub async fn delete_key(&self, key: &Value, context: &ExecutionContext) -> Result<()> {
+        if self.read_only {
+            return Err(Error::ReadOnly);
+        }
+        let mut command = redis::cmd("UNLINK");
+        command.arg(bytes(key)?);
+        match self.count(&command, context).await? {
+            0 => Err(Error::RowMismatch),
+            _ => Ok(()),
+        }
+    }
+
+    async fn count(&self, command: &Cmd, context: &ExecutionContext) -> Result<i64> {
+        let mut connection = self.connection().await?;
+        context
+            .run(async {
+                command
+                    .query_async(&mut connection)
+                    .await
+                    .map_err(connection_error)
+            })
+            .await
+    }
+}
+
+// Appends the fields and values of a stream entry.
+fn entry(command: &mut Cmd, fields: &[HashEntry]) -> Result<()> {
+    if fields.is_empty() {
+        return Err(Error::InvalidInput {
+            message: "an entry needs at least one field".into(),
+        });
+    }
+    for HashEntry { field, value } in fields {
+        command.arg(bytes(field)?).arg(bytes(value)?);
+    }
+    Ok(())
 }
 
 fn command(key: &[u8], edit: &ValueEdit) -> Result<Cmd> {
@@ -248,6 +395,22 @@ fn command(key: &[u8], edit: &ValueEdit) -> Result<Cmd> {
             command.arg(bytes(member)?);
             command
         }
+        ValueEdit::AddEntry { fields } => {
+            let mut command = script(ADD_ENTRY);
+            entry(&mut command, fields)?;
+            command
+        }
+        ValueEdit::RemoveEntry { id } => {
+            // `XDEL` would take several IDs or a partial one.
+            if !is_entry_id(id) {
+                return Err(Error::InvalidInput {
+                    message: "invalid entry ID".into(),
+                });
+            }
+            let mut command = plain("XDEL");
+            command.arg(id);
+            command
+        }
     })
 }
 
@@ -266,7 +429,7 @@ mod tests {
     use dbee_core::{ConnectionParams, Error, ExecutionContext, Value};
 
     use super::ValueEdit;
-    use crate::{Content, HashEntry, RedisConnector, RedisDriver, ScoredMember};
+    use crate::{Content, HashEntry, NewValue, RedisConnector, RedisDriver, ScoredMember};
 
     // A database of its own, so emptying it affects no other test.
     async fn connect(read_only: bool) -> RedisDriver {
@@ -482,6 +645,123 @@ mod tests {
             })
             .collect();
         assert_eq!(joined, long);
+        redis::cmd("FLUSHDB")
+            .query_async::<()>(&mut connection)
+            .await
+            .unwrap();
+    }
+
+    // A database of its own, so emptying it affects no other test.
+    async fn fresh(read_only: bool) -> RedisDriver {
+        let params = ConnectionParams::Redis {
+            host: "localhost".into(),
+            port: 56379,
+            database: 9,
+            user: None,
+            tls: false,
+            root_certificate: None,
+        };
+        RedisConnector::new(&params, Some(&"dbee".into()), read_only)
+            .unwrap()
+            .connect(&ExecutionContext::default())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn creates_and_deletes_keys_and_pages_streams() {
+        let driver = fresh(false).await;
+        let reader = fresh(true).await;
+        let context = ExecutionContext::default();
+        let mut connection = driver.connection().await.unwrap();
+        redis::cmd("FLUSHDB")
+            .query_async::<()>(&mut connection)
+            .await
+            .unwrap();
+        let fields = |value: &str| {
+            vec![HashEntry {
+                field: text("f"),
+                value: text(value),
+            }]
+        };
+
+        for (key, value) in [
+            ("string", NewValue::String { value: text("v") }),
+            (
+                "hash",
+                NewValue::Hash {
+                    field: text("f"),
+                    value: text("v"),
+                },
+            ),
+            ("list", NewValue::List { value: text("v") }),
+            ("set", NewValue::Set { member: text("v") }),
+            (
+                "zset",
+                NewValue::SortedSet {
+                    member: text("v"),
+                    score: Value::Float(1.0),
+                },
+            ),
+            (
+                "stream",
+                NewValue::Stream {
+                    fields: fields("1"),
+                },
+            ),
+        ] {
+            let key = text(key);
+            let refused = reader.create_key(&key, &value, &context).await;
+            assert_eq!(refused, Err(Error::ReadOnly));
+            driver.create_key(&key, &value, &context).await.unwrap();
+            // An existing key is never changed.
+            let again = driver.create_key(&key, &value, &context).await;
+            assert_eq!(again, Err(Error::RowMismatch));
+            let page = driver.read_value(&key, None, 10, &context).await;
+            assert_eq!(page.unwrap().unwrap().length, 1);
+        }
+
+        for value in ["2", "3"] {
+            let add = ValueEdit::AddEntry {
+                fields: fields(value),
+            };
+            edit(&driver, "stream", add).await.unwrap();
+        }
+        let empty = ValueEdit::AddEntry { fields: Vec::new() };
+        let empty = edit(&driver, "stream", empty).await;
+        assert!(matches!(empty, Err(Error::InvalidInput { .. })));
+
+        // Newest first, two at a time.
+        let mut entries = Vec::new();
+        for content in read(&driver, "stream", 2).await {
+            let Content::Stream { entries: page } = content else {
+                panic!("not a stream");
+            };
+            entries.extend(page);
+        }
+        let found: Vec<_> = entries.iter().map(|entry| entry.fields.clone()).collect();
+        assert_eq!(found, [fields("3"), fields("2"), fields("1")]);
+        let forged = driver
+            .read_value(&text("stream"), Some("+"), 2, &context)
+            .await;
+        assert!(matches!(forged, Err(Error::InvalidInput { .. })));
+
+        let remove = ValueEdit::RemoveEntry {
+            id: entries[0].id.clone(),
+        };
+        let refused = edit(&reader, "stream", remove.clone()).await;
+        assert_eq!(refused, Err(Error::ReadOnly));
+        edit(&driver, "stream", remove.clone()).await.unwrap();
+        let stale = edit(&driver, "stream", remove).await;
+        assert_eq!(stale, Err(Error::RowMismatch));
+
+        let key = text("stream");
+        let refused = reader.delete_key(&key, &context).await;
+        assert_eq!(refused, Err(Error::ReadOnly));
+        driver.delete_key(&key, &context).await.unwrap();
+        let gone = driver.delete_key(&key, &context).await;
+        assert_eq!(gone, Err(Error::RowMismatch));
         redis::cmd("FLUSHDB")
             .query_async::<()>(&mut connection)
             .await

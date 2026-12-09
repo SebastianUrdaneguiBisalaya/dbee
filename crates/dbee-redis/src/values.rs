@@ -2,7 +2,7 @@
 
 use dbee_core::{Error, ExecutionContext, Result, Value};
 use redis::{FromRedisValue, aio::MultiplexedConnection};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::{RedisDriver, driver::connection_error};
@@ -12,8 +12,8 @@ const CHUNK: u64 = 64 * 1024;
 // Bounds the work of one page of a hash or set.
 const MAX_ROUNDS: u32 = 100;
 
-/// A field of a hash.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+/// A field of a hash or of a stream entry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct HashEntry {
     /// Field name.
     pub field: Value,
@@ -28,6 +28,15 @@ pub struct ScoredMember {
     pub member: Value,
     /// Its score, a [`Value::Float`].
     pub score: Value,
+}
+
+/// An entry of a stream.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct StreamEntry {
+    /// ID given by the server, such as `1700000000000-0`.
+    pub id: String,
+    /// Its fields, in order.
+    pub fields: Vec<HashEntry>,
 }
 
 /// Part of a value. Binary data is [`Value::Bytes`], the rest [`Value::Text`].
@@ -58,6 +67,11 @@ pub enum Content {
     SortedSet {
         /// This page.
         members: Vec<ScoredMember>,
+    },
+    /// Entries of a stream, newest first.
+    Stream {
+        /// This page.
+        entries: Vec<StreamEntry>,
     },
 }
 
@@ -92,10 +106,6 @@ impl RedisDriver {
         context: &ExecutionContext,
     ) -> Result<Option<ValuePage>> {
         let key = bytes(key)?;
-        let cursor = match cursor {
-            None => 0,
-            Some(text) => text.parse().map_err(|_| invalid("invalid cursor"))?,
-        };
         let mut reader = Reader {
             connection: self.connection().await?,
             key,
@@ -112,6 +122,23 @@ pub(crate) fn bytes(value: &Value) -> Result<&[u8]> {
         Value::Bytes(bytes) => Ok(bytes),
         _ => Err(invalid("keys and values are text or bytes")),
     }
+}
+
+// Redis answers fields and values one after the other.
+fn pairs(found: Vec<Vec<u8>>) -> Vec<HashEntry> {
+    let mut found = found.into_iter();
+    std::iter::from_fn(|| {
+        Some(HashEntry {
+            field: data(found.next()?),
+            value: data(found.next()?),
+        })
+    })
+    .collect()
+}
+
+pub(crate) fn is_entry_id(text: &str) -> bool {
+    text.split_once('-')
+        .is_some_and(|(time, order)| time.parse::<u64>().is_ok() && order.parse::<u64>().is_ok())
 }
 
 fn data(bytes: Vec<u8>) -> Value {
@@ -136,8 +163,16 @@ impl Reader<'_> {
             .map_err(connection_error)
     }
 
-    async fn page(&mut self, cursor: u64, limit: u32) -> Result<Option<ValuePage>> {
+    async fn page(&mut self, cursor: Option<&str>, limit: u32) -> Result<Option<ValuePage>> {
         let kind: String = self.ask("TYPE", &[]).await?;
+        // A stream is paged by entry ID, the rest by a number.
+        if kind == "stream" {
+            return self.stream(cursor, limit).await.map(Some);
+        }
+        let cursor: u64 = match cursor {
+            None => 0,
+            Some(text) => text.parse().map_err(|_| invalid("invalid cursor"))?,
+        };
         let (content, length, next) = match kind.as_str() {
             "none" => return Ok(None),
             "string" => self.string(cursor).await?,
@@ -174,14 +209,7 @@ impl Reader<'_> {
             "hash" => {
                 let length = self.ask("HLEN", &[]).await?;
                 let (found, next) = self.scan("HSCAN", cursor, limit, 2).await?;
-                let mut found = found.into_iter();
-                let entries = std::iter::from_fn(|| {
-                    Some(HashEntry {
-                        field: data(found.next()?),
-                        value: data(found.next()?),
-                    })
-                })
-                .collect();
+                let entries = pairs(found);
                 (Content::Hash { entries }, length, next)
             }
             "set" => {
@@ -197,6 +225,40 @@ impl Reader<'_> {
             length,
             cursor: next.map(|next| next.to_string()),
         }))
+    }
+
+    async fn stream(&mut self, cursor: Option<&str>, limit: u32) -> Result<ValuePage> {
+        // `(` excludes the last entry already read.
+        let end = match cursor {
+            None => "+".to_owned(),
+            Some(id) if is_entry_id(id) => format!("({id}"),
+            Some(_) => return Err(invalid("invalid cursor")),
+        };
+        let length = self.ask("XLEN", &[]).await?;
+        let found: Vec<(String, Vec<Vec<u8>>)> = redis::cmd("XREVRANGE")
+            .arg(self.key)
+            .arg(end)
+            .arg("-")
+            .arg("COUNT")
+            .arg(limit)
+            .query_async(&mut self.connection)
+            .await
+            .map_err(connection_error)?;
+        let next = (found.len() == limit as usize)
+            .then(|| found.last().map(|(id, _)| id.clone()))
+            .flatten();
+        let entries = found
+            .into_iter()
+            .map(|(id, fields)| StreamEntry {
+                id,
+                fields: pairs(fields),
+            })
+            .collect();
+        Ok(ValuePage {
+            content: Content::Stream { entries },
+            length,
+            cursor: next,
+        })
     }
 
     async fn string(&mut self, offset: u64) -> Result<(Content, u64, Option<u64>)> {

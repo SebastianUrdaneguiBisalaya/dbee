@@ -103,6 +103,7 @@ export function Sidebar() {
           id={connection.id}
           session={link.session}
           database={connection.params.database}
+          editable={!connection.readOnly}
         />
       )}
       {connection && link?.status === "connected" && kind !== "redis" && (
