@@ -61,7 +61,7 @@ Progress is tracked in the [backend roadmap](https://github.com/SebastianUrdaneg
 
 ## Performance
 
-Installer sizes of v0.3.0:
+Installer sizes of v0.3.1:
 
 | Installer | Size |
 |---|---|
