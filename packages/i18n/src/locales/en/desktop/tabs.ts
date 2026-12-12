@@ -9,6 +9,10 @@ export const tabs = {
     unsaved: "has unsaved changes",
     close: (name: string) => `Close ${name}`,
   },
+  failure: {
+    title: "This view could not be shown",
+    description: "The rest of the app still works.",
+  },
   view: {
     label: "View",
     data: "Data",
