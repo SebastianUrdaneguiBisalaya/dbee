@@ -42,6 +42,16 @@ export const tabs: Messages["desktop"]["tabs"] = {
     preview: "Ver SQL",
     discard: "Descartar",
     commit: "Confirmar",
+    rows: {
+      insert: (count, formatted) =>
+        `${formatted} ${count === 1 ? "fila se insertará" : "filas se insertarán"}`,
+      update: (count, formatted) =>
+        `${formatted} ${count === 1 ? "fila se actualizará" : "filas se actualizarán"}`,
+      delete: (count, formatted) =>
+        `${formatted} ${count === 1 ? "fila se eliminará" : "filas se eliminarán"}`,
+    },
+    oneRow:
+      "Cada actualización o eliminación debe afectar exactamente una fila. Si no, no se aplica nada.",
   },
   discard: {
     title: "¿Descartar el trabajo sin guardar?",
