@@ -925,7 +925,7 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
 name = "dbee-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -938,7 +938,7 @@ dependencies = [
 
 [[package]]
 name = "dbee-desktop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dbee-core",
  "dbee-postgres",
@@ -958,7 +958,7 @@ dependencies = [
 
 [[package]]
 name = "dbee-postgres"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "dbee-core",
@@ -973,7 +973,7 @@ dependencies = [
 
 [[package]]
 name = "dbee-redis"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "dbee-core",
@@ -989,7 +989,7 @@ dependencies = [
 
 [[package]]
 name = "dbee-sqlite"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "dbee-core",
@@ -999,7 +999,7 @@ dependencies = [
 
 [[package]]
 name = "dbee-ssh"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "dbee-core",
@@ -1012,7 +1012,7 @@ dependencies = [
 
 [[package]]
 name = "dbee-storage"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "apple-native-keyring-store",
  "dbee-core",
