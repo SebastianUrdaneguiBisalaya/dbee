@@ -40,6 +40,15 @@ export const tabs = {
     preview: "Preview SQL",
     discard: "Discard",
     commit: "Commit",
+    rows: {
+      insert: (count: number, formatted: string) =>
+        `${formatted} ${count === 1 ? "row" : "rows"} will be inserted`,
+      update: (count: number, formatted: string) =>
+        `${formatted} ${count === 1 ? "row" : "rows"} will be updated`,
+      delete: (count: number, formatted: string) =>
+        `${formatted} ${count === 1 ? "row" : "rows"} will be deleted`,
+    },
+    oneRow: "Each update or delete must affect exactly one row. Otherwise, nothing is applied.",
   },
   discard: {
     title: "Discard unsaved work?",
