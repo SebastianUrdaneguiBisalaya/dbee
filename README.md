@@ -61,14 +61,14 @@ Progress is tracked in the [backend roadmap](https://github.com/SebastianUrdaneg
 
 ## Performance
 
-Installer sizes of v0.2.0:
+Installer sizes of v0.3.0:
 
 | Installer | Size |
 |---|---|
 | macOS Apple Silicon (`.dmg`) | 5.7 MB |
 | macOS Intel (`.dmg`) | 6.2 MB |
 | Windows (`.exe`) | 4.2 MB |
-| Linux (`.deb`) | 5.9 MB |
+| Linux (`.deb`) | 6.0 MB |
 | Linux (`.AppImage`) | 84.1 MB |
 
 The AppImage is the exception to the 20 MB target: it bundles the WebKitGTK libraries that the `.deb` takes from the system.
