@@ -65,6 +65,18 @@ impl Worker {
         context: &ExecutionContext,
         operation: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
     ) -> Result<T> {
+        self.run_interruptible(context, |_| true, operation).await
+    }
+
+    /// Like [`Worker::run`], but `operation` is only interrupted if
+    /// `interruptible` allows it. Otherwise the caller still gets its answer in
+    /// time, while the connection stays busy until `operation` ends.
+    pub(crate) async fn run_interruptible<T: Send + 'static>(
+        &self,
+        context: &ExecutionContext,
+        interruptible: impl FnOnce(&Connection) -> bool + Send + 'static,
+        operation: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<T> {
         let (reply, outcome) = oneshot::channel();
         let token = context.cancellation.clone();
         let deadline = Instant::now().checked_add(context.timeout);
@@ -78,8 +90,9 @@ impl Worker {
             let result = if stop() {
                 Err(stopped(token.is_cancelled()))
             } else {
+                let stop = interruptible(connection).then_some(stop);
                 connection
-                    .progress_handler(CHECK_EVERY, Some(stop))
+                    .progress_handler(CHECK_EVERY, stop)
                     .and_then(|()| operation(connection))
                     .map_err(|error| match error.sqlite_error_code() {
                         Some(ErrorCode::OperationInterrupted) => stopped(token.is_cancelled()),

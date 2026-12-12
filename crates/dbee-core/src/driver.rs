@@ -224,6 +224,27 @@ pub trait SqlDriver: Driver {
         context: &ExecutionContext,
     ) -> Result<ResultPage>;
 
+    /// Executes an `UPDATE` or `DELETE` and keeps its changes only if it
+    /// affects `expected` rows; the result tells how many it did. With `None`
+    /// nothing is kept, which tells how many rows it would affect. Inside an
+    /// open transaction only this statement is undone.
+    ///
+    /// Undoing does not reach what a trigger did outside the database, nor
+    /// PostgreSQL sequences.
+    ///
+    /// # Errors
+    ///
+    /// See [`SqlDriver::execute`]; also fails on a read-only connection.
+    /// Nothing is kept then.
+    async fn execute_expecting(
+        &self,
+        sql: &str,
+        params: &[Value],
+        page: PageRequest,
+        expected: Option<u64>,
+        context: &ExecutionContext,
+    ) -> Result<ResultPage>;
+
     /// Asks the database whether a transaction is open, including one started
     /// by typing `BEGIN`.
     ///

@@ -70,6 +70,35 @@ pub(crate) fn execute(
     Ok(result)
 }
 
+/// Executes a write as [`execute`] does, and undoes it unless it affects
+/// `expected` rows.
+pub(crate) fn execute_expecting(
+    connection: &Connection,
+    sql: &str,
+    params: &[Value],
+    page: PageRequest,
+    expected: Option<u64>,
+) -> rusqlite::Result<ResultPage> {
+    // A savepoint is a transaction of its own, or part of the open one.
+    connection.execute_batch("SAVEPOINT dbee_expected")?;
+    let outcome = execute(connection, sql, params, page).and_then(|result| {
+        let keep = expected.is_some() && result.rows_affected == expected;
+        if keep {
+            // A deferred constraint is only checked here.
+            connection.execute_batch("RELEASE dbee_expected")?;
+        }
+        Ok((result, keep))
+    });
+    if let Ok((result, true)) = outcome {
+        return Ok(result);
+    }
+    let undone = connection.execute_batch("ROLLBACK TO dbee_expected; RELEASE dbee_expected");
+    // After an error, SQLite may already have rolled everything back.
+    let (result, _) = outcome?;
+    undone?;
+    Ok(result)
+}
+
 /// Runs a generated query that asks for one row more than `page` holds.
 pub(crate) fn select(
     connection: &Connection,

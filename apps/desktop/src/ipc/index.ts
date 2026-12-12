@@ -119,7 +119,10 @@ const stream = async (
   await done;
 };
 
-/** Rejects with `unconfirmed` until a destructive statement is sent as `confirmed`. */
+/**
+ * Rejects with `unconfirmed` until a destructive statement is sent as
+ * `confirmed`, and again if it no longer affects `expectedRows`.
+ */
 export const execute = (
   args: Call & {
     sql: string;
@@ -127,6 +130,8 @@ export const execute = (
     parameters: Record<string, string>;
     page: PageRequest;
     confirmed: boolean;
+    /** The number the user confirmed; null if it was not known. */
+    expectedRows: number | null;
     /** Null keeps the timeout of the connection; 0 removes the limit. */
     timeoutSeconds: number | null;
   },

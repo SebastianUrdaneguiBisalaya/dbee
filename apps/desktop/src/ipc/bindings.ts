@@ -237,7 +237,11 @@ message: string, } | { "kind": "rowMismatch" } | { "kind": "readOnly" } | { "kin
 /**
  * What it would destroy.
  */
-reason: Destructive, } | { "kind": "cancelled" } | { "kind": "timeout" };
+reason: Destructive, 
+/**
+ * Rows it would update or delete, or `None` if that is not known.
+ */
+rows: number | null, } | { "kind": "cancelled" } | { "kind": "timeout" };
 
 export type Value = { "type": "null" } | { "type": "bool", "value": boolean } | { "type": "int", "value": string } | { "type": "float", "value": number | string } | { "type": "decimal", "value": string } | { "type": "text", "value": string } | { "type": "bytes", "value": Array<number> } | { "type": "json", "value": string } | { "type": "temporal", "value": string } | { "type": "other", "value": string };
 
@@ -646,7 +650,7 @@ functions: Array<MetadataFunction>,
  */
 truncated: boolean, };
 
-export type Destructive = "delete" | "drop" | "truncate" | "updateAll" | "alterDrop" | "replace" | "script" | "server";
+export type Destructive = "delete" | "drop" | "truncate" | "update" | "updateAll" | "alterDrop" | "replace" | "script" | "server";
 
 export type TransactionState = "idle" | "active" | "failed";
 

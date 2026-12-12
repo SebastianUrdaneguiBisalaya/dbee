@@ -233,6 +233,27 @@ impl SqlDriver for SqliteDriver {
             })
             .await
     }
+
+    async fn execute_expecting(
+        &self,
+        sql: &str,
+        params: &[Value],
+        page: PageRequest,
+        expected: Option<u64>,
+        context: &ExecutionContext,
+    ) -> Result<ResultPage> {
+        let sql = sql.to_owned();
+        let params = params.to_vec();
+        // Interrupting a write makes SQLite roll back the whole transaction.
+        // Only counting must never lose what the user did in it.
+        let interruptible =
+            move |connection: &Connection| expected.is_some() || connection.is_autocommit();
+        self.worker
+            .run_interruptible(context, interruptible, move |connection| {
+                execute::execute_expecting(connection, &sql, &params, page, expected)
+            })
+            .await
+    }
 }
 
 #[cfg(test)]
@@ -713,6 +734,97 @@ mod tests {
 
         let ddl = run(&driver, "CREATE TABLE u (n)", page).await;
         assert_eq!(ddl.rows_affected, Some(0));
+    }
+
+    #[tokio::test]
+    async fn a_write_is_kept_only_if_it_affects_the_expected_rows() {
+        let driver = driver(
+            "CREATE TABLE t (n INTEGER);
+             CREATE TABLE log (n INTEGER);
+             CREATE TRIGGER logged AFTER DELETE ON t BEGIN INSERT INTO log VALUES (old.n); END;
+             INSERT INTO t VALUES (1), (2), (3);",
+        );
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        let delete = async |expected| {
+            driver
+                .execute_expecting(
+                    "DELETE FROM t WHERE n > ?1",
+                    &[Value::Int(1)],
+                    page,
+                    expected,
+                    &context,
+                )
+                .await
+                .unwrap()
+                .rows_affected
+        };
+        let left = async || {
+            let sql = "SELECT (SELECT count(*) FROM t), (SELECT count(*) FROM log)";
+            run(&driver, sql, page).await.rows.remove(0)
+        };
+        let state = async || driver.transaction_state(&context).await.unwrap();
+
+        for expected in [None, Some(1)] {
+            assert_eq!(delete(expected).await, Some(2));
+            assert_eq!(left().await, [Value::Int(3), Value::Int(0)]);
+            assert_eq!(state().await, TransactionState::Idle);
+        }
+
+        // Only the statement is undone, not what the transaction had done.
+        driver.begin(&context).await.unwrap();
+        run(&driver, "INSERT INTO t VALUES (4)", page).await;
+        assert_eq!(delete(None).await, Some(3));
+        assert_eq!(left().await, [Value::Int(4), Value::Int(0)]);
+        assert_eq!(state().await, TransactionState::Active);
+        assert_eq!(delete(Some(3)).await, Some(3));
+        assert_eq!(state().await, TransactionState::Active);
+        driver.rollback(&context).await.unwrap();
+        assert_eq!(left().await, [Value::Int(3), Value::Int(0)]);
+
+        assert_eq!(delete(Some(2)).await, Some(2));
+        assert_eq!(left().await, [Value::Int(1), Value::Int(2)]);
+        assert_eq!(state().await, TransactionState::Idle);
+    }
+
+    #[tokio::test]
+    async fn counting_that_fails_or_times_out_changes_nothing() {
+        let driver = driver(
+            "CREATE TABLE t (n INTEGER CHECK (n < 5));
+             INSERT INTO t VALUES (1), (2);",
+        );
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        let count = async |sql, context: &ExecutionContext| {
+            driver
+                .execute_expecting(sql, &[], page, None, context)
+                .await
+        };
+        // Takes far longer than the limit, but ends.
+        let slow = "UPDATE t SET n = (
+            WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 1000000)
+            SELECT count(*) FROM c) * 0";
+        let brief = ExecutionContext::with_timeout(Some(std::time::Duration::from_millis(20)));
+
+        assert_eq!(count(slow, &brief).await, Err(Error::Timeout));
+        assert_eq!(
+            driver.transaction_state(&context).await.unwrap(),
+            TransactionState::Idle
+        );
+
+        // Interrupting it would make SQLite drop the row added before.
+        driver.begin(&context).await.unwrap();
+        run(&driver, "INSERT INTO t VALUES (3)", page).await;
+        assert_eq!(count(slow, &brief).await, Err(Error::Timeout));
+        let broken = count("UPDATE t SET n = n + 3", &context).await;
+        assert!(matches!(broken, Err(Error::Query { .. })), "{broken:?}");
+        assert_eq!(
+            driver.transaction_state(&context).await.unwrap(),
+            TransactionState::Active
+        );
+        driver.commit(&context).await.unwrap();
+        let rows = run(&driver, "SELECT n FROM t ORDER BY n", page).await.rows;
+        assert_eq!(rows, [[Value::Int(1)], [Value::Int(2)], [Value::Int(3)]]);
     }
 
     #[tokio::test]
