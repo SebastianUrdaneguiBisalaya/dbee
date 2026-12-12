@@ -11,6 +11,10 @@ export const tabs: Messages["desktop"]["tabs"] = {
     unsaved: "tiene cambios sin guardar",
     close: (name) => `Cerrar ${name}`,
   },
+  failure: {
+    title: "No se pudo mostrar esta vista",
+    description: "El resto de la aplicación sigue funcionando.",
+  },
   view: {
     label: "Vista",
     data: "Datos",

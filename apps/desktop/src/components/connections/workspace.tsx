@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 
 import { TabBar } from "#components/tabs/bar";
+import { ViewBoundary } from "#components/tabs/boundary";
 import { Button } from "@dbee/ui/components/button";
 import {
   Empty,
@@ -43,9 +44,11 @@ export function Workspace() {
 
   if (connection?.params.kind === "redis" && link?.status === "connected") {
     return (
-      <Suspense fallback={<Spinner className="m-3" />}>
-        <RedisView key={connection.id} connection={connection} />
-      </Suspense>
+      <ViewBoundary key={connection.id}>
+        <Suspense fallback={<Spinner className="m-3" />}>
+          <RedisView connection={connection} />
+        </Suspense>
+      </ViewBoundary>
     );
   }
 
@@ -53,13 +56,12 @@ export function Workspace() {
     return (
       <>
         <TabBar connection={connection.id} />
-        <Suspense fallback={<Spinner className="m-3" />}>
-          {tab.diagram ? (
-            <DiagramView key={tab.id} tab={tab} />
-          ) : (
-            <QueryView key={tab.id} tab={tab} editor={tab.editor} />
-          )}
-        </Suspense>
+        {/* The bar stays outside, so a tab that fails can still be closed. */}
+        <ViewBoundary key={tab.id}>
+          <Suspense fallback={<Spinner className="m-3" />}>
+            {tab.diagram ? <DiagramView tab={tab} /> : <QueryView tab={tab} editor={tab.editor} />}
+          </Suspense>
+        </ViewBoundary>
       </>
     );
   }
