@@ -84,7 +84,10 @@ export function Grid({
     overscan: 2,
   });
   // Another page, or a new row, is at the top.
-  useEffect(() => scroller.current?.scrollTo({ top: 0 }), [page, inserts.length]);
+  useEffect(() => {
+    // Nothing is returned: Chromium gives a promise, which React would call to clean up.
+    scroller.current?.scrollTo({ top: 0 });
+  }, [page, inserts.length]);
   const cells = horizontal.getVirtualItems();
 
   return (
