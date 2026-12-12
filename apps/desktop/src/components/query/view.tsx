@@ -70,6 +70,24 @@ type QueryMessages = ReturnType<typeof useMessages>["query"];
 const seconds = (value: number, t: QueryMessages) =>
   value === 0 ? t.noLimit : value % 60 === 0 ? `${value / 60}m` : `${value}s`;
 
+const count = new Intl.NumberFormat();
+
+/** How many rows a statement waiting to be confirmed would affect. */
+function AffectedRows({ confirm }: { confirm: NonNullable<QueryState["confirm"]> }) {
+  const t = useMessages().query;
+  const { reason, rows, changed } = confirm;
+  // Only updates and deletes are counted.
+  if (reason !== "delete" && reason !== "update" && reason !== "updateAll") return null;
+  return (
+    <div className="text-sm">
+      <p className="font-medium">
+        {rows === null ? t.affects.unknown : t.affects.rows(rows, count.format(rows))}
+      </p>
+      {changed && <p className="text-muted-foreground">{t.affects.changed}</p>}
+    </div>
+  );
+}
+
 const limits = [5, 15, 30, 60, 300, 0];
 
 /** How long a statement of the tab may run, the connection's unless changed. */
@@ -385,6 +403,7 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
               <AlertDialogTitle>{q.confirmTitle}</AlertDialogTitle>
             </AlertDialogHeader>
             <AlertDialogDescription>{q.destroys[confirm.reason]}</AlertDialogDescription>
+            <AffectedRows confirm={confirm} />
             <pre className="max-h-40 overflow-auto rounded-lg bg-muted p-2 text-xs whitespace-pre-wrap select-text">
               {confirm.sql}
             </pre>
@@ -392,7 +411,7 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
               <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
-                onClick={() => void run(id, confirm.sql, 0, true, confirm.parameters)}
+                onClick={() => void run(id, confirm.sql, 0, true, confirm.parameters, confirm.rows)}
               >
                 {q.run}
               </AlertDialogAction>

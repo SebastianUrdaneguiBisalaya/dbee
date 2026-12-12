@@ -735,6 +735,38 @@ impl SqlDriver for PostgresDriver {
             self.run_statement(&guard, sql, params, page, context).await
         }
     }
+
+    async fn execute_expecting(
+        &self,
+        sql: &str,
+        params: &[Value],
+        page: PageRequest,
+        expected: Option<u64>,
+        context: &ExecutionContext,
+    ) -> Result<ResultPage> {
+        if self.read_only {
+            return Err(Error::ReadOnly);
+        }
+        let guard = self.client(context).await?;
+        let client = open(&guard)?;
+        // Not cancellable: stopping halfway could leave a transaction open.
+        let setup = ExecutionContext::default();
+        let scope = self
+            .supervise(&guard, &setup, execute::begin(client))
+            .await?;
+        let outcome = self.run_statement(&guard, sql, params, page, context).await;
+        let keep = expected.is_some()
+            && matches!(&outcome, Ok(result) if result.rows_affected == expected);
+        let mut ended = changes::end(client, scope, keep).await;
+        // A late cancellation can hit the clean-up instead of the statement.
+        if ended.is_err() && !keep {
+            ended = changes::end(client, scope, false).await;
+        }
+        let result = outcome?;
+        // A deferred constraint is only checked here.
+        ended.map_err(query_error)?;
+        Ok(result)
+    }
 }
 
 impl PostgresDriver {
@@ -1303,6 +1335,68 @@ mod tests {
         let with = "WITH added AS (INSERT INTO t VALUES (4) RETURNING n) SELECT n FROM added";
         assert_eq!(int(&run(&driver, with, one).await), 4);
         assert_eq!(int(&run(&driver, "SELECT count(*) FROM t", one).await), 4);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn a_write_is_kept_only_if_it_affects_the_expected_rows() {
+        let driver = session().await;
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        run(&driver, "CREATE TEMP TABLE t (n int CHECK (n < 5))", page).await;
+        run(&driver, "INSERT INTO t VALUES (1), (2), (3)", page).await;
+        let with = "WITH big AS (SELECT n FROM t WHERE n > $1::int) \
+                    DELETE FROM t USING big WHERE t.n = big.n";
+        let delete = async |sql, expected| {
+            driver
+                .execute_expecting(sql, &[Value::Int(1)], page, expected, &context)
+                .await
+                .unwrap()
+                .rows_affected
+        };
+        let left = async || int(&run(&driver, "SELECT count(*) FROM t", page).await);
+        let state = async || driver.transaction_state(&context).await.unwrap();
+
+        for sql in ["DELETE FROM t WHERE n > $1", with] {
+            for expected in [None, Some(1)] {
+                assert_eq!(delete(sql, expected).await, Some(2), "{sql}");
+                assert_eq!(left().await, 3);
+                assert_eq!(state().await, TransactionState::Idle);
+            }
+        }
+        // Rows returned by the statement do not hide the number.
+        let returning = "WITH a AS (SELECT 1) DELETE FROM t RETURNING n";
+        let counted = driver
+            .execute_expecting(returning, &[], PageRequest::new(0, 1), None, &context)
+            .await
+            .unwrap();
+        assert_eq!(counted.rows_affected, Some(3));
+        assert_eq!(left().await, 3);
+
+        // Neither counting, failing nor timing out ends the user's transaction.
+        driver.begin(&context).await.unwrap();
+        run(&driver, "INSERT INTO t VALUES (4)", page).await;
+        assert_eq!(delete(with, None).await, Some(3));
+        let brief = ExecutionContext::with_timeout(Some(std::time::Duration::from_millis(200)));
+        for (sql, context) in [
+            ("UPDATE t SET n = n + 3", &context),
+            ("DELETE FROM t WHERE pg_sleep(60) IS NULL", &brief),
+        ] {
+            let failed = driver
+                .execute_expecting(sql, &[], page, None, context)
+                .await;
+            assert!(failed.is_err(), "{sql}");
+            assert_eq!(state().await, TransactionState::Active, "{sql}");
+        }
+        assert_eq!(left().await, 4);
+        assert_eq!(delete(with, Some(3)).await, Some(3));
+        assert_eq!(left().await, 1);
+        driver.rollback(&context).await.unwrap();
+
+        assert_eq!(delete(with, Some(2)).await, Some(2));
+        assert_eq!(left().await, 1);
+        assert_eq!(state().await, TransactionState::Idle);
+        driver.close().await.unwrap();
     }
 
     #[tokio::test]

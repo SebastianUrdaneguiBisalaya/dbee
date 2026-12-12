@@ -38,10 +38,17 @@ export const query = {
     delete: "It removes rows.",
     drop: "It removes a table or another object.",
     truncate: "It empties a table.",
+    update: "It updates the rows that match its WHERE.",
     updateAll: "It updates every row, because it has no WHERE.",
     alterDrop: "It removes part of an object.",
     replace: "It replaces existing rows.",
     script: "It has several statements, which are not checked one by one.",
     server: "It affects the server.",
+  },
+  affects: {
+    rows: (count: number, formatted: string) =>
+      `It will affect ${formatted} ${count === 1 ? "row" : "rows"}.`,
+    unknown: "The number of rows it will affect could not be obtained.",
+    changed: "The number changed since you were asked, so nothing was applied.",
   },
 };

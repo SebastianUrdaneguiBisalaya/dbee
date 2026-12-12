@@ -12,7 +12,7 @@ use crate::{session::record, state::AppState};
 fn confirmed_command(line: &str, confirmed: bool) -> Result<Command> {
     let command = Command::parse(line)?;
     match command.destructive() {
-        Some(reason) if !confirmed => Err(Error::Unconfirmed { reason }),
+        Some(reason) if !confirmed => Err(Error::Unconfirmed { reason, rows: None }),
         _ => Ok(command),
     }
 }
@@ -163,7 +163,8 @@ mod tests {
         assert_eq!(
             confirmed_command("FLUSHALL", false),
             Err(Error::Unconfirmed {
-                reason: Destructive::Truncate
+                reason: Destructive::Truncate,
+                rows: None,
             })
         );
         assert!(confirmed_command("FLUSHALL", true).is_ok());

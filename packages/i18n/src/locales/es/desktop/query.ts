@@ -40,10 +40,16 @@ export const query: Messages["desktop"]["query"] = {
     delete: "Elimina filas.",
     drop: "Elimina una tabla u otro objeto.",
     truncate: "Vacía una tabla.",
+    update: "Actualiza las filas que cumplen su WHERE.",
     updateAll: "Actualiza todas las filas, porque no tiene WHERE.",
     alterDrop: "Elimina parte de un objeto.",
     replace: "Reemplaza filas existentes.",
     script: "Tiene varias sentencias, que no se revisan una a una.",
     server: "Afecta al servidor.",
+  },
+  affects: {
+    rows: (count, formatted) => `Afectará ${formatted} ${count === 1 ? "fila" : "filas"}.`,
+    unknown: "No se pudo obtener el número de filas que afectará.",
+    changed: "El número cambió desde que se te preguntó, así que no se aplicó nada.",
   },
 };

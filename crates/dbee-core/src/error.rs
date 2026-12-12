@@ -82,6 +82,8 @@ pub enum Error {
     Unconfirmed {
         /// What it would destroy.
         reason: Destructive,
+        /// Rows it would update or delete, or `None` if that is not known.
+        rows: Option<u64>,
     },
     /// The user cancelled the operation.
     #[error("operation cancelled")]

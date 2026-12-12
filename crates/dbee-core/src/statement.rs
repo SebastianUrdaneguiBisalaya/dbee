@@ -18,6 +18,8 @@ pub enum Destructive {
     Drop,
     /// Empties a table.
     Truncate,
+    /// Changes the rows that match a `WHERE`.
+    Update,
     /// An update without `WHERE`, which rewrites every row.
     UpdateAll,
     /// Removes a column, constraint or other part of an object.
@@ -58,6 +60,46 @@ impl SqlDialect {
     pub fn destructive(self, sql: &str) -> Option<Destructive> {
         classify(&tokens(self, sql))
     }
+
+    /// Whether the number of rows the database reports for `sql` is exactly
+    /// what it updates or deletes. It is not for an `EXPLAIN`, a `MERGE` or
+    /// changes inside a `WITH`.
+    pub fn counts_changes(self, sql: &str) -> bool {
+        counts_changes(&tokens(self, sql))
+    }
+}
+
+fn counts_changes(tokens: &[Token]) -> bool {
+    let Some(first) = tokens.first() else {
+        return false;
+    };
+    if is(first, "update") || is(first, "delete") {
+        return true;
+    }
+    if !is(first, "with") {
+        return false;
+    }
+    let mut depth = 0_usize;
+    let mut counts = false;
+    for (index, token) in tokens.iter().enumerate() {
+        match token {
+            Token::Open => depth += 1,
+            Token::Close => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        // A statement starts inside a query or after the last one.
+        let starts = matches!(token, Token::Open | Token::Close);
+        let Some(next) = tokens.get(index + 1).filter(|_| starts) else {
+            continue;
+        };
+        let changes = ["update", "delete"].iter().any(|word| is(next, word));
+        if depth == 0 {
+            counts |= changes;
+        } else if changes || is(next, "insert") || is(next, "merge") {
+            return false;
+        }
+    }
+    counts
 }
 
 fn classify(tokens: &[Token]) -> Option<Destructive> {
@@ -90,7 +132,8 @@ fn change(tokens: &[Token]) -> Option<Destructive> {
     match tokens.first()? {
         Token::Word(word) => match word.as_str() {
             "delete" if second("from") => Some(Destructive::Delete),
-            "update" if !filtered(tokens) => Some(Destructive::UpdateAll),
+            "update" if filtered(tokens) => Some(Destructive::Update),
+            "update" => Some(Destructive::UpdateAll),
             "replace" if second("into") => Some(Destructive::Replace),
             "insert" if second("or") && tokens.get(2).is_some_and(|t| is(t, "replace")) => {
                 Some(Destructive::Replace)
@@ -232,7 +275,7 @@ pub(crate) fn after_dollar_quote(sql: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::Destructive::{self, AlterDrop, Delete, Drop, Replace, Truncate, UpdateAll};
+    use super::Destructive::{self, AlterDrop, Delete, Drop, Replace, Truncate, Update, UpdateAll};
     use crate::SqlDialect::{Postgres, Sqlite};
 
     #[test]
@@ -241,6 +284,8 @@ mod tests {
             ("delete from t where id = 1", Delete),
             ("  -- why\n /* a /* b */ c */ DROP TABLE t", Drop),
             ("TRUNCATE t", Truncate),
+            ("update t set a = 1 where id = 2", Update),
+            ("with a as (select 1) update t set a = 1 where b", Update),
             ("update t set a = 1", UpdateAll),
             ("update t set a = (select b from u where true)", UpdateAll),
             ("alter table t drop column a", AlterDrop),
@@ -269,7 +314,6 @@ mod tests {
             "select 'drop table t', \"delete\" from t",
             "select $x$ ; delete from t $x$, E'it\\'s; drop'",
             "select * from t for update",
-            "update t set a = 1 where id = 2",
             "insert into t values (1) on conflict (id) do update set a = 1",
             "create table c (p int references p on delete cascade)",
             "explain delete from t",
@@ -280,6 +324,30 @@ mod tests {
             assert_eq!(Postgres.destructive(sql), None, "{sql}");
         }
         assert_eq!(Sqlite.destructive("select [drop], `delete` from t"), None);
+    }
+
+    #[test]
+    fn counts_only_what_the_database_reports_exactly() {
+        for sql in [
+            "update t set a = 1",
+            "/* why */ delete from t where id in (select id from u)",
+            "with a as (select 1), b (x) as (select 2) delete from t where id = 1",
+            "with a as (select 1) update t set a = 1",
+        ] {
+            assert!(Postgres.counts_changes(sql), "{sql}");
+        }
+        for sql in [
+            "explain analyze delete from t",
+            "merge into t using u on true when matched then delete",
+            "with gone as (delete from t returning *) select 1",
+            "with gone as (delete from t returning *) delete from u",
+            "with new as (insert into t values (1) returning *) update u set a = 1",
+            "with a as (select 1) select * from a",
+            "truncate t",
+            "",
+        ] {
+            assert!(!Postgres.counts_changes(sql), "{sql}");
+        }
     }
 
     #[test]

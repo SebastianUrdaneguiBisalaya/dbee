@@ -85,7 +85,15 @@ export type QueryState = {
   rowsAffected: number | null;
   transaction: TransactionState;
   /** A destructive statement waiting to be confirmed. */
-  confirm: { sql: string; reason: Destructive; parameters: Parameters } | null;
+  confirm: {
+    sql: string;
+    reason: Destructive;
+    parameters: Parameters;
+    /** Rows it would update or delete, or null if that is not known. */
+    rows: number | null;
+    /** Whether it was confirmed for another number of rows, so it was undone. */
+    changed: boolean;
+  } | null;
   /** The values last given to named parameters such as `:email`, by name. */
   values: Parameters;
   /** Grows when the names of the database may have changed. */
@@ -144,6 +152,8 @@ type State = {
     offset: number,
     confirmed: boolean,
     parameters?: Parameters,
+    /** The rows it was confirmed for, if they were known. */
+    expectedRows?: number | null,
   ) => Promise<void>;
   dismiss: (id: string) => void;
   transact: (id: string, action: "begin" | "commit" | "rollback") => Promise<void>;
@@ -412,7 +422,7 @@ export const useTabs = create<State>()((set, get) => {
 
     arrange: (id, change) => edit(id, change),
 
-    run: async (id, sql, offset, confirmed, parameters = {}) => {
+    run: async (id, sql, offset, confirmed, parameters = {}, expectedRows = null) => {
       const tab = find(id);
       // The rows of a statement would replace those the changes refer to.
       if (!tab || tab.loading || refuse(tab)) return;
@@ -437,6 +447,7 @@ export const useTabs = create<State>()((set, get) => {
             parameters,
             page: { offset, limit: PAGE_SIZE },
             confirmed,
+            expectedRows,
             timeoutSeconds: tab.editor.timeout,
           },
           (event) => {
@@ -460,7 +471,10 @@ export const useTabs = create<State>()((set, get) => {
         if (page.columns.length === 0) schemaMayHaveChanged(tab.connection);
       } catch (error) {
         if (isDbError(error) && error.kind === "unconfirmed") {
-          edit(id, { confirm: { sql, reason: error.reason, parameters } });
+          const { reason, rows } = error;
+          edit(id, {
+            confirm: { sql, reason, parameters, rows, changed: expectedRows !== null },
+          });
         } else {
           // Older results must not pass for those of this statement.
           patch(id, { page: null, error: errorMessage(error) });

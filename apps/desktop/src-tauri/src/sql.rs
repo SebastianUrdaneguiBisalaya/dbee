@@ -25,24 +25,61 @@ use crate::{
 // Rows per channel message, so a large page does not freeze the interface.
 const CHUNK: usize = 500;
 
+// Longest wait for the rows a statement would affect. Its locks are held
+// meanwhile, and the user can decide without the number.
+const COUNT_TIMEOUT: Duration = Duration::from_secs(5);
+
 impl Session {
     // Refuses a destructive statement that the user has not confirmed, and
-    // sends the values of its named parameters apart from it.
+    // sends the values of its named parameters apart from it. An update or
+    // delete confirmed for `expected_rows` is undone and asked about again if
+    // it affects another number.
     async fn execute(
         &self,
         sql: &str,
         parameters: &BTreeMap<String, String>,
         page: PageRequest,
         confirmed: bool,
+        expected_rows: Option<u64>,
         context: &ExecutionContext,
     ) -> Result<ResultPage> {
         let driver = self.database.sql()?;
         let dialect = driver.dialect();
-        if let (Some(reason), false) = (dialect.destructive(sql), confirmed) {
-            return Err(Error::Unconfirmed { reason });
-        }
         let (bound, params) = dialect.bind_parameters(sql, parameters)?;
-        driver.execute(&bound, &params, page, context).await
+        let Some(reason) = dialect.destructive(sql) else {
+            return driver.execute(&bound, &params, page, context).await;
+        };
+        let countable = dialect.counts_changes(sql);
+        if !confirmed {
+            let mut rows = None;
+            if countable {
+                let brief = ExecutionContext {
+                    cancellation: context.cancellation.clone(),
+                    timeout: context.timeout.min(COUNT_TIMEOUT),
+                };
+                let counted = driver
+                    .execute_expecting(&bound, &params, page, None, &brief)
+                    .await;
+                rows = match counted {
+                    Ok(result) => result.rows_affected,
+                    Err(Error::Timeout) => None,
+                    // It would fail the same way once confirmed.
+                    Err(error) => return Err(error),
+                };
+            }
+            return Err(Error::Unconfirmed { reason, rows });
+        }
+        if !countable || expected_rows.is_none() {
+            return driver.execute(&bound, &params, page, context).await;
+        }
+        let result = driver
+            .execute_expecting(&bound, &params, page, expected_rows, context)
+            .await?;
+        if result.rows_affected != expected_rows {
+            let rows = result.rows_affected;
+            return Err(Error::Unconfirmed { reason, rows });
+        }
+        Ok(result)
     }
 }
 
@@ -134,6 +171,7 @@ pub(crate) async fn execute(
     parameters: BTreeMap<String, String>,
     page: PageRequest,
     confirmed: bool,
+    expected_rows: Option<u64>,
     timeout_seconds: Option<u32>,
     on_result: Channel<ResultEvent>,
 ) -> Result<()> {
@@ -142,10 +180,17 @@ pub(crate) async fn execute(
     let started = Instant::now();
     // History keeps the names, never the values.
     let outcome = session
-        .execute(&sql, &parameters, page, confirmed, &running.context)
+        .execute(
+            &sql,
+            &parameters,
+            page,
+            confirmed,
+            expected_rows,
+            &running.context,
+        )
         .await;
     // Later pages repeat a statement already recorded, and an unconfirmed one
-    // never ran.
+    // was not applied.
     if page.offset() == 0 && !matches!(outcome, Err(Error::Unconfirmed { .. })) {
         record(&state, &session, sql, started, outcome.is_ok()).await;
     }
@@ -507,17 +552,41 @@ mod tests {
             metadata: MetadataCache::default(),
         };
         let none = std::collections::BTreeMap::new();
-        let run = |sql, confirmed| {
-            session.execute(sql, &none, PageRequest::default(), confirmed, &context)
-        };
+        let page = PageRequest::default();
+        let expect =
+            |sql, expected| session.execute(sql, &none, page, true, Some(expected), &context);
+        let run = |sql, confirmed| session.execute(sql, &none, page, confirmed, None, &context);
         run("CREATE TABLE t (a)", false).await.unwrap();
         assert_eq!(
             run("DROP TABLE t", false).await,
             Err(Error::Unconfirmed {
-                reason: Destructive::Drop
+                reason: Destructive::Drop,
+                rows: None,
             })
         );
         run("SELECT a FROM t", false).await.unwrap();
+
+        run("INSERT INTO t VALUES (1), (2), (3)", false)
+            .await
+            .unwrap();
+        let update = "UPDATE t SET a = 9 WHERE a > 1";
+        let asks = |rows| {
+            Err(Error::Unconfirmed {
+                reason: Destructive::Update,
+                rows: Some(rows),
+            })
+        };
+        assert_eq!(run(update, false).await, asks(2));
+        // Another row matches by the time the user confirms.
+        run("INSERT INTO t VALUES (4)", false).await.unwrap();
+        assert_eq!(expect(update, 2).await, asks(3));
+        let nines = "SELECT count(*) FROM t WHERE a = 9";
+        let count = run(nines, false).await.unwrap();
+        assert_eq!(count.rows, [[Value::Int(0)]]);
+        assert_eq!(expect(update, 3).await.unwrap().rows_affected, Some(3));
+        let count = run(nines, false).await.unwrap();
+        assert_eq!(count.rows, [[Value::Int(3)]]);
+
         run("DROP TABLE t", true).await.unwrap();
         session.database.driver().close().await.unwrap();
         std::fs::remove_file(path).unwrap();
