@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { ConnectionMark } from "#components/connections/mark";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -75,6 +76,7 @@ export function RedisConsole({ id, browser }: { id: ConnectionId; browser: Brows
             <AlertDialogHeader>
               <AlertDialogTitle>{c.confirmTitle}</AlertDialogTitle>
             </AlertDialogHeader>
+            <ConnectionMark id={id} />
             <AlertDialogDescription>{c.confirmBody}</AlertDialogDescription>
             <pre className="max-h-40 overflow-auto rounded-lg bg-muted p-2 text-xs whitespace-pre-wrap select-text">
               {confirm.line}

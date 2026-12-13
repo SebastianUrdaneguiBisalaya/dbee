@@ -41,6 +41,7 @@ export const connections: Messages["desktop"]["connections"] = {
     name: "Nombre",
     file: "Archivo de la base de datos",
     color: "Color del entorno",
+    environment: "Entorno",
     colors: {
       red: "Rojo",
       orange: "Naranja",

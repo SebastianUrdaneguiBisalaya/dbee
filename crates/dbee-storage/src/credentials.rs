@@ -171,6 +171,7 @@ mod tests {
             .create_connection(ConnectionDraft {
                 name: "local".into(),
                 color: None,
+                environment: None,
                 read_only: false,
                 params: ConnectionParams::Sqlite {
                     path: "app.db".into(),

@@ -9,7 +9,7 @@ import {
   SwitchField,
   TextField,
 } from "#components/connections/fields";
-import { colorClasses } from "#lib/colors";
+import { colorClasses, environmentColors } from "#lib/colors";
 import {
   defaultPorts,
   emptyValues,
@@ -47,6 +47,7 @@ import {
   savedSecrets,
   testConnection,
   type Connection,
+  type Environment,
   type EnvironmentColor,
   type SavedSecrets,
   type TlsMode,
@@ -220,6 +221,7 @@ function ConnectionForm({
           <FieldGroup className="shrink-0">
             <KindPicker />
             <TextField name="name" label={f.name} required />
+            <EnvironmentPicker />
             <ColorPicker />
             {kind === "sqlite" ? (
               <FileField name="path" label={f.file} required />
@@ -283,6 +285,36 @@ function KindPicker() {
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
+  );
+}
+
+function EnvironmentPicker() {
+  const { field } = useController<FormValues, "environment">({ name: "environment" });
+  const { setValue } = useFormContext<FormValues>();
+  const environments = Object.keys(environmentColors) as Environment[];
+  const t = useMessages();
+
+  return (
+    <Field>
+      <FieldLabel>{t.connections.form.environment}</FieldLabel>
+      <ToggleGroup
+        aria-label={t.connections.form.environment}
+        variant="outline"
+        value={field.value ? [field.value] : []}
+        // Pressing the chosen one again removes it.
+        onValueChange={([value]) => {
+          const environment = environments.find((candidate) => candidate === value) ?? null;
+          field.onChange(environment);
+          if (environment) setValue("color", environmentColors[environment]);
+        }}
+      >
+        {environments.map((environment) => (
+          <ToggleGroupItem key={environment} value={environment}>
+            {t.common.environments[environment]}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </Field>
   );
 }
 

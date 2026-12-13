@@ -77,6 +77,8 @@ rootCertificate: string | null, };
 
 export type EnvironmentColor = "red" | "orange" | "yellow" | "green" | "blue" | "purple";
 
+export type Environment = "production" | "staging" | "development";
+
 export type ConnectionId = string;
 
 export type ConnectionDraft = { 
@@ -88,6 +90,10 @@ name: string,
  * Environment mark.
  */
 color: EnvironmentColor | null, 
+/**
+ * Which environment it is, if the user said.
+ */
+environment: Environment | null, 
 /**
  * Whether writes must be rejected.
  */
@@ -118,6 +124,10 @@ name: string,
  * Environment mark.
  */
 color: EnvironmentColor | null, 
+/**
+ * Which environment it is, if the user said.
+ */
+environment: Environment | null, 
 /**
  * Whether writes must be rejected.
  */

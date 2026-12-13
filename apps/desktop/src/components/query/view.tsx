@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { ConnectionMark } from "#components/connections/mark";
 import { Editor } from "#components/query/editor";
 import { ParametersDialog } from "#components/query/parameters";
 import { SaveQuery } from "#components/query/save";
@@ -402,6 +403,7 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
             <AlertDialogHeader>
               <AlertDialogTitle>{q.confirmTitle}</AlertDialogTitle>
             </AlertDialogHeader>
+            <ConnectionMark id={tab.connection} />
             <AlertDialogDescription>{q.destroys[confirm.reason]}</AlertDialogDescription>
             <AffectedRows confirm={confirm} />
             <pre className="max-h-40 overflow-auto rounded-lg bg-muted p-2 text-xs whitespace-pre-wrap select-text">

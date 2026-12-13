@@ -1,7 +1,8 @@
 import { ChevronDown, Lock } from "lucide-react";
 
 import { databaseNames } from "#components/connections/database-icon";
-import { colorClasses } from "#lib/colors";
+import { EnvironmentBadge } from "#components/connections/environment-badge";
+import { colorClasses, tintClasses } from "#lib/colors";
 import { Badge } from "@dbee/ui/components/badge";
 import { Button } from "@dbee/ui/components/button";
 import {
@@ -26,12 +27,27 @@ export function CurrentConnection() {
   const guard = useTabs((state) => state.guard);
   const t = useMessages().common;
   if (!connection) return null;
-  const { id, name, color, params, readOnly } = connection;
+  const { id, name, color, environment, params, readOnly } = connection;
 
   return (
     <div className="flex min-w-0 items-center gap-2">
+      {/* Across the whole header, which is its positioned parent. */}
+      {color && (
+        <span
+          aria-hidden
+          className={cn("pointer-events-none absolute inset-x-0 top-0 h-1", colorClasses[color])}
+        />
+      )}
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="min-w-0" />}>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="sm"
+              className={cn("min-w-0", color && tintClasses[color])}
+            />
+          }
+        >
           {color && <span className={cn("size-2 shrink-0 rounded-full", colorClasses[color])} />}
           <span className="truncate">
             {name} · {databaseNames[params.kind]}
@@ -62,8 +78,9 @@ export function CurrentConnection() {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {environment && <EnvironmentBadge environment={environment} color={color} />}
       {readOnly && (
-        <Badge variant="outline">
+        <Badge variant="outline" className="rounded-[min(var(--radius-md),12px)]">
           <Lock data-icon="inline-start" />
           {t.readOnly}
         </Badge>

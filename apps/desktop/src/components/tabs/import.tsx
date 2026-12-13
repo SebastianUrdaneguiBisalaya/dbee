@@ -1,6 +1,7 @@
 import { Upload } from "lucide-react";
 import { useState } from "react";
 
+import { ConnectionMark } from "#components/connections/mark";
 import { errorMessage } from "#lib/errors";
 import { Button } from "@dbee/ui/components/button";
 import {
@@ -96,6 +97,7 @@ function ImportDialog({
           <DialogTitle>{i.title(table.name)}</DialogTitle>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
+          <ConnectionMark id={tab.connection} />
           <p className="break-all text-muted-foreground select-text">{source.path}</p>
           <Label>
             <Switch

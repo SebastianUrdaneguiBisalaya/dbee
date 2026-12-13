@@ -99,6 +99,7 @@ pub fn parse_connection_url(input: &str) -> Result<ImportedConnection> {
         draft: ConnectionDraft {
             name,
             color: None,
+            environment: None,
             read_only: false,
             params,
             ssh: None,

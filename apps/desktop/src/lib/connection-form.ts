@@ -4,6 +4,7 @@ import type {
   Connection,
   ConnectionDraft,
   ConnectionParams,
+  Environment,
   EnvironmentColor,
   SecretInput,
   TlsMode,
@@ -13,6 +14,7 @@ export type FormValues = {
   kind: ConnectionParams["kind"];
   name: string;
   color: EnvironmentColor | null;
+  environment: Environment | null;
   readOnly: boolean;
   host: string;
   port: number;
@@ -41,6 +43,7 @@ export const emptyValues: FormValues = {
   kind: "postgres",
   name: "",
   color: null,
+  environment: null,
   readOnly: false,
   host: "localhost",
   port: defaultPorts.postgres,
@@ -64,12 +67,13 @@ export const emptyValues: FormValues = {
 };
 
 export const toValues = (connection: Connection): FormValues => {
-  const { name, color, readOnly, params, ssh, queryTimeoutSeconds } = connection;
+  const { name, color, environment, readOnly, params, ssh, queryTimeoutSeconds } = connection;
   const values: FormValues = {
     ...emptyValues,
     kind: params.kind,
     name,
     color,
+    environment,
     readOnly,
     useSsh: ssh !== null,
     sshHost: ssh?.host ?? "",
@@ -146,6 +150,7 @@ export const toRequest = (
   settings: {
     name: values.name,
     color: values.color,
+    environment: values.environment,
     readOnly: values.readOnly,
     params: toParams(values),
     ssh:
