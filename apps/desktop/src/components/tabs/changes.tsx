@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { ConnectionMark } from "#components/connections/mark";
 import { countChanges, toRowChanges } from "#lib/changes";
 import { errorMessage } from "#lib/errors";
 import { Button } from "@dbee/ui/components/button";
@@ -126,6 +127,7 @@ export function PendingChanges({ tab }: { tab: Tab }) {
               <DialogTitle>{c.preview}</DialogTitle>
             </DialogHeader>
             <DialogBody className="flex flex-col gap-2">
+              <ConnectionMark id={tab.connection} />
               <Summary changes={review.changes.changes} />
               <pre className="font-mono text-xs break-all whitespace-pre-wrap select-text">
                 {review.plan.map(({ preview: sql }) => shorten(sql)).join("\n")}

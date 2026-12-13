@@ -8,3 +8,13 @@ export const colorClasses: Record<EnvironmentColor, string> = {
   blue: "bg-blue-500",
   purple: "bg-purple-500",
 };
+
+// Washes of the same colors, light enough to keep the text readable in both themes.
+export const tintClasses: Record<EnvironmentColor, string> = {
+  red: "bg-red-500/20",
+  orange: "bg-orange-500/20",
+  yellow: "bg-yellow-400/25",
+  green: "bg-green-500/20",
+  blue: "bg-blue-500/20",
+  purple: "bg-purple-500/20",
+};
