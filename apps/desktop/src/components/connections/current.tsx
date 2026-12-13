@@ -80,7 +80,7 @@ export function CurrentConnection() {
       </DropdownMenu>
       {environment && <EnvironmentBadge environment={environment} color={color} />}
       {readOnly && (
-        <Badge variant="outline">
+        <Badge variant="outline" className="rounded-[min(var(--radius-md),12px)]">
           <Lock data-icon="inline-start" />
           {t.readOnly}
         </Badge>
