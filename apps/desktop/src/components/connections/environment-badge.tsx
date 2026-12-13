@@ -16,7 +16,14 @@ export function EnvironmentBadge({
   const t = useMessages().common;
 
   return (
-    <Badge variant="outline" className={cn("font-semibold uppercase", color && tintClasses[color])}>
+    <Badge
+      variant="outline"
+      // The radius of the small button beside it, instead of a pill.
+      className={cn(
+        "rounded-[min(var(--radius-md),12px)] font-semibold uppercase",
+        color && tintClasses[color],
+      )}
+    >
       {t.environments[environment]}
     </Badge>
   );
