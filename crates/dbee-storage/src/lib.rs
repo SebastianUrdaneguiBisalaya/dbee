@@ -15,7 +15,8 @@ mod store;
 mod url_import;
 
 pub use connections::{
-    Connection, ConnectionDraft, ConnectionId, EnvironmentColor, SecretChange, SecretChanges,
+    Connection, ConnectionDraft, ConnectionId, Environment, EnvironmentColor, SecretChange,
+    SecretChanges,
 };
 pub use credentials::Credentials;
 pub use diagram::NodePosition;

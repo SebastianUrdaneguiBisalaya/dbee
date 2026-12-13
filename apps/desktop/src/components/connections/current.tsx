@@ -1,6 +1,7 @@
 import { ChevronDown, Lock } from "lucide-react";
 
 import { databaseNames } from "#components/connections/database-icon";
+import { EnvironmentBadge } from "#components/connections/environment-badge";
 import { colorClasses, tintClasses } from "#lib/colors";
 import { Badge } from "@dbee/ui/components/badge";
 import { Button } from "@dbee/ui/components/button";
@@ -26,7 +27,7 @@ export function CurrentConnection() {
   const guard = useTabs((state) => state.guard);
   const t = useMessages().common;
   if (!connection) return null;
-  const { id, name, color, params, readOnly } = connection;
+  const { id, name, color, environment, params, readOnly } = connection;
 
   return (
     <div className="flex min-w-0 items-center gap-2">
@@ -77,6 +78,7 @@ export function CurrentConnection() {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {environment && <EnvironmentBadge environment={environment} color={color} />}
       {readOnly && (
         <Badge variant="outline">
           <Lock data-icon="inline-start" />

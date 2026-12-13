@@ -14,8 +14,8 @@ use dbee_redis::{
     StreamEntry, Ttl, ValueEdit, ValuePage,
 };
 use dbee_storage::{
-    Connection, ConnectionDraft, ConnectionId, EnvironmentColor, HistoryEntry, NodePosition,
-    SavedQuery,
+    Connection, ConnectionDraft, ConnectionId, Environment, EnvironmentColor, HistoryEntry,
+    NodePosition, SavedQuery,
 };
 use ts_rs::{Config, TS};
 
@@ -35,6 +35,7 @@ fn generate() -> String {
         SshParams::decl(&config),
         ConnectionParams::decl(&config),
         EnvironmentColor::decl(&config),
+        Environment::decl(&config),
         ConnectionId::decl(&config),
         ConnectionDraft::decl(&config),
         Connection::decl(&config),
@@ -125,6 +126,7 @@ fn json_has_the_declared_shape() {
         settings: ConnectionDraft {
             name: "n".into(),
             color: None,
+            environment: None,
             read_only: true,
             params: ConnectionParams::Redis {
                 host: "h".into(),
@@ -140,7 +142,7 @@ fn json_has_the_declared_shape() {
     };
     assert_eq!(
         serde_json::to_string(&connection).unwrap(),
-        r#"{"id":"1","name":"n","color":null,"readOnly":true,"params":{"kind":"redis","host":"h","port":1,"database":0,"user":null,"tls":false,"rootCertificate":null},"ssh":null,"queryTimeoutSeconds":30}"#
+        r#"{"id":"1","name":"n","color":null,"environment":null,"readOnly":true,"params":{"kind":"redis","host":"h","port":1,"database":0,"user":null,"tls":false,"rootCertificate":null},"ssh":null,"queryTimeoutSeconds":30}"#
     );
     let set = serde_json::from_str::<SecretInput>(r#"{"action":"set","value":"s"}"#);
     assert!(matches!(set, Ok(SecretInput::Set(secret)) if secret == "s"));

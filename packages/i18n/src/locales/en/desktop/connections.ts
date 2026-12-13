@@ -39,6 +39,7 @@ export const connections = {
     name: "Name",
     file: "Database file",
     color: "Environment color",
+    environment: "Environment",
     colors: {
       red: "Red",
       orange: "Orange",

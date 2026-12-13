@@ -528,6 +528,7 @@ mod tests {
         let settings = ConnectionDraft {
             name: "file".into(),
             color: None,
+            environment: None,
             read_only: false,
             params: ConnectionParams::Sqlite { path: path.clone() },
             ssh: None,

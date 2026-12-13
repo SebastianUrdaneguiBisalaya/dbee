@@ -33,6 +33,18 @@ pub enum EnvironmentColor {
     Purple,
 }
 
+/// What a connection points at, so a change is not made in the wrong one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum Environment {
+    /// Live data.
+    Production,
+    /// Rehearsal of production.
+    Staging,
+    /// Local or shared development.
+    Development,
+}
+
 /// The editable settings of a connection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +53,9 @@ pub struct ConnectionDraft {
     pub name: String,
     /// Environment mark.
     pub color: Option<EnvironmentColor>,
+    /// Which environment it is, if the user said.
+    #[serde(default)]
+    pub environment: Option<Environment>,
     /// Whether writes must be rejected.
     pub read_only: bool,
     /// Where and how to connect.
@@ -327,6 +342,7 @@ mod tests {
         ConnectionDraft {
             name: name.into(),
             color: Some(EnvironmentColor::Red),
+            environment: Some(Environment::Production),
             read_only: true,
             params: ConnectionParams::Sqlite {
                 path: "app.db".into(),
@@ -377,6 +393,7 @@ mod tests {
         let old = r#"{"name":"o","color":null,"readOnly":false,
             "params":{"kind":"sqlite","path":"a.db"}}"#;
         let old: ConnectionDraft = serde_json::from_str(old).unwrap();
+        assert_eq!(old.environment, None);
         assert_eq!(
             old.query_context().timeout,
             ExecutionContext::DEFAULT_TIMEOUT
