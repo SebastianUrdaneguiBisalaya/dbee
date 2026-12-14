@@ -260,6 +260,10 @@ message: string, } | { "kind": "storage",
 /**
  * What went wrong.
  */
+message: string, } | { "kind": "fileExists" } | { "kind": "dockerNotInstalled" } | { "kind": "dockerNotRunning" } | { "kind": "docker", 
+/**
+ * What Docker or the system reported.
+ */
 message: string, } | { "kind": "multipleStatements" } | { "kind": "importRow", 
 /**
  * Line of the file where the row starts.

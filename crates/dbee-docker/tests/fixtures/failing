@@ -1,0 +1,8 @@
+#!/bin/sh
+# A CLI with a running engine that refuses everything else.
+if [ "$1" = version ]; then
+  echo '{"Client":{"Version":"1"},"Server":{"Version":"1"}}'
+  exit 0
+fi
+echo 'no space left on device' >&2
+exit 1

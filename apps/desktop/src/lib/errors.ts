@@ -13,6 +13,14 @@ export const errorMessage = (error: unknown): string => {
       return t.cancelled;
     case "timeout":
       return t.timeout;
+    case "fileExists":
+      return t.fileExists;
+    case "dockerNotInstalled":
+      return t.dockerNotInstalled;
+    case "dockerNotRunning":
+      return t.dockerNotRunning;
+    case "docker":
+      return t.docker(error.message);
     case "multipleStatements":
       return t.multipleStatements;
     case "hostKeyChanged":

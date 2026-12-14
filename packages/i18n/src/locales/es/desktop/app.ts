@@ -96,6 +96,10 @@ export const app: Messages["desktop"]["app"] = {
   errors: {
     cancelled: "Cancelado.",
     timeout: "La operación superó el tiempo límite.",
+    fileExists: "Ya existe un archivo ahí. Elige otro nombre.",
+    dockerNotInstalled: "Docker no está instalado.",
+    dockerNotRunning: "Docker no se está ejecutando. Inícialo y vuelve a intentarlo.",
+    docker: (detail) => `Docker devolvió un error: ${detail}`,
     multipleStatements:
       "No se ejecutó nada: solo una sentencia a la vez. Selecciona una y ejecútala.",
     hostKeyChanged: (host) => `La clave SSH del host ${host} cambió.`,

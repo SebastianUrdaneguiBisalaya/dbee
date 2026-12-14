@@ -2,6 +2,7 @@ import { Play, Square, Trash2 } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 
 import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
+import { errorMessage } from "#lib/errors";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -34,6 +35,7 @@ export function LocalDatabasesDialog() {
   const { list, loading, error, load, close } = useLocalDatabases();
   const t = useMessages();
   const m = t.docker.manage;
+  const dockerError = list?.dockerError ? errorMessage(list.dockerError) : null;
   const empty = list !== null && list.docker.length === 0 && list.files.length === 0;
 
   return (
@@ -49,17 +51,14 @@ export function LocalDatabasesDialog() {
               {m.loading}
             </output>
           )}
-          {error && <p className="text-destructive select-text">{error}</p>}
+          {/* A failed start or stop fails the listing too: said once, below. */}
+          {error && error !== dockerError && (
+            <p className="text-destructive select-text">{error}</p>
+          )}
           {empty && <p className="text-muted-foreground">{m.empty}</p>}
           {list && list.docker.length > 0 && (
             <Section title={m.docker}>
-              {list.dockerError && (
-                <p className="text-destructive select-text">
-                  {m.unavailable(
-                    "message" in list.dockerError ? list.dockerError.message : t.app.errors.timeout,
-                  )}
-                </p>
-              )}
+              {dockerError && <p className="text-destructive select-text">{dockerError}</p>}
               {list.docker.map((entry) => (
                 <DockerRow key={entry.connection} entry={entry} />
               ))}

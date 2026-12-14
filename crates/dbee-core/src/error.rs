@@ -63,6 +63,21 @@ pub enum Error {
         /// What went wrong.
         message: String,
     },
+    /// A file is already where a new one would be created.
+    #[error("a file already exists there")]
+    FileExists,
+    /// There is no Docker command line program.
+    #[error("Docker is not installed")]
+    DockerNotInstalled,
+    /// The Docker engine does not answer.
+    #[error("Docker is not running")]
+    DockerNotRunning,
+    /// Docker could not do what was asked.
+    #[error("Docker failed: {message}")]
+    Docker {
+        /// What Docker or the system reported.
+        message: String,
+    },
     /// Several statements where only one can run, so none did.
     #[error("only one statement can run at a time")]
     MultipleStatements,

@@ -94,6 +94,10 @@ export const app = {
   errors: {
     cancelled: "Cancelled.",
     timeout: "The operation timed out.",
+    fileExists: "A file already exists there. Choose another name.",
+    dockerNotInstalled: "Docker is not installed.",
+    dockerNotRunning: "Docker is not running. Start it and try again.",
+    docker: (detail: string) => `Docker reported an error: ${detail}`,
     multipleStatements: "Nothing was run: run one statement at a time. Select one and run it.",
     hostKeyChanged: (host: string) => `The SSH host key of ${host} changed.`,
     unknownHostKey: (host: string) => `The SSH host key of ${host} was not approved.`,
