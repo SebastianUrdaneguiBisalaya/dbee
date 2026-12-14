@@ -55,7 +55,8 @@ const COMMANDS: &[&str] = &[
     "set_ttl",
     "run_command",
     "detect_docker",
-    "set_docker_path",
+    "pick_docker_path",
+    "clear_docker_path",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

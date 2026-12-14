@@ -47,6 +47,18 @@ impl Store {
             .map_err(storage_error)?;
         Ok(())
     }
+
+    /// Forgets the path of the Docker CLI, so that it is searched for again.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`dbee_core::Error::Storage`] if it cannot be removed.
+    pub fn clear_docker_path(&self) -> Result<()> {
+        self.database()
+            .execute("DELETE FROM settings WHERE key = ?1", [DOCKER_PATH])
+            .map_err(storage_error)?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -56,7 +68,7 @@ mod tests {
     use crate::Store;
 
     #[test]
-    fn keeps_the_last_docker_path() {
+    fn keeps_the_last_docker_path_until_cleared() {
         let store = Store::open_in_memory().unwrap();
         assert_eq!(store.docker_path().unwrap(), None);
         store.set_docker_path(Path::new("/a/docker")).unwrap();
@@ -65,5 +77,7 @@ mod tests {
             store.docker_path().unwrap(),
             Some(PathBuf::from("/b/docker"))
         );
+        store.clear_docker_path().unwrap();
+        assert_eq!(store.docker_path().unwrap(), None);
     }
 }

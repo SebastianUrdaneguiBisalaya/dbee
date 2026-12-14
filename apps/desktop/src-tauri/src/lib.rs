@@ -89,7 +89,8 @@ pub fn run() -> tauri::Result<()> {
             redis::set_ttl,
             redis::run_command,
             docker::detect_docker,
-            docker::set_docker_path,
+            docker::pick_docker_path,
+            docker::clear_docker_path,
             updater::check_update,
             updater::install_update,
         ])
