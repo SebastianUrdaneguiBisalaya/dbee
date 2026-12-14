@@ -1,6 +1,6 @@
 import type { Messages } from "../../../types";
 
-/** El diálogo que crea una base de datos con Docker. */
+/** El diálogo que crea una base de datos: un archivo, o una que corre en Docker. */
 export const docker: Messages["desktop"]["docker"] = {
   title: "Nueva base de datos",
   looking: "Buscando Docker…",

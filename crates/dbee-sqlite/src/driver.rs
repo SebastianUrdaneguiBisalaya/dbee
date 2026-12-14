@@ -1,6 +1,11 @@
 //! The SQLite connection exposed to the rest of dbee.
 
-use std::path::Path;
+use std::{
+    ffi::OsString,
+    fs::{self, OpenOptions},
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 
 use async_trait::async_trait;
 use dbee_core::{
@@ -21,6 +26,48 @@ pub struct SqliteDriver {
 }
 
 impl SqliteDriver {
+    /// Creates an empty database at `path` and opens it. Nothing that exists is
+    /// ever overwritten.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidInput`] if the file, or one SQLite keeps next to
+    /// it, already exists, and [`Error::Connection`] if it cannot be written.
+    pub fn create(path: &Path) -> Result<Self> {
+        // A journal left by an older database would be applied to the new one.
+        if ["-journal", "-wal", "-shm"]
+            .iter()
+            .any(|suffix| companion(path, suffix).exists())
+        {
+            return Err(already_exists());
+        }
+        // Atomic, so a file that appears meanwhile is not overwritten either.
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map_err(|error| match error.kind() {
+                ErrorKind::AlreadyExists => already_exists(),
+                _ => Error::Connection {
+                    message: error.to_string(),
+                },
+            })?;
+        let created = Self::open(path, false).and_then(|driver| {
+            // An empty file is valid, but only a header tells what it is.
+            Connection::open(path)
+                .and_then(|connection| connection.execute_batch("VACUUM"))
+                .map_err(|error| Error::Connection {
+                    message: error.to_string(),
+                })?;
+            Ok(driver)
+        });
+        if created.is_err() {
+            // The first failure is the one worth reporting.
+            let _ = fs::remove_file(path);
+        }
+        created
+    }
+
     /// Opens an existing database file. A missing file is not created, so a
     /// mistyped path cannot produce an empty database. With `read_only`, SQLite
     /// itself rejects every write, also to attached files.
@@ -48,6 +95,19 @@ impl SqliteDriver {
         Ok(Self {
             worker: Worker::spawn(connection)?,
         })
+    }
+}
+
+// The path of a file SQLite keeps next to the database.
+fn companion(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = OsString::from(path);
+    name.push(suffix);
+    name.into()
+}
+
+fn already_exists() -> Error {
+    Error::InvalidInput {
+        message: "a file already exists there; choose another name".into(),
     }
 }
 
@@ -423,6 +483,28 @@ mod tests {
                 ("tag", strings(&["a", "b"]), "pair", strings(&["a", "b"])),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn creates_a_database_without_overwriting_anything() {
+        let directory = std::env::temp_dir().join(format!("dbee-create-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("new.db");
+        let driver = SqliteDriver::create(&path).unwrap();
+        driver.ping(&ExecutionContext::default()).await.unwrap();
+        driver.close().await.unwrap();
+        let written = std::fs::read(&path).unwrap();
+        assert!(written.starts_with(b"SQLite format 3"));
+
+        let again = SqliteDriver::create(&path);
+        assert!(matches!(again, Err(Error::InvalidInput { .. })));
+        assert_eq!(std::fs::read(&path).unwrap(), written);
+
+        let other = directory.join("other.db");
+        std::fs::write(directory.join("other.db-wal"), "old").unwrap();
+        assert!(SqliteDriver::create(&other).is_err());
+        assert!(!other.exists());
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[tokio::test]

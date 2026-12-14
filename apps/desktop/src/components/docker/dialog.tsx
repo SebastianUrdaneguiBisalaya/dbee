@@ -25,16 +25,16 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@dbee/ui/compon
 import { Spinner } from "@dbee/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 
-import type { Engine } from "../../ipc";
 import { useDocker } from "../../stores/docker";
 import { useMessages } from "../../stores/locale";
 
-const engines: Engine[] = ["postgres", "mysql", "redis"];
+// SQLite is a plain file, the others run in Docker.
+const engines = ["postgres", "mysql", "redis", "sqlite"] as const;
 
 const passwordModes = ["generate", "own"] as const;
 
 type Values = {
-  engine: Engine;
+  engine: (typeof engines)[number];
   name: string;
   passwordMode: (typeof passwordModes)[number];
   password: string;
@@ -49,24 +49,32 @@ const defaultValues: Values = {
   keepData: true,
 };
 
-/** Creates a database in a Docker container, open while the store says so. */
+/** Creates a database, open while the store says so. */
 export function NewDatabaseDialog() {
   const { detection, busy, stage, error, create, cancel, close } = useDocker();
   const { detect, pickPath, detectAutomatically } = useDocker();
+  const { createFile, saving } = useDocker();
   // Kept here so that what was typed survives a failed or cancelled attempt.
   const form = useForm<Values>({ defaultValues });
   const t = useMessages();
   const d = t.docker;
-  const ready = detection?.status === "ready";
+  const file = useWatch({ control: form.control, name: "engine" }) === "sqlite";
+  // What Docker has to say only matters to the databases that run in it.
+  const docker = file ? null : detection;
+  const looking = !file && !detection && busy !== null;
+  const failed = !file && !detection && busy === null;
+  const ready = file || detection?.status === "ready";
 
   const submit = form.handleSubmit(({ engine, name, passwordMode, password, keepData }) =>
-    create({
-      engine,
-      name,
-      keepData,
-      password:
-        passwordMode === "own" ? { action: "own", value: password } : { action: "generate" },
-    }),
+    engine === "sqlite"
+      ? createFile(name)
+      : create({
+          engine,
+          name,
+          keepData,
+          password:
+            passwordMode === "own" ? { action: "own", value: password } : { action: "generate" },
+        }),
   );
 
   return (
@@ -83,15 +91,15 @@ export function NewDatabaseDialog() {
             className="flex min-h-0 flex-col gap-4"
           >
             <DialogBody className="flex flex-col gap-4">
-              {ready && <Fields disabled={busy !== null} />}
-              {!detection && busy && (
+              <Fields ready={ready} disabled={saving || (!file && busy !== null)} />
+              {looking && (
                 <output className="flex items-center gap-2">
                   <Spinner />
                   {d.looking}
                 </output>
               )}
-              {detection?.status === "notFound" && <p>{d.notFound}</p>}
-              {detection?.status === "notRunning" && <p>{d.notRunning}</p>}
+              {docker?.status === "notFound" && <p>{d.notFound}</p>}
+              {docker?.status === "notRunning" && <p>{d.notRunning}</p>}
               {stage && (
                 <output className="flex items-center gap-2">
                   <Spinner />
@@ -110,7 +118,7 @@ export function NewDatabaseDialog() {
                   <Button type="button" variant="outline" onClick={close}>
                     {t.common.close}
                   </Button>
-                  {detection?.status === "notFound" && (
+                  {docker?.status === "notFound" && (
                     <>
                       <Button
                         type="button"
@@ -129,12 +137,16 @@ export function NewDatabaseDialog() {
                       </Button>
                     </>
                   )}
-                  {(detection?.status === "notRunning" || (!detection && !busy)) && (
+                  {(docker?.status === "notRunning" || failed) && (
                     <Button type="button" onClick={() => void detect()}>
                       {t.common.retry}
                     </Button>
                   )}
-                  {ready && <Button type="submit">{d.create}</Button>}
+                  {ready && (
+                    <Button type="submit" disabled={saving}>
+                      {d.create}
+                    </Button>
+                  )}
                 </>
               )}
             </DialogFooter>
@@ -146,18 +158,23 @@ export function NewDatabaseDialog() {
   );
 }
 
-function Fields({ disabled }: { disabled: boolean }) {
+function Fields({ ready, disabled }: { ready: boolean; disabled: boolean }) {
   const t = useMessages();
   const d = t.docker;
   const f = t.connections.form;
+  const file = useWatch<Values, "engine">({ name: "engine" }) === "sqlite";
 
   return (
     <fieldset disabled={disabled}>
       <FieldGroup>
         <EnginePicker />
-        <TextField<Values> name="name" label={f.name} required />
-        <PasswordPicker />
-        <SwitchField<Values> name="keepData" label={d.keepData} />
+        {ready && <TextField<Values> name="name" label={f.name} required />}
+        {ready && !file && (
+          <>
+            <PasswordPicker />
+            <SwitchField<Values> name="keepData" label={d.keepData} />
+          </>
+        )}
       </FieldGroup>
     </fieldset>
   );
@@ -174,7 +191,9 @@ function EnginePicker() {
       value={[field.value]}
       onValueChange={([value]) => {
         const engine = engines.find((candidate) => candidate === value);
-        if (engine) field.onChange(engine);
+        if (!engine) return;
+        field.onChange(engine);
+        useDocker.setState({ error: null });
       }}
     >
       {engines.map((engine) => (

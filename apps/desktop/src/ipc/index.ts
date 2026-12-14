@@ -334,3 +334,7 @@ export const createDockerDatabase = (
   channel.onmessage = onStage;
   return invoke<Connection>("create_docker_database", { ...args, onStage: channel });
 };
+
+/** Asks where to save a new database and creates it. Null if dismissed. */
+export const createSqliteDatabase = (name: string) =>
+  invoke<Connection | null>("create_sqlite_database", { name });

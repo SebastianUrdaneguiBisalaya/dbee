@@ -50,6 +50,10 @@ CREATE INDEX history_by_connection ON history (connection_id, id);",
     image         TEXT
 );
 CREATE TABLE pulled_images (name TEXT PRIMARY KEY);",
+    "CREATE TABLE created_files (
+    path          TEXT PRIMARY KEY,
+    connection_id TEXT NOT NULL
+);",
 ];
 
 /// Handle to the local data of dbee.
