@@ -48,7 +48,8 @@ export const docker: Messages["desktop"]["docker"] = {
     remaining: "Todavía queda:",
     removing: "Eliminando…",
     checkAgain: "Comprobar de nuevo",
-    open: "Su conexión está abierta. Desconéctala desde la barra de conexiones y comprueba de nuevo.",
+    open: (names) =>
+      `La base de datos está abierta en ${names.map((name) => `«${name}»`).join(", ")}. Desconecta para continuar.`,
     kinds: {
       connection: "Conexión",
       container: "Contenedor",

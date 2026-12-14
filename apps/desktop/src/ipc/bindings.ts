@@ -972,9 +972,10 @@ export type RemovalItem = { kind: RemovalKind, name: string, };
 
 export type RemovalPlan = { items: Array<RemovalItem>, 
 /**
- * It has to be closed by hand before it can be removed.
+ * The connections that have it open. The user has to close them before it
+ * can be removed.
  */
-open: boolean, };
+open: Array<ConnectionId>, };
 
 export type RemovalReport = { removed: Array<RemovalItem>, remaining: Array<RemovalItem>, 
 /**

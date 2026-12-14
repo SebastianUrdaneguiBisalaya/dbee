@@ -46,7 +46,8 @@ export const docker = {
     remaining: "Still there:",
     removing: "Removing…",
     checkAgain: "Check again",
-    open: "Its connection is open. Disconnect it from the connection rail, then check again.",
+    open: (names: string[]) =>
+      `The database is open in ${names.map((name) => `“${name}”`).join(", ")}. Disconnect to continue.`,
     kinds: {
       connection: "Connection",
       container: "Container",

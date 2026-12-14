@@ -24,8 +24,10 @@ import {
 import { Spinner } from "@dbee/ui/components/spinner";
 
 import type { ConnectionId, DockerEntry, RemovalPlan } from "../../ipc";
+import { useConnections } from "../../stores/connections";
 import { useLocalDatabases } from "../../stores/docker";
 import { useMessages } from "../../stores/locale";
+import { hasUnsaved, useTabs } from "../../stores/tabs";
 
 /** The databases dbee created, to start, stop or remove them. */
 export function LocalDatabasesDialog() {
@@ -200,26 +202,35 @@ function Items({ items }: { items: RemovalPlan["items"] }) {
 
 function RemovalDialog() {
   const removal = useLocalDatabases((state) => state.removal);
-  const { askRemoval, confirmRemoval, cancelRemoval, closeRemoval } = useLocalDatabases();
+  const { askRemoval, disconnectRemoval, confirmRemoval, cancelRemoval, closeRemoval } =
+    useLocalDatabases();
+  const connections = useConnections((state) => state.connections);
+  const open = removal?.plan?.open ?? [];
+  // Said here, because the usual question would open behind or over this one.
+  const unsaved = useTabs(({ tabs }) =>
+    tabs.some((tab) => open.includes(tab.connection) && hasUnsaved(tab)),
+  );
   const t = useMessages();
   const m = t.docker.manage;
   if (!removal) return null;
   const { id, name, plan, report, operation, removing, error } = removal;
+  const names = connections.filter((saved) => open.includes(saved.id)).map((saved) => saved.name);
   // After a failure or an open connection, what there is has to be read again.
-  const stale = report !== null || plan?.open === true || (error !== null && !operation);
+  const stale = report !== null || open.length > 0 || (error !== null && !operation);
 
   return (
     // Stopped only with its button, so a stray key cannot leave it half done.
-    <AlertDialog open onOpenChange={(open) => !open && !removing && closeRemoval()}>
+    <AlertDialog open onOpenChange={(shown) => !shown && !removing && closeRemoval()}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{m.removeTitle(name)}</AlertDialogTitle>
         </AlertDialogHeader>
         <AlertDialogDescription>
-          {plan?.open && m.open}
+          {open.length > 0 && m.open(names)}
           {!stale && plan && (plan.items.length > 0 ? m.willDelete : m.nothingLeft)}
           {report && m.remaining}
         </AlertDialogDescription>
+        {unsaved && <p className="text-sm text-destructive">{t.tabs.discard.body}</p>}
         {report && <Items items={report.remaining} />}
         {!stale && plan && plan.items.length > 0 && <Items items={plan.items} />}
         {(removing || (operation && !plan)) && (
@@ -237,7 +248,15 @@ function RemovalDialog() {
           ) : (
             <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
           )}
-          {stale && !removing && (
+          {open.length > 0 && !removing && (
+            <Button
+              variant={unsaved ? "destructive" : "default"}
+              onClick={() => void disconnectRemoval()}
+            >
+              {t.common.disconnect}
+            </Button>
+          )}
+          {stale && open.length === 0 && !removing && (
             <Button onClick={() => void askRemoval(id, name)}>
               {report ? t.common.retry : m.checkAgain}
             </Button>

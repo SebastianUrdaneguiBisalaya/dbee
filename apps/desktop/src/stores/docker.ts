@@ -214,6 +214,8 @@ type ManageState = {
   toggle: (entry: DockerEntry) => Promise<void>;
   /** Looks up what removing a database would delete, to ask about it. */
   askRemoval: (id: ConnectionId, name: string) => Promise<void>;
+  /** Closes the connections that have the database open, then asks again. */
+  disconnectRemoval: () => Promise<void>;
   confirmRemoval: () => Promise<void>;
   cancelRemoval: () => void;
   closeRemoval: () => void;
@@ -272,6 +274,17 @@ export const useLocalDatabases = create<ManageState>()((set, get) => {
       } catch (error) {
         update(operation, { error: errorMessage(error), operation: null });
       }
+    },
+
+    disconnectRemoval: async () => {
+      const { removal } = get();
+      if (!removal?.plan || removal.operation) return;
+      const { id, name, plan } = removal;
+      const operation = crypto.randomUUID();
+      set({ removal: { ...removal, plan: null, operation } });
+      // A session that fails to close is dropped anyway, and the new plan tells.
+      await Promise.allSettled(plan.open.map(useConnections.getState().disconnect));
+      if (get().removal?.operation === operation) await get().askRemoval(id, name);
     },
 
     confirmRemoval: async () => {
