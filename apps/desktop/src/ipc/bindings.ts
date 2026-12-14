@@ -74,6 +74,10 @@ rootCertificate: string | null, } | { "kind": "sqlite",
 /**
  * Path of the file.
  */
+path: string, } | { "kind": "duckdb", 
+/**
+ * Path of the file.
+ */
 path: string, } | { "kind": "redis", 
 /**
  * Host name or address.
@@ -685,7 +689,7 @@ functions: Array<MetadataFunction>,
  */
 truncated: boolean, };
 
-export type Destructive = "delete" | "drop" | "truncate" | "update" | "updateAll" | "alterDrop" | "replace" | "script" | "server";
+export type Destructive = "delete" | "drop" | "truncate" | "update" | "updateAll" | "alterDrop" | "replace" | "script" | "server" | "external";
 
 export type TransactionState = "idle" | "active" | "failed";
 

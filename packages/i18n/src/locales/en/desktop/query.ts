@@ -44,6 +44,7 @@ export const query = {
     replace: "It replaces existing rows.",
     script: "It has several statements, which are not checked one by one.",
     server: "It affects the server.",
+    external: "It reaches files, databases or extensions outside this one.",
   },
   affects: {
     rows: (count: number, formatted: string) =>

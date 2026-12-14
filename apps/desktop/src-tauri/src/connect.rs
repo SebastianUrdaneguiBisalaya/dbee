@@ -86,6 +86,10 @@ pub(crate) async fn open(
             let driver = connector.connect(context).await?;
             Ok(Database::Mysql(Box::new(driver)))
         }
+        // Its driver does not exist yet.
+        ConnectionParams::Duckdb { .. } => Err(Error::InvalidInput {
+            message: "DuckDB is not supported yet".into(),
+        }),
         ConnectionParams::Redis { .. } => {
             let tunnel = tunnel(draft, secrets, known_hosts, approved, context).await?;
             let mut connector = RedisConnector::new(&draft.params, password, read_only)?;

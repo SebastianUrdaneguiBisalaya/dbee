@@ -11,6 +11,8 @@ pub enum SqlDialect {
     Sqlite,
     /// MySQL.
     Mysql,
+    /// DuckDB, whose syntax derives from PostgreSQL's.
+    Duckdb,
 }
 
 impl SqlDialect {
@@ -26,7 +28,9 @@ impl SqlDialect {
             });
         }
         Ok(match self {
-            Self::Postgres | Self::Sqlite => format!("\"{}\"", name.replace('"', "\"\"")),
+            Self::Postgres | Self::Sqlite | Self::Duckdb => {
+                format!("\"{}\"", name.replace('"', "\"\""))
+            }
             Self::Mysql => format!("`{}`", name.replace('`', "``")),
         })
     }
@@ -48,7 +52,7 @@ impl SqlDialect {
     /// numbers: its placeholders take the parameters in order.
     pub fn placeholder(self, position: usize) -> String {
         match self {
-            Self::Postgres => format!("${position}"),
+            Self::Postgres | Self::Duckdb => format!("${position}"),
             Self::Sqlite => format!("?{position}"),
             Self::Mysql => "?".into(),
         }
@@ -56,7 +60,7 @@ impl SqlDialect {
 
     pub(crate) fn false_literal(self) -> &'static str {
         match self {
-            Self::Postgres | Self::Mysql => "FALSE",
+            Self::Postgres | Self::Mysql | Self::Duckdb => "FALSE",
             Self::Sqlite => "0",
         }
     }
@@ -68,7 +72,7 @@ impl SqlDialect {
     // A search pattern prepared for `text_match`.
     pub(crate) fn pattern(self, pattern: String) -> String {
         match self {
-            Self::Postgres => pattern,
+            Self::Postgres | Self::Duckdb => pattern,
             Self::Sqlite | Self::Mysql => pattern.to_lowercase(),
         }
     }
@@ -77,7 +81,7 @@ impl SqlDialect {
     // string or not depending on its `sql_mode`, so it uses another character.
     pub(crate) fn pattern_escape(self) -> char {
         match self {
-            Self::Postgres | Self::Sqlite => '\\',
+            Self::Postgres | Self::Sqlite | Self::Duckdb => '\\',
             Self::Mysql => '|',
         }
     }
@@ -85,7 +89,7 @@ impl SqlDialect {
     // The left side of a case-insensitive pattern match on a column's text.
     pub(crate) fn text_match(self, column: &str) -> String {
         match self {
-            Self::Postgres => format!("{column}::text ILIKE "),
+            Self::Postgres | Self::Duckdb => format!("{column}::text ILIKE "),
             Self::Sqlite => format!("{}(CAST({column} AS TEXT)) LIKE ", Self::SQLITE_LOWER),
             // The column's collation may be case-sensitive.
             Self::Mysql => format!("LOWER(CAST({column} AS CHAR)) LIKE "),
@@ -128,7 +132,7 @@ impl SqlDialect {
             Self::Postgres if AS_TEXT.contains(&type_name.trim_end_matches("[]")) => {
                 format!("{column}::text IS NOT DISTINCT FROM ")
             }
-            Self::Postgres => format!("{column} IS NOT DISTINCT FROM "),
+            Self::Postgres | Self::Duckdb => format!("{column} IS NOT DISTINCT FROM "),
         }
     }
 
@@ -137,7 +141,7 @@ impl SqlDialect {
         let quoted = |text: &str| {
             let text = text.replace('\'', "''");
             match self {
-                Self::Postgres | Self::Sqlite => format!("'{text}'"),
+                Self::Postgres | Self::Sqlite | Self::Duckdb => format!("'{text}'"),
                 // Backslash escapes by default.
                 Self::Mysql => format!("'{}'", text.replace('\\', "\\\\")),
             }
@@ -154,10 +158,16 @@ impl SqlDialect {
             | Value::Temporal(text)
             | Value::Other(text) => quoted(text),
             Value::Bytes(bytes) => {
-                let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+                // DuckDB marks every byte, not only the first.
+                let mark = if self == Self::Duckdb { "\\x" } else { "" };
+                let hex: String = bytes
+                    .iter()
+                    .map(|byte| format!("{mark}{byte:02x}"))
+                    .collect();
                 match self {
                     Self::Postgres => format!("'\\x{hex}'"),
                     Self::Sqlite | Self::Mysql => format!("X'{hex}'"),
+                    Self::Duckdb => format!("'{hex}'::BLOB"),
                 }
             }
         }
@@ -166,8 +176,22 @@ impl SqlDialect {
 
 #[cfg(test)]
 mod tests {
-    use super::SqlDialect::Mysql;
+    use super::SqlDialect::{Duckdb, Mysql};
     use crate::{TableRef, Value};
+
+    #[test]
+    fn duckdb_quotes_like_postgres_and_marks_every_byte() {
+        let table = TableRef {
+            schema: Some("s".into()),
+            name: "a\"b`; --".into(),
+        };
+        assert_eq!(Duckdb.quote_table(&table).unwrap(), r#""s"."a""b`; --""#);
+        assert!(Duckdb.quote_identifier("").is_err());
+        let text = Value::Text("\\'; DROP TABLE t; --".into());
+        assert_eq!(Duckdb.literal(&text), r"'\''; DROP TABLE t; --'");
+        let bytes = Value::Bytes(vec![0, 255]);
+        assert_eq!(Duckdb.literal(&bytes), r"'\x00\xff'::BLOB");
+    }
 
     #[test]
     fn mysql_identifiers_use_backticks() {
