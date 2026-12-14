@@ -4,7 +4,7 @@
 //!
 //! - `dbee-core` (this crate): contracts shared by every other crate. It does no
 //!   database or network I/O, only reads and writes CSV and JSON files, and depends on no database driver and not on Tauri.
-//! - `dbee-postgres`, `dbee-sqlite`, `dbee-redis`: one driver each. They depend
+//! - `dbee-postgres`, `dbee-mysql`, `dbee-sqlite`, `dbee-redis`: one driver each. They depend
 //!   on this crate and never on each other.
 //! - `dbee-ssh`: tunnels that drivers reach through [`Dialer`].
 //! - `dbee-storage`: saved connections, history and credentials.

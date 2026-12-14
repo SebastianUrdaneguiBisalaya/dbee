@@ -118,6 +118,9 @@ impl SqlDialect {
                 let base = type_name.split(['(', ' ']).next().unwrap_or_default();
                 if COLLATED.contains(&base.to_ascii_lowercase().as_str()) {
                     format!("CAST(CONVERT({column} USING utf8mb4) AS BINARY) <=> ")
+                } else if base.eq_ignore_ascii_case("float") {
+                    // A `float` never equals the double that was read from it.
+                    format!("CAST({column} AS CHAR) <=> ")
                 } else {
                     format!("{column} <=> ")
                 }
@@ -195,5 +198,7 @@ mod tests {
         for type_name in ["int unsigned", "varbinary(8)", "datetime(6)", ""] {
             assert_eq!(Mysql.unchanged("`c`", type_name), "`c` <=> ");
         }
+        let float = Mysql.unchanged("`c`", "float");
+        assert_eq!(float, "CAST(`c` AS CHAR) <=> ");
     }
 }

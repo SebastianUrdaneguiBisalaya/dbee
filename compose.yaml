@@ -7,7 +7,7 @@ services:
     environment:
       POSTGRES_PASSWORD: dbee
     # Creates a private certificate authority and a certificate for `localhost`,
-    # also used by Redis. The authority's key never leaves the container.
+    # also used by MySQL and Redis. The authority's key never leaves the container.
     entrypoint:
       - bash
       - -ec
@@ -34,6 +34,30 @@ services:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
       interval: 2s
       retries: 30
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: dbee
+      MYSQL_DATABASE: dbee
+    # The certificate PostgreSQL creates for `localhost`.
+    command: >
+      --ssl-ca=/tls/ca.crt --ssl-cert=/tls/server.crt --ssl-key=/tls/server.key
+    ports:
+      - "127.0.0.1:53306:3306"
+    volumes:
+      - ./target/dev-certs/redis:/tls:ro
+    # Data lives in memory and disappears with the container.
+    tmpfs:
+      - /var/lib/mysql
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # Over TCP, which the temporary server of the first start does not open.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-pdbee"]
+      interval: 2s
+      retries: 60
 
   redis:
     image: redis:8
