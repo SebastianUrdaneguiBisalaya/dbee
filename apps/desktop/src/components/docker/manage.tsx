@@ -133,6 +133,8 @@ function DockerRow({ entry }: { entry: DockerEntry }) {
           aria-label={`${label} ${name}`}
           title={label}
           disabled={acting !== null}
+          // Or the focus would leave the row while the action runs.
+          focusableWhenDisabled
           onClick={() => void toggle(entry)}
         >
           {acting === connection ? <Spinner /> : running ? <Square /> : <Play />}
