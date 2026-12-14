@@ -11,11 +11,12 @@ export function Support({ support }: { support: Copy }) {
       <h2 className="font-heading text-2xl font-bold tracking-tight">{support.title}</h2>
       <p className="mt-1 mb-5 text-sm text-muted-foreground">{support.note}</p>
       <div className="overflow-x-auto rounded-lg border">
-        <table className="w-full min-w-[640px] text-sm">
+        <table className="w-full min-w-[760px] text-sm">
           <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
             <tr>
               <th className="px-4 py-2.5 font-medium">{support.feature}</th>
               <th className="px-4 py-2.5 font-medium">PostgreSQL</th>
+              <th className="px-4 py-2.5 font-medium">MySQL</th>
               <th className="px-4 py-2.5 font-medium">SQLite</th>
               <th className="px-4 py-2.5 font-medium">Redis</th>
             </tr>
@@ -25,6 +26,7 @@ export function Support({ support }: { support: Copy }) {
               <tr key={row.feature} className="border-b last:border-0">
                 <td className="px-4 py-2.5">{row.feature}</td>
                 <Cell value={row.postgres} copy={support} />
+                <Cell value={row.mysql} copy={support} />
                 <Cell value={row.sqlite} copy={support} />
                 <Cell value={row.redis} copy={support} />
               </tr>

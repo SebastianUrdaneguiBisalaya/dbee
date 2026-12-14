@@ -4,9 +4,9 @@
  */
 export const landing = {
   meta: {
-    title: "dbee: a desktop client for PostgreSQL, SQLite and Redis",
+    title: "dbee: a desktop client for PostgreSQL, MySQL, SQLite and Redis",
     description:
-      "A native desktop client for PostgreSQL, SQLite and Redis. Rust core, no account, passwords in your OS keychain.",
+      "A native desktop client for PostgreSQL, MySQL, SQLite and Redis. Rust core, no account, passwords in your OS keychain. Create local databases with Docker.",
   },
   nav: {
     support: "Support",
@@ -18,7 +18,7 @@ export const landing = {
   hero: {
     status: (version: string) => `Beta · v${version} · Source-available ·`,
     license: "Apache 2.0 + Commons Clause",
-    title: "A desktop client for PostgreSQL, SQLite and Redis.",
+    title: "A desktop client for PostgreSQL, MySQL, SQLite and Redis.",
     lead: "Native window, Rust core, no account. Passwords stay in your OS keychain, results load one page at a time, and nothing writes to your database until you have read the SQL.",
     download: "Download",
     source: "Source on GitHub",
@@ -28,42 +28,64 @@ export const landing = {
   },
   support: {
     title: "What works on each engine",
-    note: "Three engines, each with its own driver. No generic layer that does all of them halfway.",
+    note: "Four engines, each with its own driver. No generic layer that does all of them halfway.",
     feature: "Feature",
     yes: "Yes",
     no: "No",
     notApplicable: "Does not apply",
     rows: [
-      { feature: "TLS, through rustls", postgres: true, sqlite: null, redis: true },
-      { feature: "SSH tunnel", postgres: true, sqlite: null, redis: true },
-      { feature: "Import a connection URL", postgres: true, sqlite: true, redis: true },
-      { feature: "Read-only connection", postgres: true, sqlite: true, redis: true },
+      {
+        feature: "Create a local database",
+        postgres: "With Docker",
+        mysql: "With Docker",
+        sqlite: "New file",
+        redis: "With Docker",
+      },
+      { feature: "TLS, through rustls", postgres: true, mysql: true, sqlite: null, redis: true },
+      { feature: "SSH tunnel", postgres: true, mysql: true, sqlite: null, redis: true },
+      {
+        feature: "Import a connection URL",
+        postgres: true,
+        mysql: true,
+        sqlite: true,
+        redis: true,
+      },
+      { feature: "Read-only connection", postgres: true, mysql: true, sqlite: true, redis: true },
       {
         feature: "Schema or key explorer",
         postgres: "Tables, views, indexes",
+        mysql: "Tables, views, indexes",
         sqlite: "Tables, views, indexes",
         redis: "Pattern search",
       },
       {
         feature: "Editor with autocomplete",
         postgres: true,
+        mysql: true,
         sqlite: true,
         redis: "Command console",
       },
-      { feature: "Cancel a running query", postgres: true, sqlite: true, redis: true },
-      { feature: "Saved queries", postgres: true, sqlite: true, redis: false },
+      { feature: "Cancel a running query", postgres: true, mysql: true, sqlite: true, redis: true },
+      { feature: "Saved queries", postgres: true, mysql: true, sqlite: true, redis: false },
       {
         feature: "Edit in place, preview, commit",
         postgres: true,
+        mysql: true,
         sqlite: true,
         redis: "Per type",
       },
-      { feature: "Transactions", postgres: true, sqlite: true, redis: false },
-      { feature: "Export CSV and JSON", postgres: true, sqlite: true, redis: false },
-      { feature: "Import CSV", postgres: true, sqlite: true, redis: false },
-      { feature: "Follow foreign keys", postgres: true, sqlite: true, redis: null },
-      { feature: "Entity-relationship diagram", postgres: true, sqlite: true, redis: null },
-      { feature: "TTL management", postgres: null, sqlite: null, redis: true },
+      { feature: "Transactions", postgres: true, mysql: true, sqlite: true, redis: false },
+      { feature: "Export CSV and JSON", postgres: true, mysql: true, sqlite: true, redis: false },
+      { feature: "Import CSV", postgres: true, mysql: true, sqlite: true, redis: false },
+      { feature: "Follow foreign keys", postgres: true, mysql: true, sqlite: true, redis: null },
+      {
+        feature: "Entity-relationship diagram",
+        postgres: true,
+        mysql: true,
+        sqlite: true,
+        redis: null,
+      },
+      { feature: "TTL management", postgres: null, mysql: null, sqlite: null, redis: true },
     ],
     redisTypes: "Redis types: String, Hash, List, Set, Sorted set, Stream.",
   },
@@ -73,8 +95,18 @@ export const landing = {
     items: [
       {
         title: "Connect in one paste",
-        body: "Paste a postgres:// or redis:// URL and the form fills itself. Test before you save, reach private hosts through an SSH tunnel, and mark production read-only.",
+        body: "Paste a postgres://, mysql:// or redis:// URL and the form fills itself. Test before you save, reach private hosts through an SSH tunnel, and mark production read-only.",
         facts: ["TLS up to verify full", "SSH password or key", "Secrets in the OS keychain"],
+      },
+      {
+        title: "Create a database, not just open one",
+        body: "Start a PostgreSQL, MySQL or Redis database in Docker without leaving the app, or make a new SQLite file. dbee asks before downloading an image, publishes the port on your computer only and keeps the password in the keychain.",
+        facts: ["Needs Docker", "127.0.0.1 only", "Asks before downloading"],
+      },
+      {
+        title: "Removes only what it made",
+        body: "Start, stop and remove your local databases from one list. Before removing, you see everything that will be deleted. Containers dbee did not create are left alone, and it never closes a connection for you.",
+        facts: ["Start and stop", "Lists before deleting", "Only what dbee created"],
       },
       {
         title: "Notices a changed server",
@@ -119,7 +151,7 @@ export const landing = {
     label: "The entity-relationship diagram of a schema in dbee",
   },
   download: {
-    title: "Point it at a database you already run.",
+    title: "Point it at a database you run, or create one.",
     lead: "No account and nothing to configure first. Free to use, including at work. Pick your platform and the installer you prefer.",
     status: (version: string) => `Beta · v${version} ·`,
     releases: "All releases",

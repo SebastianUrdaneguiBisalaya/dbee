@@ -17,6 +17,7 @@ import {
   Plus,
   Search,
   ShieldAlert,
+  Square,
   Table2,
   Timer,
   Trash2,
@@ -31,6 +32,8 @@ import { Input } from "@dbee/ui/components/input";
 import { Kbd } from "@dbee/ui/components/kbd";
 import { Label } from "@dbee/ui/components/label";
 import { Separator } from "@dbee/ui/components/separator";
+import { MysqlIconDark } from "@dbee/ui/components/svgs/mysqlIconDark";
+import { MysqlIconLight } from "@dbee/ui/components/svgs/mysqlIconLight";
 import { Postgresql } from "@dbee/ui/components/svgs/postgresql";
 import { Redis } from "@dbee/ui/components/svgs/redis";
 import { Sqlite } from "@dbee/ui/components/svgs/sqlite";
@@ -147,6 +150,108 @@ function Connect({ t }: { t: T }) {
           <Button size="sm">{t.common.save}</Button>
         </div>
       </div>
+    </Frame>
+  );
+}
+
+// The dark blue of the logo is lost on a dark background.
+function Mysql({ className }: { className: string }) {
+  return (
+    <>
+      <MysqlIconLight className={cn(className, "dark:hidden")} />
+      <MysqlIconDark className={cn(className, "hidden dark:block")} />
+    </>
+  );
+}
+
+function NewDatabase({ t }: { t: T }) {
+  const d = t.docker;
+  const engines = [
+    ["PostgreSQL", <Postgresql key="pg" className="size-4" />],
+    ["MySQL", <Mysql key="my" className="size-4" />],
+    ["Redis", <Redis key="r" className="size-4" />],
+    ["SQLite", <Sqlite key="sq" className="h-3 w-auto" />],
+  ] as const;
+  return (
+    <Frame context={d.title}>
+      <div className="flex flex-col gap-3 p-4">
+        <div className="grid grid-cols-4 gap-2 text-sm">
+          {engines.map(([name, icon], index) => (
+            <span
+              key={name}
+              className={cn(
+                "flex h-8 items-center justify-center gap-1.5 rounded-lg border",
+                index === 0 && "bg-muted font-medium",
+              )}
+            >
+              {icon}
+              {name}
+            </span>
+          ))}
+        </div>
+        <Field label={d.password}>
+          <FakeInput>{d.generate}</FakeInput>
+        </Field>
+        <Label className="text-sm font-normal">
+          <Switch size="sm" checked />
+          {d.keepData}
+        </Label>
+      </div>
+      <Overlay>
+        <div className="font-heading font-medium">{d.pull.title}</div>
+        <p className="mt-2 text-sm text-muted-foreground">{d.pull.body("postgres:18")}</p>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="outline" size="sm">
+            {t.common.cancel}
+          </Button>
+          <Button size="sm">{d.pull.download}</Button>
+        </div>
+      </Overlay>
+    </Frame>
+  );
+}
+
+function LocalDatabases({ t }: { t: T }) {
+  const m = t.docker.manage;
+  const rows = [
+    ["shop_local", <Postgresql key="pg" className="size-4" />, m.status.running],
+    ["blog_local", <Mysql key="my" className="size-4" />, m.status.stopped],
+    ["cache_local", <Redis key="r" className="size-4" />, m.status.running],
+  ] as const;
+  return (
+    <Frame context={m.title}>
+      <div className="flex flex-col gap-2 p-4">
+        {rows.map(([name, icon, status]) => (
+          <div key={name} className="flex h-10 items-center gap-2 rounded-lg border px-2 text-sm">
+            {icon}
+            <span className="flex-1">{name}</span>
+            <Badge variant="outline">{status}</Badge>
+            {status === m.status.running ? (
+              <Square className="size-3.5" />
+            ) : (
+              <Play className="size-3.5" />
+            )}
+            <Trash2 className="size-3.5" />
+          </div>
+        ))}
+      </div>
+      <Overlay>
+        <div className="font-heading font-medium">{m.removeTitle("blog_local")}</div>
+        <p className="mt-1 text-sm text-muted-foreground">{m.willDelete}</p>
+        <ul className="mt-3 rounded-lg bg-muted p-2 text-xs">
+          <li>{m.kinds.connection}: blog_local</li>
+          <li>{m.kinds.container}: dbee-4f2a</li>
+          <li>{m.kinds.volume}: dbee-4f2a</li>
+        </ul>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="outline" size="sm">
+            {t.common.cancel}
+          </Button>
+          <Button variant="destructive" size="sm">
+            {m.remove}
+          </Button>
+        </div>
+      </Overlay>
     </Frame>
   );
 }
@@ -568,6 +673,8 @@ function Palette({ t }: { t: T }) {
 /** One frame per item of the timeline copy, in the same order. */
 const frames: ((t: T) => ReactNode)[] = [
   (t) => <Connect t={t} />,
+  (t) => <NewDatabase t={t} />,
+  (t) => <LocalDatabases t={t} />,
   (t) => <HostKey t={t} />,
   (t) => <Query t={t} />,
   (t) => <Filters t={t} />,

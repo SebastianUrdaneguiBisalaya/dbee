@@ -4,7 +4,7 @@
 
 <h1 align="center">dbee</h1>
 
-<p align="center">A minimal, fast, local-first desktop client for PostgreSQL, SQLite and Redis.</p>
+<p align="center">A minimal, fast, local-first desktop client for PostgreSQL, MySQL, SQLite and Redis.</p>
 
 <p align="center">
   <img src="public/dbee.png" alt="dbee showing a PostgreSQL table with filters, pending changes and an open transaction" width="100%" />
@@ -38,11 +38,11 @@ Looking at your data should not require a heavy web tool in every project's Dock
 - **Light:** an installer under 20 MB and idle memory under 150 MB (see [Performance](#performance)).
 - **Local-first:** no account, no cloud, no telemetry.
 - **Safe:** credentials stay in your operating system's credential store.
-- **Focused:** three databases, done well.
+- **Focused:** four databases, done well.
 
 ## Features
 
-**PostgreSQL and SQLite**
+**PostgreSQL, MySQL and SQLite**
 
 - Connection manager with URL import, connection test, TLS and SSH tunnels
 - Schema explorer: tables, views, columns, indexes and relations
@@ -56,6 +56,13 @@ Looking at your data should not require a heavy web tool in every project's Dock
 - Key explorer with pattern search
 - Strings, Hashes, Lists, Sets and Sorted Sets viewing and editing
 - TTL management and a command console
+
+**Local databases**
+
+- Create PostgreSQL, MySQL and Redis databases in Docker, or a new SQLite file
+- Docker is only needed for these, and an image is downloaded only after you confirm it
+- Containers listen on `127.0.0.1` only, and their passwords stay in the credential store
+- Start, stop and remove them: a removal lists what will be deleted first, and only touches what dbee created
 
 Progress is tracked in the [backend roadmap](https://github.com/SebastianUrdaneguiBisalaya/dbee/issues/1).
 
@@ -143,8 +150,10 @@ apps/
 crates/               Rust business logic, no Tauri dependency
   dbee-core/          Shared types, errors and driver traits (boundaries: src/lib.rs)
   dbee-postgres/      PostgreSQL driver
+  dbee-mysql/         MySQL driver
   dbee-sqlite/        SQLite driver
   dbee-redis/         Redis driver
+  dbee-docker/        Local databases in Docker
   dbee-ssh/           SSH tunnels
   dbee-storage/       Saved connections, query history, OS keychain
 packages/
