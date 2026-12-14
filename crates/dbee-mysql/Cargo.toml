@@ -1,0 +1,20 @@
+[package]
+name = "dbee-mysql"
+description = "MySQL driver of dbee"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+dbee-core.workspace = true
+futures-util = { workspace = true, features = ["alloc"] }
+mysql_async.workspace = true
+secrecy.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true

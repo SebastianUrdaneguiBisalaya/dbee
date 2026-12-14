@@ -41,7 +41,8 @@ fn carries_credentials(statement: &str) -> bool {
         // Escapes could spell any of the names above.
         || (matches!(words.first(), Some(&("config" | "acl"))) && lower.contains("\\x"));
 
-    let quoted = lower.contains(['\'', '$']);
+    // MySQL also quotes strings with `"`.
+    let quoted = lower.contains(['\'', '"', '$']);
     let sql = quoted
         && (words.iter().any(|word| {
             word.contains("api_key") || word.split('_').any(|part| SECRET_WORDS.contains(&part))
@@ -90,6 +91,9 @@ mod tests {
             "INSERT INTO k (api_key) VALUES ('hunter2')",
             "SELECT dblink('postgres://ana:hunter2@host/db', 'select 1')",
             "SELECT dblink('host=x password=hunter2', 'select 1')",
+            r#"CREATE USER ana IDENTIFIED BY "hunter2""#,
+            r#"SET PASSWORD = "hunter2""#,
+            r#"INSERT INTO k (api_key) VALUES ("hunter2")"#,
             "AUTH ana hunter2",
             "HELLO 3 AUTH ana hunter2",
             "CONFIG SET requirepass hunter2",
