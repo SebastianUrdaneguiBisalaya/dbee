@@ -6,6 +6,7 @@ import {
   cancelOperation,
   clearDockerPath,
   createDockerDatabase,
+  createSqliteDatabase,
   detectDocker,
   dockerImage,
   pickDockerPath,
@@ -18,6 +19,8 @@ import { useConnections } from "./connections";
 type State = {
   /** Whether the dialog to create a database is shown. */
   open: boolean;
+  /** Whether a database file is being created. */
+  saving: boolean;
   /** Null until Docker has been looked for. */
   detection: Detection | null;
   /** The running operation. */
@@ -34,13 +37,22 @@ type State = {
   /** Forgets the chosen path and looks again. */
   detectAutomatically: () => Promise<void>;
   create: (request: NewDatabase) => Promise<void>;
+  /** Creates an SQLite file, which does not need Docker. */
+  createFile: (name: string) => Promise<void>;
   /** Downloads the image of the pending creation and goes on with it. */
   confirmPull: () => Promise<void>;
   cancel: () => void;
   close: () => void;
 };
 
-const idle = { detection: null, busy: null, stage: null, error: null, pending: null };
+const idle = {
+  saving: false,
+  detection: null,
+  busy: null,
+  stage: null,
+  error: null,
+  pending: null,
+};
 
 export const useDocker = create<State>()((set, get) => {
   const start = (stage: State["stage"] = null) => {
@@ -126,6 +138,21 @@ export const useDocker = create<State>()((set, get) => {
         else set({ busy: null, stage: null, pending: { image: image.name, request } });
       } catch (error) {
         fail(operation, error);
+      }
+    },
+
+    createFile: async (name) => {
+      set({ saving: true, error: null });
+      try {
+        const connection = await createSqliteDatabase(name);
+        // Null when the save dialog was dismissed.
+        if (connection) {
+          await useConnections.getState().saved(connection);
+          set({ open: false, ...idle });
+          void useConnections.getState().open(connection.id);
+        } else set({ saving: false });
+      } catch (error) {
+        set({ saving: false, error: errorMessage(error) });
       }
     },
 

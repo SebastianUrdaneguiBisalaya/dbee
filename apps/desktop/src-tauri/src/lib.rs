@@ -9,6 +9,7 @@ mod menu;
 mod redis;
 mod session;
 mod sql;
+mod sqlite;
 mod state;
 mod updater;
 
@@ -88,6 +89,7 @@ pub fn run() -> tauri::Result<()> {
             redis::key_ttl,
             redis::set_ttl,
             redis::run_command,
+            sqlite::create_sqlite_database,
             docker::detect_docker,
             docker::pick_docker_path,
             docker::clear_docker_path,

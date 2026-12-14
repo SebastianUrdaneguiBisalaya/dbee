@@ -1,7 +1,7 @@
 import {
   Bookmark,
   CircleArrowUp,
-  Container,
+  DatabaseZap,
   History,
   Keyboard,
   Network,
@@ -95,7 +95,7 @@ export function CommandPalette() {
               {t.newConnection}
             </CommandItem>
             <CommandItem onSelect={run(() => void useDocker.getState().show())}>
-              <Container />
+              <DatabaseZap />
               {t.newDatabase}
             </CommandItem>
             <CommandItem onSelect={run(newQuery)}>

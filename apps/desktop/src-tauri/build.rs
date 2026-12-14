@@ -54,6 +54,7 @@ const COMMANDS: &[&str] = &[
     "key_ttl",
     "set_ttl",
     "run_command",
+    "create_sqlite_database",
     "detect_docker",
     "pick_docker_path",
     "clear_docker_path",

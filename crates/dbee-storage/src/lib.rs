@@ -1,5 +1,5 @@
 //! Local persistence of dbee: saved connections, query history, saved queries,
-//! diagram layouts, preferences, created containers and secrets.
+//! diagram layouts, preferences, created containers and files, and secrets.
 //!
 //! Settings live in one SQLite file. Secrets are never written to it: they go to
 //! the operating system's credential store.
@@ -9,6 +9,7 @@ mod connections;
 mod credentials;
 mod diagram;
 mod docker;
+mod files;
 mod history;
 mod redact;
 mod saved;
@@ -23,6 +24,7 @@ pub use connections::{
 pub use credentials::Credentials;
 pub use diagram::NodePosition;
 pub use docker::DockerDatabase;
+pub use files::CreatedFile;
 pub use history::{HistoryEntry, NewHistoryEntry};
 pub use saved::{MAX_SAVED_QUERIES, SavedQuery};
 pub use secrecy::SecretString;

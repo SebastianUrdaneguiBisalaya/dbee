@@ -19,7 +19,7 @@ export const app: Messages["desktop"]["app"] = {
     saved: "Consultas guardadas",
     actions: "Acciones",
     newConnection: "Nueva conexión",
-    newDatabase: "Nueva base de datos con Docker",
+    newDatabase: "Nueva base de datos",
     newQuery: "Nueva consulta",
     diagram: "Abrir el diagrama entidad-relación",
     history: "Mostrar u ocultar el historial",

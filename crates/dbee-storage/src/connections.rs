@@ -83,7 +83,7 @@ impl ConnectionDraft {
         )
     }
 
-    fn encode(&self) -> Result<String> {
+    pub(crate) fn encode(&self) -> Result<String> {
         if self.name.trim().is_empty() {
             return Err(Error::InvalidInput {
                 message: "name is required".into(),

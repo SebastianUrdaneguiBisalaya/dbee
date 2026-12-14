@@ -1,4 +1,4 @@
-/** The dialog that creates a database with Docker. */
+/** The dialog that creates a database: a file, or one that runs in Docker. */
 export const docker = {
   title: "New database",
   looking: "Looking for Docker…",

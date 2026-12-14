@@ -1,4 +1,4 @@
-import { Container, Plus } from "lucide-react";
+import { DatabaseZap, Plus } from "lucide-react";
 
 import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
 import { colorClasses } from "#lib/colors";
@@ -101,7 +101,7 @@ export function ConnectionRail() {
         title={t.common.newDatabase}
         onClick={() => void useDocker.getState().show()}
       >
-        <Container />
+        <DatabaseZap />
       </Button>
     </nav>
   );
