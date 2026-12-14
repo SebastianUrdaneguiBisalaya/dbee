@@ -1,0 +1,4 @@
+#!/bin/sh
+echo '{"Client":{"Version":"28.5.2"},"Server":null}'
+echo 'Cannot connect to the Docker daemon' >&2
+exit 1
