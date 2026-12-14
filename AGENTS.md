@@ -102,5 +102,6 @@ The repo is not in this layout yet. Do not create empty crates or packages ahead
 
 - [ ] Secrets only in the OS credential store (`keyring`): macOS Keychain, Windows Credential Manager, Linux Secret Service.
 - [ ] Never write secrets to disk, logs, errors or query history. Never send them back to the UI.
-- [ ] No telemetry. No network traffic except the user's databases and the update check.
+- [ ] No telemetry. No network traffic except the user's databases, the update check and Docker image downloads.
+- [ ] Download a Docker image only after the user confirms it in the app, with the image name shown.
 - [ ] Confirm destructive statements; honor read-only connections.
