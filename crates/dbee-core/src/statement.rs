@@ -30,8 +30,6 @@ pub enum Destructive {
     Script,
     /// Changes or stops the server.
     Server,
-    /// Reaches files, databases or code outside the connected one.
-    External,
 }
 
 #[derive(PartialEq)]
@@ -61,12 +59,6 @@ impl SqlDialect {
     /// functions and procedures is not seen.
     pub fn destructive(self, sql: &str) -> Option<Destructive> {
         classify(self, &tokens(self, sql))
-    }
-
-    // Whether it has PostgreSQL's dollar quotes, `E'..'` strings and nested
-    // comments, and no backticks.
-    pub(crate) fn reads_like_postgres(self) -> bool {
-        matches!(self, Self::Postgres | Self::Duckdb)
     }
 
     /// Whether the number of rows the database reports for `sql` is exactly
@@ -115,20 +107,8 @@ fn classify(dialect: SqlDialect, tokens: &[Token]) -> Option<Destructive> {
     let tokens = &tokens[start..];
     let has = |wanted: &str| tokens.iter().any(|token| is(token, wanted));
     let mysql = dialect == SqlDialect::Mysql;
-    let duckdb = dialect == SqlDialect::Duckdb;
     match tokens.first()? {
         Token::Word(first) => match first.as_str() {
-            // `INSTALL` and `LOAD` run code, and the others may write files.
-            "attach" | "detach" | "install" | "load" | "export" if duckdb => {
-                Some(Destructive::External)
-            }
-            "force" if duckdb && has("install") => Some(Destructive::External),
-            "copy" if duckdb && has_outside(tokens, "to") => Some(Destructive::External),
-            // Runs the SQL files of a directory.
-            "import" if duckdb => Some(Destructive::External),
-            "create" if duckdb && replaces_table(tokens) => Some(Destructive::Drop),
-            // It explains, and so runs, more than changes to rows.
-            "explain" if duckdb && has("analyze") => classify(dialect, explained(tokens)),
             "drop" => Some(Destructive::Drop),
             "truncate" => Some(Destructive::Truncate),
             // `ALTER TABLE .. TRUNCATE PARTITION`.
@@ -180,41 +160,8 @@ fn change(dialect: SqlDialect, tokens: &[Token]) -> Option<Destructive> {
     }
 }
 
-// Whether this is `CREATE OR REPLACE TABLE`, which drops the one that exists.
-fn replaces_table(tokens: &[Token]) -> bool {
-    let word = |index: usize, wanted: &str| tokens.get(index).is_some_and(|t| is(t, wanted));
-    let kind = if word(3, "temp") || word(3, "temporary") {
-        4
-    } else {
-        3
-    };
-    word(1, "or") && word(2, "replace") && word(kind, "table")
-}
-
-// The statement after `EXPLAIN ANALYZE` or `EXPLAIN (ANALYZE, ..)`.
-fn explained(tokens: &[Token]) -> &[Token] {
-    let mut rest = &tokens[1..];
-    while let Some(token) = rest.first() {
-        if is(token, "analyze") || is(token, "verbose") {
-            rest = &rest[1..];
-        } else if *token == Token::Open {
-            let end = rest.iter().position(|token| *token == Token::Close);
-            rest = end.map_or(&[], |end| &rest[end + 1..]);
-        } else {
-            break;
-        }
-    }
-    rest
-}
-
 // Whether a `WHERE` belongs to this statement and not to a subquery.
 fn filtered(tokens: &[Token]) -> bool {
-    has_outside(tokens, "where")
-}
-
-// Whether `wanted` appears outside parentheses, before any that closes an
-// outer query.
-fn has_outside(tokens: &[Token], wanted: &str) -> bool {
     let mut depth = 0_usize;
     for token in tokens {
         match token {
@@ -223,7 +170,7 @@ fn has_outside(tokens: &[Token], wanted: &str) -> bool {
                 Some(outer) => depth = outer,
                 None => return false,
             },
-            _ if depth == 0 && is(token, wanted) => return true,
+            _ if depth == 0 && is(token, "where") => return true,
             _ => {}
         }
     }
@@ -236,7 +183,7 @@ fn is(token: &Token, wanted: &str) -> bool {
 
 // The tokens of the first statement.
 fn tokens(dialect: SqlDialect, sql: &str) -> Vec<Token> {
-    let postgres = dialect.reads_like_postgres();
+    let postgres = dialect == SqlDialect::Postgres;
     let mysql = dialect == SqlDialect::Mysql;
     let mut versioned = false;
     let mut found = Vec::new();
@@ -283,7 +230,7 @@ fn tokens(dialect: SqlDialect, sql: &str) -> Vec<Token> {
                     .unwrap_or(rest.len());
                 let (word, next) = rest.split_at(end);
                 after = next;
-                // `E'..'` is the string with backslash escapes.
+                // `E'..'` is the PostgreSQL string with backslash escapes.
                 match next.strip_prefix('\'') {
                     Some(text) if postgres && word.eq_ignore_ascii_case("e") => {
                         after = after_quote(text, '\'', true);
@@ -339,7 +286,7 @@ pub(crate) fn after_quote(text: &str, close: char, escapes: bool) -> &str {
     ""
 }
 
-// Only PostgreSQL and DuckDB block comments nest.
+// Only PostgreSQL block comments nest.
 pub(crate) fn after_comment(sql: &str, nests: bool) -> &str {
     let bytes = sql.as_bytes();
     let (mut depth, mut index) = (0_usize, 0);
@@ -376,9 +323,9 @@ pub(crate) fn after_dollar_quote(sql: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::Destructive::{
-        self, AlterDrop, Delete, Drop, External, Replace, Server, Truncate, Update, UpdateAll,
+        self, AlterDrop, Delete, Drop, Replace, Server, Truncate, Update, UpdateAll,
     };
-    use crate::SqlDialect::{Duckdb, Mysql, Postgres, Sqlite};
+    use crate::SqlDialect::{Mysql, Postgres, Sqlite};
 
     #[test]
     fn flags_what_destroys_data() {
@@ -469,60 +416,6 @@ mod tests {
             assert_eq!(Mysql.destructive(sql), None, "{sql}");
         }
         assert_eq!(Sqlite.destructive("kill 5"), None);
-    }
-
-    #[test]
-    fn flags_what_destroys_data_in_duckdb() {
-        let cases: &[(&str, Destructive)] = &[
-            ("/* a /* b */ c */ drop table t", Drop),
-            ("create or replace table t as select 1", Drop),
-            ("create or replace temp table t (a int)", Drop),
-            ("truncate t", Truncate),
-            ("delete from t", Delete),
-            ("update t set a = $$ where $$", UpdateAll),
-            ("update t set a = 1 where b", Update),
-            ("alter table t drop column a", AlterDrop),
-            ("insert or replace into t values (1)", Replace),
-            (
-                "with a as (select 1) insert or replace into t from a",
-                Replace,
-            ),
-            ("copy t to 'a.csv'", External),
-            (
-                "COPY (select a from t) TO 'a.parquet' (format parquet)",
-                External,
-            ),
-            ("copy from database a to b", External),
-            ("export database 'dir'", External),
-            ("import database 'dir'", External),
-            ("attach 'a.db' as a", External),
-            ("detach a", External),
-            ("install httpfs", External),
-            ("force install httpfs", External),
-            ("load 'a.duckdb_extension'", External),
-            ("explain analyze drop table t", Drop),
-            ("explain (analyze, format json) delete from t", Delete),
-            ("explain analyze copy t to 'a.csv'", External),
-        ];
-        for (sql, expected) in cases {
-            assert_eq!(Duckdb.destructive(sql), Some(*expected), "{sql}");
-        }
-        for sql in [
-            "copy t from 'a.csv'",
-            "copy t (\"to\", b) from 'to'",
-            "create table t (a int)",
-            "create or replace view v as select 1",
-            "explain drop table t",
-            "explain analyze select load, install from t",
-            "explain analyze (select 1)",
-            "select $x$ ; drop table t $x$, E'it\\'s; drop'",
-            "from t select replace(a, 'x', 'y')",
-            "select [1, 2][1], {'drop': 1}",
-            "explain analyze",
-        ] {
-            assert_eq!(Duckdb.destructive(sql), None, "{sql}");
-        }
-        assert_eq!(Postgres.destructive("copy t to '/a.csv'"), None);
     }
 
     #[test]

@@ -96,12 +96,9 @@ impl ConnectionDraft {
         }
         self.params.validate()?;
         if let Some(ssh) = &self.ssh {
-            if matches!(
-                self.params,
-                ConnectionParams::Sqlite { .. } | ConnectionParams::Duckdb { .. }
-            ) {
+            if matches!(self.params, ConnectionParams::Sqlite { .. }) {
                 return Err(Error::InvalidInput {
-                    message: "a database file cannot be reached through SSH".into(),
+                    message: "a SQLite file cannot be reached through SSH".into(),
                 });
             }
             ssh.validate()?;

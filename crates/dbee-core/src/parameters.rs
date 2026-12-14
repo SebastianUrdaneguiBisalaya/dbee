@@ -3,7 +3,7 @@
 //! They become the database's own placeholders, so a value is always sent
 //! apart from the SQL and never read as SQL. Like the keyword reader, this
 //! only skips what cannot hold a parameter: strings, quoted identifiers,
-//! comments and `::` casts.
+//! comments and PostgreSQL's `::` casts.
 
 use std::{collections::BTreeMap, ops::Range};
 
@@ -50,9 +50,7 @@ impl SqlDialect {
         let mut copied = 0;
         for (span, name) in found {
             let known = match self {
-                Self::Postgres | Self::Sqlite | Self::Duckdb => {
-                    names.iter().position(|known| *known == name)
-                }
+                Self::Postgres | Self::Sqlite => names.iter().position(|known| *known == name),
                 Self::Mysql => None,
             };
             let position = match known {
@@ -84,7 +82,7 @@ impl SqlDialect {
 
 // Each `:name` of `sql`, with where it is.
 fn named(dialect: SqlDialect, sql: &str) -> Vec<(Range<usize>, &str)> {
-    let postgres = dialect.reads_like_postgres();
+    let postgres = dialect == SqlDialect::Postgres;
     let mysql = dialect == SqlDialect::Mysql;
     let mut versioned = false;
     let mut found = Vec::new();
@@ -115,8 +113,6 @@ fn named(dialect: SqlDialect, sql: &str) -> Vec<(Range<usize>, &str)> {
             }
             // A cast, such as `id::text`.
             ':' if after.starts_with(':') => after = &after[1..],
-            // DuckDB joins a name and a value, as in `{'key':column}`.
-            ':' if dialect == SqlDialect::Duckdb && follows_value(&sql[..start]) => {}
             ':' if after.starts_with(|c: char| c.is_alphabetic() || c == '_') => {
                 let end = after
                     .find(|c: char| !(c.is_alphanumeric() || c == '_'))
@@ -131,7 +127,7 @@ fn named(dialect: SqlDialect, sql: &str) -> Vec<(Range<usize>, &str)> {
                     .unwrap_or(rest.len());
                 let (word, next) = rest.split_at(end);
                 after = next;
-                // `E'..'` is the string with backslash escapes.
+                // `E'..'` is the PostgreSQL string with backslash escapes.
                 if let Some(text) = next.strip_prefix('\'')
                     && postgres
                     && word.eq_ignore_ascii_case("e")
@@ -146,18 +142,12 @@ fn named(dialect: SqlDialect, sql: &str) -> Vec<(Range<usize>, &str)> {
     found
 }
 
-// Whether `before` ends with a name, literal or closed expression, after which
-// no parameter can start.
-fn follows_value(before: &str) -> bool {
-    before.ends_with(|c: char| c.is_alphanumeric() || "_'\")]}".contains(c))
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
     use crate::{
-        SqlDialect::{Duckdb, Mysql, Postgres, Sqlite},
+        SqlDialect::{Mysql, Postgres, Sqlite},
         Value,
     };
 
@@ -210,21 +200,6 @@ mod tests {
         let (bound, params) = Mysql.bind_parameters(sql, &values).unwrap();
         assert!(bound.ends_with("WHERE a = ? OR b = ? OR c = ?"));
         assert_eq!(params, ["1", "2", "1"].map(|text| Value::Text(text.into())));
-    }
-
-    #[test]
-    fn duckdb_structs_and_slices_are_not_parameters() {
-        let sql = "SELECT {'k':a, k:b, 'p': :p}, \"c\":d, e[f:g], $$ :no $$, h::int \
-            FROM t WHERE i IN (:q, :p) /* /* */ :no */";
-        assert_eq!(Duckdb.parameters(sql), ["p", "q"]);
-        let values = BTreeMap::from([
-            ("p".to_owned(), "1".to_owned()),
-            ("q".to_owned(), "2".to_owned()),
-        ]);
-        let (bound, params) = Duckdb.bind_parameters(sql, &values).unwrap();
-        assert!(bound.starts_with("SELECT {'k':a, k:b, 'p': $1}, \"c\":d, e[f:g]"));
-        assert!(bound.contains("i IN ($2, $1)"));
-        assert_eq!(params, ["1", "2"].map(|text| Value::Text(text.into())));
     }
 
     #[test]

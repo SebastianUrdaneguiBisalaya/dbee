@@ -90,8 +90,6 @@ impl ImportRows {
                 SqlDialect::Postgres => false,
                 SqlDialect::Sqlite => type_name.contains("BLOB"),
                 SqlDialect::Mysql => type_name.contains("BLOB") || type_name.contains("BINARY"),
-                // Not a list or struct that holds one.
-                SqlDialect::Duckdb => type_name == "BLOB",
             };
             fields.push((index, binary));
         }
@@ -312,9 +310,9 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 
-    // Opens a file with one row of two binary-looking fields.
-    fn open_binary(name: &str, dialect: SqlDialect, types: [&str; 2]) -> ImportRows {
-        let path = std::env::temp_dir().join(format!("dbee-{name}-{}.csv", std::process::id()));
+    #[test]
+    fn mysql_rows_are_parameters_and_binary_is_decoded() {
+        let path = std::env::temp_dir().join(format!("dbee-mysql-{}.csv", std::process::id()));
         std::fs::write(&path, "\\x00ff,\\x00ff\n").unwrap();
         let column = |name: &str, type_name: &str| ColumnInfo {
             name: name.into(),
@@ -324,7 +322,7 @@ mod tests {
             primary_key_position: None,
         };
         let structure = TableStructure {
-            columns: vec![column("a", types[0]), column("b", types[1])],
+            columns: vec![column("a", "varbinary(8)"), column("b", "varchar(8)")],
             indexes: Vec::new(),
             foreign_keys: Vec::new(),
         };
@@ -336,24 +334,14 @@ mod tests {
             columns: vec![text("a"), text("b")],
             header: false,
         };
-        let rows = ImportRows::open(&import, &path, &structure, dialect).unwrap();
+        let mut rows = ImportRows::open(&import, &path, &structure, SqlDialect::Mysql).unwrap();
+        assert_eq!(rows.sql, "INSERT INTO `t` (`a`, `b`) VALUES (?, ?)");
+        let (_, values) = rows.next_row().unwrap().unwrap();
+        assert_eq!(
+            values,
+            [Value::Bytes(vec![0, 255]), Value::Text("\\x00ff".into())]
+        );
         std::fs::remove_file(path).unwrap();
-        rows
-    }
-
-    #[test]
-    fn rows_are_parameters_and_binary_is_decoded() {
-        let mysql = open_binary("mysql", SqlDialect::Mysql, ["varbinary(8)", "varchar(8)"]);
-        assert_eq!(mysql.sql, "INSERT INTO `t` (`a`, `b`) VALUES (?, ?)");
-        let duckdb = open_binary("duckdb", SqlDialect::Duckdb, ["BLOB", "BLOB[]"]);
-        assert_eq!(duckdb.sql, r#"INSERT INTO "t" ("a", "b") VALUES ($1, $2)"#);
-        for mut rows in [mysql, duckdb] {
-            let (_, values) = rows.next_row().unwrap().unwrap();
-            assert_eq!(
-                values,
-                [Value::Bytes(vec![0, 255]), Value::Text("\\x00ff".into())]
-            );
-        }
     }
 
     #[test]

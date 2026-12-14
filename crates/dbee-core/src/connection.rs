@@ -98,11 +98,6 @@ pub enum ConnectionParams {
         /// Path of the file.
         path: PathBuf,
     },
-    /// A DuckDB database file.
-    Duckdb {
-        /// Path of the file.
-        path: PathBuf,
-    },
     /// A Redis server.
     Redis {
         /// Host name or address.
@@ -168,9 +163,7 @@ impl ConnectionParams {
                     (*port == 0).then_some("port is required")
                 }
             }
-            Self::Sqlite { path } | Self::Duckdb { path } => {
-                path.as_os_str().is_empty().then_some("path is required")
-            }
+            Self::Sqlite { path } => path.as_os_str().is_empty().then_some("path is required"),
         };
         match problem {
             Some(message) => Err(Error::InvalidInput {
@@ -184,17 +177,6 @@ impl ConnectionParams {
 #[cfg(test)]
 mod tests {
     use super::{ConnectionParams, TlsMode};
-
-    #[test]
-    fn duckdb_needs_a_path() {
-        let valid = |path: &str| {
-            ConnectionParams::Duckdb { path: path.into() }
-                .validate()
-                .is_ok()
-        };
-        assert!(valid("a.duckdb"));
-        assert!(!valid(""));
-    }
 
     #[test]
     fn mysql_needs_a_host_a_port_and_a_certificate_that_is_used() {
