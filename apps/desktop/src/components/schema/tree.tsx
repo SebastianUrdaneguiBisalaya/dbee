@@ -5,6 +5,7 @@ import { useMemo, useRef } from "react";
 import { cn } from "@dbee/ui/lib/utils";
 
 import type { ConnectionId, TableSummary } from "../../ipc";
+import { useConnections } from "../../stores/connections";
 import { useMessages } from "../../stores/locale";
 import { useSchema, type Explorer } from "../../stores/schema";
 import { activeTab, sameTable, useTabs } from "../../stores/tabs";
@@ -15,8 +16,11 @@ type Row =
 
 const ROW_HEIGHT = 28;
 
-/** The tree as a flat list. A search opens every schema that has a match. */
-const toRows = ({ objects, search, expanded }: Explorer): Row[] => {
+/**
+ * The tree as a flat list. A search opens every schema that has a match;
+ * `home`, the database of a MySQL connection, starts open.
+ */
+const toRows = ({ objects, search, expanded }: Explorer, home: string | null): Row[] => {
   if (objects.status !== "ready") return [];
   const { schemas, tables } = objects.data;
   const groups = new Map<string, TableSummary[]>(schemas.map((schema) => [schema, []]));
@@ -33,7 +37,8 @@ const toRows = ({ objects, search, expanded }: Explorer): Row[] => {
     if (needle && group.length === 0) continue;
     const open =
       needle !== "" ||
-      (expanded[schema] ?? (schema === "public" || schema === "main" || groups.size === 1));
+      (expanded[schema] ??
+        (schema === "public" || schema === "main" || schema === home || groups.size === 1));
     rows.push({ type: "schema", schema, expanded: open });
     if (!open) continue;
     for (const summary of group) rows.push({ type: "table", summary });
@@ -47,7 +52,11 @@ export function SchemaTree({ id, explorer }: { id: ConnectionId; explorer: Explo
   const selected = useTabs((state) => activeTab(state, id)?.table ?? undefined);
   const toggle = useSchema((state) => state.toggle);
   const scroller = useRef<HTMLDivElement>(null);
-  const rows = useMemo(() => toRows(explorer), [explorer]);
+  const home = useConnections((state) => {
+    const params = state.connections.find((connection) => connection.id === id)?.params;
+    return params?.kind === "mysql" ? params.database : null;
+  });
+  const rows = useMemo(() => toRows(explorer, home), [explorer, home]);
   const t = useMessages().schema.tree;
   // The React Compiler is not used, so nothing memoizes what it returns.
   // oxlint-disable-next-line react/incompatible-library

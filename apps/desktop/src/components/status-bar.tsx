@@ -114,7 +114,8 @@ export function StatusBar() {
   const params = connection?.params;
   // "Prefer" may end up unencrypted, so it is not claimed.
   const encrypted =
-    (params?.kind === "postgres" && (params.tls === "require" || params.tls === "verify-full")) ||
+    ((params?.kind === "postgres" || params?.kind === "mysql") &&
+      (params.tls === "require" || params.tls === "verify-full")) ||
     (params?.kind === "redis" && params.tls);
   const result = tab && summary(tab, t.app.status);
 

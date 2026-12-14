@@ -53,7 +53,7 @@ export const saveConnection = (args: {
 
 export const deleteConnection = (id: ConnectionId) => invoke<void>("delete_connection", { id });
 
-/** Saves a `postgres://` or `redis://` URL as a new connection. */
+/** Saves a `postgres://`, `mysql://` or `redis://` URL as a new connection. */
 export const importConnection = (url: string) => invoke<Connection>("import_connection", { url });
 
 export const savedSecrets = (id: ConnectionId) => invoke<SavedSecrets>("saved_secrets", { id });
@@ -139,7 +139,10 @@ export const execute = (
 ) => stream("execute", args, onEvent);
 
 /** The named parameters of `sql`, such as `email` for `:email`, in order. */
-export const statementParameters = (dialect: "postgres" | "sqlite", sql: string) =>
+/** The SQL variant a statement is read in. */
+export type Dialect = "postgres" | "sqlite" | "mysql";
+
+export const statementParameters = (dialect: Dialect, sql: string) =>
   invoke<string[]>("statement_parameters", { dialect, sql });
 
 export const queryTable = (
