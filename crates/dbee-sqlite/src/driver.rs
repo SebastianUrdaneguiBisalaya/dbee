@@ -32,7 +32,7 @@ impl SqliteDriver {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidInput`] if the file, or one SQLite keeps next to
+    /// Returns [`Error::FileExists`] if the file, or one SQLite keeps next to
     /// it, already exists, and [`Error::Connection`] if it cannot be written.
     pub fn create(path: &Path) -> Result<Self> {
         // A journal left by an older database would be applied to the new one.
@@ -40,7 +40,7 @@ impl SqliteDriver {
             .iter()
             .any(|suffix| companion(path, suffix).exists())
         {
-            return Err(already_exists());
+            return Err(Error::FileExists);
         }
         // Atomic, so a file that appears meanwhile is not overwritten either.
         OpenOptions::new()
@@ -48,7 +48,7 @@ impl SqliteDriver {
             .create_new(true)
             .open(path)
             .map_err(|error| match error.kind() {
-                ErrorKind::AlreadyExists => already_exists(),
+                ErrorKind::AlreadyExists => Error::FileExists,
                 _ => Error::Connection {
                     message: error.to_string(),
                 },
@@ -145,12 +145,6 @@ fn companion(path: &Path, suffix: &str) -> PathBuf {
     let mut name = OsString::from(path);
     name.push(suffix);
     name.into()
-}
-
-fn already_exists() -> Error {
-    Error::InvalidInput {
-        message: "a file already exists there; choose another name".into(),
-    }
 }
 
 #[async_trait]
@@ -539,7 +533,7 @@ mod tests {
         assert!(written.starts_with(b"SQLite format 3"));
 
         let again = SqliteDriver::create(&path);
-        assert!(matches!(again, Err(Error::InvalidInput { .. })));
+        assert!(matches!(again, Err(Error::FileExists)));
         assert_eq!(std::fs::read(&path).unwrap(), written);
 
         let other = directory.join("other.db");

@@ -30,7 +30,6 @@ export const docker = {
     empty: "dbee has not created any database yet.",
     docker: "Docker",
     files: "Files",
-    unavailable: (reason: string) => `Docker could not be asked: ${reason}`,
     status: {
       running: "Running",
       stopped: "Stopped",

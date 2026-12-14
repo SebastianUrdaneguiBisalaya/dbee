@@ -32,7 +32,6 @@ export const docker: Messages["desktop"]["docker"] = {
     empty: "dbee todavía no ha creado ninguna base de datos.",
     docker: "Docker",
     files: "Archivos",
-    unavailable: (reason) => `No se pudo consultar Docker: ${reason}`,
     status: {
       running: "En ejecución",
       stopped: "Detenida",

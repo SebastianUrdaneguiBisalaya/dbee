@@ -12,7 +12,7 @@ use secrecy::{ExposeSecret, SecretString};
 use uuid::Uuid;
 
 use crate::{
-    Engine, cli,
+    Detection, Engine, cli,
     engine::{ENGINE_LABEL, MANAGED_LABEL},
     locate,
 };
@@ -53,22 +53,21 @@ impl Docker {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidInput`] if there is none.
+    /// Returns [`Error::DockerNotInstalled`] if there is none.
     pub fn find(saved: Option<&Path>) -> Result<Self> {
         saved
             .map(Path::to_path_buf)
             .or_else(locate::find)
             .map(|program| Self { program })
-            .ok_or_else(|| Error::InvalidInput {
-                message: "Docker is not installed".into(),
-            })
+            .ok_or(Error::DockerNotInstalled)
     }
 
     /// Whether the image of `engine` is already on this machine.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Connection`] if Docker fails, or [`Error::Cancelled`] or
+    /// Returns [`Error::DockerNotRunning`] if the engine does not answer,
+    /// [`Error::Docker`] if it fails, or [`Error::Cancelled`] or
     /// [`Error::Timeout`].
     pub async fn has_image(&self, engine: Engine, context: &ExecutionContext) -> Result<bool> {
         self.has_reference(engine.image(), context).await
@@ -296,22 +295,24 @@ impl Docker {
             .run(async {
                 cli::run(&self.program, &arguments, environment)
                     .await
-                    .map_err(|error| Error::Connection {
-                        message: format!("Docker could not be run: {error}"),
+                    .map_err(|error| Error::Docker {
+                        message: error.to_string(),
                     })
             })
             .await?;
         if output.success {
             return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
         }
+        // Asked, because how the CLI words it changes between versions.
+        if crate::probe(&self.program, context).await? == Detection::NotRunning {
+            return Err(Error::DockerNotRunning);
+        }
         let mut message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         // Docker does not print them, but an error must never carry one.
         for (_, secret) in environment {
             message = message.replace(secret.expose_secret(), "***");
         }
-        Err(Error::Connection {
-            message: format!("Docker: {message}"),
-        })
+        Err(Error::Docker { message })
     }
 }
 

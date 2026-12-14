@@ -1,0 +1,5 @@
+#!/bin/sh
+# A CLI whose engine does not answer: everything fails.
+[ "$1" = version ] && echo '{"Client":{"Version":"1"},"Server":null}'
+echo 'Cannot connect to the Docker daemon' >&2
+exit 1
