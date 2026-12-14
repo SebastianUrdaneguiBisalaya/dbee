@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Container, Plus } from "lucide-react";
 
 import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
 import { colorClasses } from "#lib/colors";
@@ -12,6 +12,7 @@ import {
 import { cn } from "@dbee/ui/lib/utils";
 
 import { useConnections } from "../../stores/connections";
+import { useDocker } from "../../stores/docker";
 import { useMessages } from "../../stores/locale";
 import { useTabs } from "../../stores/tabs";
 
@@ -92,6 +93,15 @@ export function ConnectionRail() {
         onClick={() => useConnections.setState({ editing: "new" })}
       >
         <Plus />
+      </Button>
+      <Button
+        variant="outline"
+        size="icon-lg"
+        aria-label={t.common.newDatabase}
+        title={t.common.newDatabase}
+        onClick={() => void useDocker.getState().show()}
+      >
+        <Container />
       </Button>
     </nav>
   );

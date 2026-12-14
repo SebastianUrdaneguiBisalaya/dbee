@@ -13,6 +13,7 @@ import {
 import { Spinner } from "@dbee/ui/components/spinner";
 
 import { useConnections } from "../../stores/connections";
+import { useDocker } from "../../stores/docker";
 import { useMessages } from "../../stores/locale";
 import { activeTab, useTabs } from "../../stores/tabs";
 
@@ -77,9 +78,14 @@ export function Workspace() {
     title = w.noneYet;
     description = w.add;
     action = (
-      <Button onClick={() => useConnections.setState({ editing: "new" })}>
-        {t.common.newConnection}
-      </Button>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button onClick={() => useConnections.setState({ editing: "new" })}>
+          {t.common.newConnection}
+        </Button>
+        <Button variant="outline" onClick={() => void useDocker.getState().show()}>
+          {t.common.newDatabase}
+        </Button>
+      </div>
     );
   } else if (connection) {
     title = connection.name;

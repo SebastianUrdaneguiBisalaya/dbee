@@ -10,16 +10,21 @@ import type {
   Connection,
   ConnectionDraft,
   ConnectionId,
+  CreationStage,
   CsvImport,
+  Detection,
   DownloadProgress,
+  Engine,
   ExportFormat,
   ExportSource,
   HistoryEntry,
+  ImageStatus,
   KeyPage,
   Metadata,
   NodePosition,
   PageRequest,
   NewValue,
+  PasswordInput,
   PlannedStatement,
   ReferencingKey,
   ResultEvent,
@@ -298,4 +303,34 @@ export const installUpdate = (
   const channel = new Channel<DownloadProgress>();
   channel.onmessage = onProgress;
   return invoke<void>("install_update", { operation, onProgress: channel });
+};
+
+export const detectDocker = (operation: string) =>
+  invoke<Detection>("detect_docker", { operation });
+
+/** Asks for the Docker CLI with a native dialog and saves it. Null if dismissed. */
+export const pickDockerPath = (operation: string) =>
+  invoke<Detection | null>("pick_docker_path", { operation });
+
+/** Forgets the saved path, so Docker is searched for again. */
+export const clearDockerPath = () => invoke<void>("clear_docker_path");
+
+export const dockerImage = (operation: string, engine: Engine) =>
+  invoke<ImageStatus>("docker_image", { operation, engine });
+
+export type NewDatabase = {
+  engine: Engine;
+  name: string;
+  password: PasswordInput;
+  keepData: boolean;
+};
+
+/** `pull` is the user's confirmation to download a missing image. */
+export const createDockerDatabase = (
+  args: NewDatabase & { operation: string; pull: boolean },
+  onStage: (stage: CreationStage) => void,
+) => {
+  const channel = new Channel<CreationStage>();
+  channel.onmessage = onStage;
+  return invoke<Connection>("create_docker_database", { ...args, onStage: channel });
 };

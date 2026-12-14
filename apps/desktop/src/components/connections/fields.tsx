@@ -1,5 +1,11 @@
 import { type ComponentProps } from "react";
-import { useController, useFormContext, useWatch, type FieldPathByValue } from "react-hook-form";
+import {
+  useController,
+  useFormContext,
+  useWatch,
+  type FieldPathByValue,
+  type FieldValues,
+} from "react-hook-form";
 
 import type { FormValues } from "#lib/connection-form";
 import { Button } from "@dbee/ui/components/button";
@@ -11,23 +17,24 @@ import { cn } from "@dbee/ui/lib/utils";
 import { pickFile } from "../../ipc";
 import { useMessages } from "../../stores/locale";
 
-type TextName = FieldPathByValue<FormValues, string>;
+// The fields default to the connection form; other forms pass their own values.
+type TextName<T extends FieldValues = FormValues> = FieldPathByValue<T, string>;
 type NumberName = FieldPathByValue<FormValues, number>;
-type BooleanName = FieldPathByValue<FormValues, boolean>;
+type BooleanName<T extends FieldValues = FormValues> = FieldPathByValue<T, boolean>;
 
 type InputProps = Omit<ComponentProps<typeof Input>, "name"> & {
   label: string;
   required?: boolean;
 };
 
-export function TextField({
+export function TextField<T extends FieldValues = FormValues>({
   name,
   label,
   required,
   className,
   ...props
-}: InputProps & { name: TextName }) {
-  const { register, getFieldState, formState } = useFormContext<FormValues>();
+}: InputProps & { name: TextName<T> }) {
+  const { register, getFieldState, formState } = useFormContext<T>();
   const { error } = getFieldState(name, formState);
   const t = useMessages().connections.form;
   return (
@@ -76,8 +83,14 @@ export function NumberField({
   );
 }
 
-export function SwitchField({ name, label }: { name: BooleanName; label: string }) {
-  const { field } = useController<FormValues, BooleanName>({ name });
+export function SwitchField<T extends FieldValues = FormValues>({
+  name,
+  label,
+}: {
+  name: BooleanName<T>;
+  label: string;
+}) {
+  const { field } = useController<T, BooleanName<T>>({ name });
   return (
     <Field orientation="horizontal">
       <Switch id={name} checked={field.value} onCheckedChange={field.onChange} />
