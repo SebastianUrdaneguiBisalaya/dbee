@@ -3,6 +3,7 @@ export const common = {
   cancel: "Cancel",
   close: "Close",
   loading: "Loading",
+  notifications: "Notifications",
   save: "Save",
   delete: "Delete",
   edit: "Edit",

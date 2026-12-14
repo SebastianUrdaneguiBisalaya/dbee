@@ -15,7 +15,7 @@ import { guardWindowClose } from "./ipc";
 import { useConnections } from "./stores/connections";
 import { useDocker, useLocalDatabases } from "./stores/docker";
 import { useHostKey } from "./stores/host-key";
-import { messages } from "./stores/locale";
+import { messages, useMessages } from "./stores/locale";
 import { usePalette } from "./stores/palette";
 import { showShortcuts, toggleHistory, usePanels } from "./stores/panels";
 import { hasUnsaved, useTabs } from "./stores/tabs";
@@ -78,6 +78,7 @@ export function App() {
     return () => void listening.then((stop) => stop?.());
   }, []);
   const theme = useTheme((state) => state.theme);
+  const t = useMessages().common;
   const editing = useConnections((state) => state.editing !== null);
   const deleting = useConnections((state) => state.deleting !== null);
   const asking = useHostKey((state) => state.prompt !== null);
@@ -153,7 +154,11 @@ export function App() {
       )}
       <DeleteConnectionDialog />
       <DiscardDialog />
-      <Toaster theme={theme ?? "system"} position="bottom-center" />
+      <Toaster
+        theme={theme ?? "system"}
+        position="bottom-center"
+        containerAriaLabel={t.notifications}
+      />
       {/* Last, so it opens above the form that is testing a connection. */}
       <HostKeyDialog />
     </div>
