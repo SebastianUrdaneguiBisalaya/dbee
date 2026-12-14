@@ -1,5 +1,5 @@
 import { Play, Square, Trash2 } from "lucide-react";
-import { type ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 
 import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
 import {
@@ -210,6 +210,7 @@ function RemovalDialog() {
   const unsaved = useTabs(({ tabs }) =>
     tabs.some((tab) => open.includes(tab.connection) && hasUnsaved(tab)),
   );
+  const cancel = useRef<HTMLButtonElement>(null);
   const t = useMessages();
   const m = t.docker.manage;
   if (!removal) return null;
@@ -217,6 +218,13 @@ function RemovalDialog() {
   const names = connections.filter((saved) => open.includes(saved.id)).map((saved) => saved.name);
   // After a failure or an open connection, what there is has to be read again.
   const stale = report !== null || open.length > 0 || (error !== null && !operation);
+
+  // For the buttons that disappear once used. Focus moves while they still have
+  // it, so it stays visible, and never to the one that deletes.
+  const leave = (action: () => Promise<void>) => {
+    cancel.current?.focus();
+    void action();
+  };
 
   return (
     // Stopped only with its button, so a stray key cannot leave it half done.
@@ -246,18 +254,18 @@ function RemovalDialog() {
               {t.common.cancel}
             </Button>
           ) : (
-            <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
+            <AlertDialogCancel ref={cancel}>{t.common.cancel}</AlertDialogCancel>
           )}
           {open.length > 0 && !removing && (
             <Button
               variant={unsaved ? "destructive" : "default"}
-              onClick={() => void disconnectRemoval()}
+              onClick={() => leave(disconnectRemoval)}
             >
               {t.common.disconnect}
             </Button>
           )}
           {stale && open.length === 0 && !removing && (
-            <Button onClick={() => void askRemoval(id, name)}>
+            <Button onClick={() => leave(() => askRemoval(id, name))}>
               {report ? t.common.retry : m.checkAgain}
             </Button>
           )}
