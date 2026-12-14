@@ -18,6 +18,7 @@ export const app = {
     actions: "Actions",
     newConnection: "New connection",
     newDatabase: "New database",
+    localDatabases: "Local databases",
     newQuery: "New query",
     diagram: "Open the entity-relationship diagram",
     history: "Show or hide the history",

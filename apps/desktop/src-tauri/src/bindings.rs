@@ -22,7 +22,8 @@ use ts_rs::{Config, TS};
 
 use crate::{
     commands::{SavedSecrets, SecretInput},
-    docker::{CreationStage, ImageStatus, LocalDatabase, PasswordInput},
+    docker::{CreationStage, ImageStatus, PasswordInput},
+    local::{ContainerStatus, DockerEntry, FileEntry, LocalDatabases},
     removal::{RemovalItem, RemovalKind, RemovalPlan, RemovalReport},
     sql::ResultEvent,
     updater::{DownloadProgress, UpdateStatus},
@@ -100,7 +101,10 @@ fn generate() -> String {
         ImageStatus::decl(&config),
         PasswordInput::decl(&config),
         CreationStage::decl(&config),
-        LocalDatabase::decl(&config),
+        ContainerStatus::decl(&config),
+        DockerEntry::decl(&config),
+        FileEntry::decl(&config),
+        LocalDatabases::decl(&config),
         RemovalKind::decl(&config),
         RemovalItem::decl(&config),
         RemovalPlan::decl(&config),

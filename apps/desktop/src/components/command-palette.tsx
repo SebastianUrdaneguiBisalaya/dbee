@@ -6,6 +6,7 @@ import {
   Keyboard,
   Network,
   Plus,
+  Server,
   SquareTerminal,
   SunMoon,
 } from "lucide-react";
@@ -24,7 +25,7 @@ import {
 } from "@dbee/ui/components/command";
 
 import { useConnections } from "../stores/connections";
-import { useDocker } from "../stores/docker";
+import { useDocker, useLocalDatabases } from "../stores/docker";
 import { useMessages } from "../stores/locale";
 import { usePalette } from "../stores/palette";
 import { showShortcuts, toggleHistory } from "../stores/panels";
@@ -97,6 +98,10 @@ export function CommandPalette() {
             <CommandItem onSelect={run(() => void useDocker.getState().show())}>
               <DatabaseZap />
               {t.newDatabase}
+            </CommandItem>
+            <CommandItem onSelect={run(() => void useLocalDatabases.getState().show())}>
+              <Server />
+              {t.localDatabases}
             </CommandItem>
             <CommandItem onSelect={run(newQuery)}>
               <SquareTerminal />

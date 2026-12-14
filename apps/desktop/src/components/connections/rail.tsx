@@ -1,4 +1,4 @@
-import { DatabaseZap, Plus } from "lucide-react";
+import { DatabaseZap, Plus, Server } from "lucide-react";
 
 import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
 import { colorClasses } from "#lib/colors";
@@ -12,7 +12,7 @@ import {
 import { cn } from "@dbee/ui/lib/utils";
 
 import { useConnections } from "../../stores/connections";
-import { useDocker } from "../../stores/docker";
+import { useDocker, useLocalDatabases } from "../../stores/docker";
 import { useMessages } from "../../stores/locale";
 import { useTabs } from "../../stores/tabs";
 
@@ -102,6 +102,15 @@ export function ConnectionRail() {
         onClick={() => void useDocker.getState().show()}
       >
         <DatabaseZap />
+      </Button>
+      <Button
+        variant="outline"
+        size="icon-lg"
+        aria-label={t.common.localDatabases}
+        title={t.common.localDatabases}
+        onClick={() => void useLocalDatabases.getState().show()}
+      >
+        <Server />
       </Button>
     </nav>
   );

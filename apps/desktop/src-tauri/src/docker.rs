@@ -4,9 +4,7 @@ use std::{path::PathBuf, time::Duration};
 
 use dbee_core::{Error, ExecutionContext, Result};
 use dbee_docker::{Detection, Docker, Engine};
-use dbee_storage::{
-    Connection, ConnectionDraft, ConnectionId, SecretChange, SecretChanges, SecretString, Store,
-};
+use dbee_storage::{Connection, ConnectionDraft, SecretChange, SecretChanges, SecretString, Store};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State, ipc::Channel};
 use tauri_plugin_dialog::DialogExt;
@@ -80,15 +78,6 @@ pub(crate) enum CreationStage {
     Pulling,
     Starting,
     Waiting,
-}
-
-/// A database dbee created in Docker.
-#[derive(Serialize, TS)]
-pub(crate) struct LocalDatabase {
-    container: String,
-    engine: Engine,
-    running: bool,
-    connection: Option<ConnectionId>,
 }
 
 pub(crate) async fn docker(state: &AppState) -> Result<Docker> {
@@ -232,29 +221,6 @@ async fn ping(
         ))
     })
     .await
-}
-
-#[tauri::command]
-pub(crate) async fn list_docker_databases(
-    state: State<'_, AppState>,
-    operation: String,
-) -> Result<Vec<LocalDatabase>> {
-    let docker = docker(&state).await?;
-    let recorded = with_store(&state, Store::docker_databases).await?;
-    let running = state.begin(&operation, ExecutionContext::with_timeout(Some(TIMEOUT)));
-    let containers = docker.containers(&running.context).await?;
-    Ok(containers
-        .into_iter()
-        .map(|container| LocalDatabase {
-            connection: recorded
-                .iter()
-                .find(|record| record.container == container.name)
-                .map(|record| record.connection.clone()),
-            container: container.name,
-            engine: container.engine,
-            running: container.running,
-        })
-        .collect())
 }
 
 #[tauri::command]

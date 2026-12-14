@@ -62,7 +62,7 @@
     "allow-clear-docker-path",
     "allow-docker-image",
     "allow-create-docker-database",
-    "allow-list-docker-databases",
+    "allow-list-local-databases",
     "allow-start-docker-database",
     "allow-stop-docker-database",
     "allow-plan-database-removal",

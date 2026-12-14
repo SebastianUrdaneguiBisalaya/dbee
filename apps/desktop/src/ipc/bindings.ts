@@ -942,7 +942,29 @@ export type PasswordInput = { "action": "generate" } | { "action": "own", "value
 
 export type CreationStage = "pulling" | "starting" | "waiting";
 
-export type LocalDatabase = { container: string, engine: Engine, running: boolean, connection: ConnectionId | null, };
+export type ContainerStatus = "running" | "stopped" | "missing" | "unknown";
+
+export type DockerEntry = { connection: ConnectionId, 
+/**
+ * Of its connection, or of its container once that was deleted.
+ */
+name: string, 
+/**
+ * Unknown if neither the connection nor the container is left.
+ */
+engine: Engine | null, container: string, status: ContainerStatus, };
+
+export type FileEntry = { connection: ConnectionId, 
+/**
+ * Of its connection, or of the file once that was deleted.
+ */
+name: string, path: string, missing: boolean, };
+
+export type LocalDatabases = { docker: Array<DockerEntry>, files: Array<FileEntry>, 
+/**
+ * Why the containers could not be asked about.
+ */
+dockerError: Error | null, };
 
 export type RemovalKind = "connection" | "container" | "volume" | "image" | "file";
 
