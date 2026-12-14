@@ -9,7 +9,10 @@ use std::{collections::BTreeMap, ops::Range};
 
 use crate::{
     Error, Result, SqlDialect, Value,
-    statement::{after_comment, after_dollar_quote, after_quote},
+    statement::{
+        after_comment, after_dollar_quote, after_quote, inside_versioned_comment,
+        starts_line_comment,
+    },
 };
 
 impl SqlDialect {
@@ -26,7 +29,8 @@ impl SqlDialect {
     }
 
     /// Replaces each named parameter of `sql` with a placeholder and returns
-    /// the values in placeholder order. A name used twice is one placeholder.
+    /// the values in placeholder order. A name used twice is one placeholder,
+    /// except in MySQL, where each use takes its own copy of the value.
     /// Values are text: the database converts each to the type it needs.
     ///
     /// # Errors
@@ -45,7 +49,11 @@ impl SqlDialect {
         let mut bound = String::with_capacity(sql.len());
         let mut copied = 0;
         for (span, name) in found {
-            let position = match names.iter().position(|known| *known == name) {
+            let known = match self {
+                Self::Postgres | Self::Sqlite => names.iter().position(|known| *known == name),
+                Self::Mysql => None,
+            };
+            let position = match known {
                 Some(index) => index + 1,
                 None => {
                     names.push(name);
@@ -75,19 +83,29 @@ impl SqlDialect {
 // Each `:name` of `sql`, with where it is.
 fn named(dialect: SqlDialect, sql: &str) -> Vec<(Range<usize>, &str)> {
     let postgres = dialect == SqlDialect::Postgres;
+    let mysql = dialect == SqlDialect::Mysql;
+    let mut versioned = false;
     let mut found = Vec::new();
     let mut rest = sql;
     while let Some(first) = rest.chars().next() {
         let start = sql.len() - rest.len();
         let mut after = &rest[first.len_utf8()..];
         match first {
-            '-' if after.starts_with('-') => {
+            '-' | '#' if starts_line_comment(dialect, rest) => {
                 after = after.split_once('\n').map_or("", |(_, next)| next);
             }
+            '/' if mysql && after.starts_with("*!") => {
+                after = inside_versioned_comment(after);
+                versioned = true;
+            }
+            '*' if versioned && after.starts_with('/') => {
+                after = &after[1..];
+                versioned = false;
+            }
             '/' if after.starts_with('*') => after = after_comment(rest, postgres),
-            '\'' | '"' => after = after_quote(after, first, false),
+            '\'' | '"' => after = after_quote(after, first, mysql),
             '`' if !postgres => after = after_quote(after, '`', false),
-            '[' if !postgres => after = after_quote(after, ']', false),
+            '[' if dialect == SqlDialect::Sqlite => after = after_quote(after, ']', false),
             '$' if postgres => {
                 if let Some(next) = after_dollar_quote(rest) {
                     after = next;
@@ -129,7 +147,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use crate::{
-        SqlDialect::{Postgres, Sqlite},
+        SqlDialect::{Mysql, Postgres, Sqlite},
         Value,
     };
 
@@ -169,6 +187,19 @@ mod tests {
             lite,
             "SELECT * FROM t WHERE email = ?1 OR id = ?2 OR alt = ?1"
         );
+    }
+
+    #[test]
+    fn mysql_repeats_the_value_of_a_repeated_name() {
+        let values = BTreeMap::from([
+            ("a".to_owned(), "1".to_owned()),
+            ("b".to_owned(), "2".to_owned()),
+        ]);
+        let sql = "SELECT `:no`, 'it\\'s :no', @x := 1 # :no\n WHERE a = :a OR b = :b OR c = :a";
+        assert_eq!(Mysql.parameters(sql), ["a", "b"]);
+        let (bound, params) = Mysql.bind_parameters(sql, &values).unwrap();
+        assert!(bound.ends_with("WHERE a = ? OR b = ? OR c = ?"));
+        assert_eq!(params, ["1", "2", "1"].map(|text| Value::Text(text.into())));
     }
 
     #[test]

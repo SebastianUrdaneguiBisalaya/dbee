@@ -45,6 +45,31 @@ tls: TlsMode,
  * PEM file with the authorities to trust instead of the system's, for
  * [`TlsMode::VerifyFull`]. Needed for private ones, such as Amazon RDS.
  */
+rootCertificate: string | null, } | { "kind": "mysql", 
+/**
+ * Host name or address.
+ */
+host: string, 
+/**
+ * TCP port.
+ */
+port: number, 
+/**
+ * Default database, or empty for none.
+ */
+database: string, 
+/**
+ * Account to log in as.
+ */
+user: string, 
+/**
+ * TLS behavior.
+ */
+tls: TlsMode, 
+/**
+ * PEM file with the authorities to trust instead of the system's, for
+ * [`TlsMode::VerifyFull`].
+ */
 rootCertificate: string | null, } | { "kind": "sqlite", 
 /**
  * Path of the file.

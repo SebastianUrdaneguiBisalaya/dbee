@@ -1,4 +1,4 @@
-//! Connections from `postgres://` and `redis://` URLs.
+//! Connections from `postgres://`, `mysql://` and `redis://` URLs.
 //!
 //! Errors never repeat the input, because it may contain a password.
 
@@ -18,7 +18,7 @@ pub struct ImportedConnection {
     pub password: Option<SecretString>,
 }
 
-/// Reads a `postgres`, `postgresql`, `redis` or `rediss` URL.
+/// Reads a `postgres`, `postgresql`, `mysql`, `redis` or `rediss` URL.
 ///
 /// # Errors
 ///
@@ -74,6 +74,32 @@ pub fn parse_connection_url(input: &str) -> Result<ImportedConnection> {
                 root_certificate,
             }
         }
+        "mysql" => {
+            let mut tls = None;
+            let mut root_certificate = None;
+            for (key, value) in url.query_pairs() {
+                match key.as_ref() {
+                    "ssl-mode" | "sslmode" | "sslMode" => tls = Some(mysql_tls_mode(&value)?),
+                    "ssl-ca" => root_certificate = Some(value.into_owned().into()),
+                    "user" => user = value.into_owned(),
+                    "password" => password = Some(value.into_owned()),
+                    // Other client options have no setting in dbee.
+                    _ => {}
+                }
+            }
+            // MySQL clients also verify when a certificate comes without a mode.
+            if root_certificate.is_some() && matches!(tls, None | Some(TlsMode::Require)) {
+                tls = Some(TlsMode::VerifyFull);
+            }
+            ConnectionParams::Mysql {
+                host: host.clone(),
+                port: url.port().unwrap_or(3306),
+                database: path,
+                user,
+                tls: tls.unwrap_or_default(),
+                root_certificate,
+            }
+        }
         scheme @ ("redis" | "rediss") => ConnectionParams::Redis {
             host: host.clone(),
             port: url.port().unwrap_or(6379),
@@ -87,12 +113,16 @@ pub fn parse_connection_url(input: &str) -> Result<ImportedConnection> {
             tls: scheme == "rediss",
             root_certificate: None,
         },
-        _ => return Err(invalid("use a postgres:// or redis:// URL")),
+        _ => return Err(invalid("use a postgres://, mysql:// or redis:// URL")),
     };
     params.validate()?;
 
     let name = match &params {
-        ConnectionParams::Postgres { database, .. } if !database.is_empty() => database.clone(),
+        ConnectionParams::Postgres { database, .. } | ConnectionParams::Mysql { database, .. }
+            if !database.is_empty() =>
+        {
+            database.clone()
+        }
         _ => host,
     };
     Ok(ImportedConnection {
@@ -117,6 +147,17 @@ fn tls_mode(value: &str) -> Result<TlsMode> {
         // `verify-ca` is rounded up, never down, to full verification.
         "verify-ca" | "verify-full" => Ok(TlsMode::VerifyFull),
         _ => Err(invalid("unknown sslmode")),
+    }
+}
+
+fn mysql_tls_mode(value: &str) -> Result<TlsMode> {
+    match value.to_ascii_uppercase().as_str() {
+        "DISABLED" => Ok(TlsMode::Disable),
+        "PREFERRED" => Ok(TlsMode::Prefer),
+        "REQUIRED" => Ok(TlsMode::Require),
+        // `VERIFY_CA` is rounded up, never down, to full verification.
+        "VERIFY_CA" | "VERIFY_IDENTITY" => Ok(TlsMode::VerifyFull),
+        _ => Err(invalid("unknown ssl-mode")),
     }
 }
 
@@ -179,6 +220,37 @@ mod tests {
     }
 
     #[test]
+    fn mysql_url_fills_settings_and_separates_the_password() {
+        let imported =
+            parse_connection_url("mysql://ana:p%40ss@db.example.com/shop?ssl-mode=REQUIRED")
+                .unwrap();
+        assert_eq!(imported.draft.name, "shop");
+        assert_eq!(
+            imported.draft.params,
+            ConnectionParams::Mysql {
+                host: "db.example.com".into(),
+                port: 3306,
+                database: "shop".into(),
+                user: "ana".into(),
+                tls: TlsMode::Require,
+                root_certificate: None,
+            }
+        );
+        assert!(!format!("{:?}", imported.draft).contains("p@ss"));
+        assert_eq!(imported.password.unwrap().expose_secret(), "p@ss");
+
+        let verified = parse_connection_url("mysql://u@host/?ssl-ca=a.pem").unwrap();
+        assert!(matches!(
+            verified.draft.params,
+            ConnectionParams::Mysql {
+                tls: TlsMode::VerifyFull,
+                ..
+            }
+        ));
+        assert!(parse_connection_url("mysql://u@host/?ssl-mode=PREFERRED&ssl-ca=a.pem").is_err());
+    }
+
+    #[test]
     fn redis_url_with_tls_and_ipv6() {
         let imported = parse_connection_url("rediss://:secret@[::1]:7000/2").unwrap();
         assert_eq!(
@@ -197,7 +269,8 @@ mod tests {
     #[test]
     fn rejections_do_not_echo_the_password() {
         for url in [
-            "mysql://u:hunter2@host/db",
+            "oracle://u:hunter2@host/db",
+            "mysql://u:hunter2@host/db?ssl-mode=hunter2",
             "postgres://u:hunter2@host:99999/db",
             "postgres://u:hunter2@host/db?sslmode=hunter2",
             "redis://u:hunter2@host/x",

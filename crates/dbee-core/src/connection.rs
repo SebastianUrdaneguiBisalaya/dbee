@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
 
-/// How TLS is used with PostgreSQL, matching its `sslmode` values.
+/// How TLS is used with PostgreSQL and MySQL, named as PostgreSQL's `sslmode`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "kebab-case")]
 pub enum TlsMode {
@@ -76,6 +76,23 @@ pub enum ConnectionParams {
         #[serde(default, rename = "rootCertificate")]
         root_certificate: Option<PathBuf>,
     },
+    /// A MySQL server.
+    Mysql {
+        /// Host name or address.
+        host: String,
+        /// TCP port.
+        port: u16,
+        /// Default database, or empty for none.
+        database: String,
+        /// Account to log in as.
+        user: String,
+        /// TLS behavior.
+        tls: TlsMode,
+        /// PEM file with the authorities to trust instead of the system's, for
+        /// [`TlsMode::VerifyFull`].
+        #[serde(default, rename = "rootCertificate")]
+        root_certificate: Option<PathBuf>,
+    },
     /// A SQLite database file.
     Sqlite {
         /// Path of the file.
@@ -112,6 +129,11 @@ impl ConnectionParams {
             tls,
             root_certificate: Some(_),
             ..
+        }
+        | Self::Mysql {
+            tls,
+            root_certificate: Some(_),
+            ..
         } = self
             && *tls != TlsMode::VerifyFull
         {
@@ -132,7 +154,9 @@ impl ConnectionParams {
             });
         }
         let problem = match self {
-            Self::Postgres { host, port, .. } | Self::Redis { host, port, .. } => {
+            Self::Postgres { host, port, .. }
+            | Self::Mysql { host, port, .. }
+            | Self::Redis { host, port, .. } => {
                 if host.trim().is_empty() {
                     Some("host is required")
                 } else {
@@ -147,5 +171,31 @@ impl ConnectionParams {
             }),
             None => Ok(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ConnectionParams, TlsMode};
+
+    #[test]
+    fn mysql_needs_a_host_a_port_and_a_certificate_that_is_used() {
+        let valid = |host: &str, port, tls, certificate: Option<&str>| {
+            ConnectionParams::Mysql {
+                host: host.into(),
+                port,
+                database: String::new(),
+                user: "root".into(),
+                tls,
+                root_certificate: certificate.map(Into::into),
+            }
+            .validate()
+            .is_ok()
+        };
+        assert!(valid("h", 3306, TlsMode::Prefer, None));
+        assert!(valid("h", 3306, TlsMode::VerifyFull, Some("ca.pem")));
+        assert!(!valid(" ", 3306, TlsMode::Prefer, None));
+        assert!(!valid("h", 0, TlsMode::Prefer, None));
+        assert!(!valid("h", 3306, TlsMode::Require, Some("ca.pem")));
     }
 }

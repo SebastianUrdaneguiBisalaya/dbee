@@ -7,6 +7,7 @@ import type { ConnectionParams } from "../../ipc";
 
 export const databaseNames: Record<ConnectionParams["kind"], string> = {
   postgres: "PostgreSQL",
+  mysql: "MySQL",
   sqlite: "SQLite",
   redis: "Redis",
 };
