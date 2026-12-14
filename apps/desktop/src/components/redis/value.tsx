@@ -3,9 +3,9 @@ import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { PromptDialog, type Prompt } from "#components/redis/dialog";
+import { Spinner } from "#components/spinner";
 import { joinPieces, parseFields, parseScore, parseValue, showValue } from "#lib/redis";
 import { Button } from "@dbee/ui/components/button";
-import { Spinner } from "@dbee/ui/components/spinner";
 
 import {
   cancelOperation,

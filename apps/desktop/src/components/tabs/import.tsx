@@ -2,6 +2,7 @@ import { Upload } from "lucide-react";
 import { useState } from "react";
 
 import { ConnectionMark } from "#components/connections/mark";
+import { Spinner } from "#components/spinner";
 import { errorMessage } from "#lib/errors";
 import { Button } from "@dbee/ui/components/button";
 import {
@@ -21,7 +22,6 @@ import {
   SelectValue,
 } from "@dbee/ui/components/select";
 import { toast } from "@dbee/ui/components/sonner";
-import { Spinner } from "@dbee/ui/components/spinner";
 import { Switch } from "@dbee/ui/components/switch";
 
 import { cancelOperation, csvSample, importCsv, pickFile, type TableRef } from "../../ipc";

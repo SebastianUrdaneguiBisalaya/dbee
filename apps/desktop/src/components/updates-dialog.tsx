@@ -1,3 +1,4 @@
+import { Spinner } from "#components/spinner";
 import { Button } from "@dbee/ui/components/button";
 import {
   Dialog,
@@ -7,7 +8,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@dbee/ui/components/dialog";
-import { Spinner } from "@dbee/ui/components/spinner";
 
 import { useMessages } from "../stores/locale";
 import { useTabs } from "../stores/tabs";

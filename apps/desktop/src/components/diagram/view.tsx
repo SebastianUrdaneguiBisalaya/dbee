@@ -14,6 +14,7 @@ import { ChevronDown, Download, LayoutGrid, RefreshCw, TriangleAlert } from "luc
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { handleId, TableNodeView, type TableNode } from "#components/diagram/node";
+import { Spinner } from "#components/spinner";
 import { dialogOpen } from "#lib/actions";
 import { foreignColumns, sceneToPng, sceneToSvg, toScene, type Positions } from "#lib/diagram";
 import { errorMessage } from "#lib/errors";
@@ -26,7 +27,6 @@ import {
 } from "@dbee/ui/components/dropdown-menu";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@dbee/ui/components/empty";
 import { toast } from "@dbee/ui/components/sonner";
-import { Spinner } from "@dbee/ui/components/spinner";
 
 import {
   cancelOperation,

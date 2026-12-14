@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { ConnectionMark } from "#components/connections/mark";
+import { Spinner } from "#components/spinner";
 import { countChanges, toRowChanges } from "#lib/changes";
 import { errorMessage } from "#lib/errors";
 import { Button } from "@dbee/ui/components/button";
@@ -12,7 +13,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@dbee/ui/components/dialog";
-import { Spinner } from "@dbee/ui/components/spinner";
 
 import {
   applyChanges,

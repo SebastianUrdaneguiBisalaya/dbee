@@ -4,6 +4,7 @@ import type { Messages } from "../../../types";
 export const common: Messages["desktop"]["common"] = {
   cancel: "Cancelar",
   close: "Cerrar",
+  loading: "Cargando",
   save: "Guardar",
   delete: "Eliminar",
   edit: "Editar",

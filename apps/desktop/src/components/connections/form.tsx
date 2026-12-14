@@ -9,6 +9,7 @@ import {
   SwitchField,
   TextField,
 } from "#components/connections/fields";
+import { Spinner } from "#components/spinner";
 import { colorClasses, environmentColors } from "#lib/colors";
 import {
   defaultPorts,
@@ -36,7 +37,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@dbee/ui/components/select";
-import { Spinner } from "@dbee/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 import { cn } from "@dbee/ui/lib/utils";
 

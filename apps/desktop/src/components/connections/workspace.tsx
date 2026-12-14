@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 
+import { Spinner } from "#components/spinner";
 import { TabBar } from "#components/tabs/bar";
 import { ViewBoundary } from "#components/tabs/boundary";
 import { Button } from "@dbee/ui/components/button";
@@ -10,7 +11,6 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@dbee/ui/components/empty";
-import { Spinner } from "@dbee/ui/components/spinner";
 
 import { useConnections } from "../../stores/connections";
 import { useDocker } from "../../stores/docker";

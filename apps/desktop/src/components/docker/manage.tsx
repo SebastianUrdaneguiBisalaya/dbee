@@ -2,6 +2,7 @@ import { Play, Square, Trash2 } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 
 import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
+import { Spinner } from "#components/spinner";
 import { errorMessage } from "#lib/errors";
 import {
   AlertDialog,
@@ -22,7 +23,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@dbee/ui/components/dialog";
-import { Spinner } from "@dbee/ui/components/spinner";
 
 import type { ConnectionId, DockerEntry, RemovalPlan } from "../../ipc";
 import { useConnections } from "../../stores/connections";

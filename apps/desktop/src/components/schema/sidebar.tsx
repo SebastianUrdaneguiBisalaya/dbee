@@ -5,11 +5,11 @@ import { RedisKeys } from "#components/redis/keys";
 import { SchemaPicker } from "#components/schema/picker";
 import { StructurePanel } from "#components/schema/structure-panel";
 import { SchemaTree } from "#components/schema/tree";
+import { Spinner } from "#components/spinner";
 import { openDiagram } from "#lib/actions";
 import { Button } from "@dbee/ui/components/button";
 import { Input } from "@dbee/ui/components/input";
 import { Label } from "@dbee/ui/components/label";
-import { Spinner } from "@dbee/ui/components/spinner";
 import { Switch } from "@dbee/ui/components/switch";
 
 import { cancelOperation, type ConnectionId } from "../../ipc";

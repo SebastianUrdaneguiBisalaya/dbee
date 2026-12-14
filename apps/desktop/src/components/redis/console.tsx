@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { ConnectionMark } from "#components/connections/mark";
+import { Spinner } from "#components/spinner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,7 +14,6 @@ import {
 } from "@dbee/ui/components/alert-dialog";
 import { Button } from "@dbee/ui/components/button";
 import { Input } from "@dbee/ui/components/input";
-import { Spinner } from "@dbee/ui/components/spinner";
 
 import { cancelOperation, type ConnectionId } from "../../ipc";
 import { useMessages } from "../../stores/locale";

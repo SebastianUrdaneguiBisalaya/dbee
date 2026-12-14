@@ -2,6 +2,7 @@ import { FormProvider, useController, useForm, useWatch } from "react-hook-form"
 
 import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
 import { SwitchField, TextField } from "#components/connections/fields";
+import { Spinner } from "#components/spinner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,7 +23,6 @@ import {
   DialogTitle,
 } from "@dbee/ui/components/dialog";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@dbee/ui/components/field";
-import { Spinner } from "@dbee/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 
 import { useDocker } from "../../stores/docker";

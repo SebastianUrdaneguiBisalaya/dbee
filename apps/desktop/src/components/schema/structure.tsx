@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
+import { Spinner } from "#components/spinner";
 import { Badge } from "@dbee/ui/components/badge";
 import { Button } from "@dbee/ui/components/button";
-import { Spinner } from "@dbee/ui/components/spinner";
 import {
   Table,
   TableBody,
