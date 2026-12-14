@@ -8,7 +8,8 @@ import {
 import { useTheme } from "next-themes";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
-const Toaster = ({ ...props }: ToasterProps) => {
+// The label is required: this package has no text of its own to name it.
+const Toaster = ({ ...props }: ToasterProps & { containerAriaLabel: string }) => {
   const { theme = "system" } = useTheme();
 
   return (

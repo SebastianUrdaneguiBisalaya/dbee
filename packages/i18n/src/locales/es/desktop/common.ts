@@ -5,6 +5,7 @@ export const common: Messages["desktop"]["common"] = {
   cancel: "Cancelar",
   close: "Cerrar",
   loading: "Cargando",
+  notifications: "Notificaciones",
   save: "Guardar",
   delete: "Eliminar",
   edit: "Editar",
