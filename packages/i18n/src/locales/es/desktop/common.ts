@@ -17,6 +17,7 @@ export const common: Messages["desktop"]["common"] = {
   connect: "Conectar",
   newConnection: "Nueva conexión",
   newQuery: "Nueva consulta",
+  newDatabase: "Nueva base de datos con Docker",
   readOnly: "Solo lectura",
   environments: {
     production: "Producción",

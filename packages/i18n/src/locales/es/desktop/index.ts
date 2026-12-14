@@ -3,6 +3,7 @@ import { app } from "./app";
 import { common } from "./common";
 import { connections } from "./connections";
 import { diagram } from "./diagram";
+import { docker } from "./docker";
 import { query } from "./query";
 import { redis } from "./redis";
 import { schema } from "./schema";
@@ -18,4 +19,5 @@ export const desktop: Messages["desktop"] = {
   query,
   redis,
   diagram,
+  docker,
 };

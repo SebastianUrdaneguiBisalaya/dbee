@@ -1,6 +1,7 @@
 import {
   Bookmark,
   CircleArrowUp,
+  Container,
   History,
   Keyboard,
   Network,
@@ -23,6 +24,7 @@ import {
 } from "@dbee/ui/components/command";
 
 import { useConnections } from "../stores/connections";
+import { useDocker } from "../stores/docker";
 import { useMessages } from "../stores/locale";
 import { usePalette } from "../stores/palette";
 import { showShortcuts, toggleHistory } from "../stores/panels";
@@ -91,6 +93,10 @@ export function CommandPalette() {
             <CommandItem onSelect={run(() => useConnections.setState({ editing: "new" }))}>
               <Plus />
               {t.newConnection}
+            </CommandItem>
+            <CommandItem onSelect={run(() => void useDocker.getState().show())}>
+              <Container />
+              {t.newDatabase}
             </CommandItem>
             <CommandItem onSelect={run(newQuery)}>
               <SquareTerminal />
