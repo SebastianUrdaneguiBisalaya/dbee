@@ -87,6 +87,7 @@ export const toValues = (connection: Connection): FormValues => {
     case "sqlite":
       return { ...values, path: params.path };
     case "postgres":
+    case "mysql":
       return {
         ...values,
         host: params.host,
@@ -116,8 +117,9 @@ const toParams = (values: FormValues): ConnectionParams => {
     case "sqlite":
       return { kind: "sqlite", path: values.path };
     case "postgres":
+    case "mysql":
       return {
-        kind: "postgres",
+        kind: values.kind,
         host,
         port,
         database,

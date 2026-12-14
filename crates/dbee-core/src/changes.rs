@@ -218,7 +218,11 @@ impl ChangeSet {
 
 fn insert(builder: &mut Builder, table: &str, values: &[Field]) -> Result<()> {
     if values.is_empty() {
-        builder.text(&format!("INSERT INTO {table} DEFAULT VALUES"));
+        let defaults = match builder.dialect {
+            SqlDialect::Postgres | SqlDialect::Sqlite => "DEFAULT VALUES",
+            SqlDialect::Mysql => "() VALUES ()",
+        };
+        builder.text(&format!("INSERT INTO {table} {defaults}"));
         return Ok(());
     }
     let columns = values
@@ -380,6 +384,33 @@ mod tests {
         );
         assert!(plan[0].preview.contains("'x''); DROP TABLE t; --'"));
         assert!(plan[0].targets_one_row);
+    }
+
+    #[test]
+    fn mysql_changes_use_its_syntax() {
+        let mut table = structure(&[("a", Some(1)), ("b", None)]);
+        table.columns[0].type_name = "int".into();
+        let plan = |change| {
+            set(change)
+                .plan(&table, SqlDialect::Mysql)
+                .unwrap()
+                .remove(0)
+        };
+        let update = plan(RowChange::Update {
+            key: vec![field("a", "1")],
+            original: vec![field("b", "old")],
+            values: vec![field("b", "new")],
+        });
+        assert_eq!(
+            update.sql,
+            "UPDATE `s`.`odd\"name` SET `b` = ? WHERE `a` = ? AND CAST(CONVERT(`b` USING utf8mb4) AS BINARY) <=> ?"
+        );
+        assert_eq!(
+            update.params,
+            ["new", "1", "old"].map(|text| Value::Text(text.into()))
+        );
+        let insert = plan(RowChange::Insert { values: Vec::new() });
+        assert_eq!(insert.sql, "INSERT INTO `s`.`odd\"name` () VALUES ()");
     }
 
     #[test]

@@ -9,6 +9,8 @@ pub enum SqlDialect {
     Postgres,
     /// SQLite.
     Sqlite,
+    /// MySQL.
+    Mysql,
 }
 
 impl SqlDialect {
@@ -23,7 +25,10 @@ impl SqlDialect {
                 message: "invalid identifier".into(),
             });
         }
-        Ok(format!("\"{}\"", name.replace('"', "\"\"")))
+        Ok(match self {
+            Self::Postgres | Self::Sqlite => format!("\"{}\"", name.replace('"', "\"\"")),
+            Self::Mysql => format!("`{}`", name.replace('`', "``")),
+        })
     }
 
     /// Quotes a table name, with its schema when it has one.
@@ -39,17 +44,19 @@ impl SqlDialect {
         }
     }
 
-    /// Placeholder of the parameter at `position`, starting at 1.
+    /// Placeholder of the parameter at `position`, starting at 1. MySQL has no
+    /// numbers: its placeholders take the parameters in order.
     pub fn placeholder(self, position: usize) -> String {
         match self {
             Self::Postgres => format!("${position}"),
             Self::Sqlite => format!("?{position}"),
+            Self::Mysql => "?".into(),
         }
     }
 
     pub(crate) fn false_literal(self) -> &'static str {
         match self {
-            Self::Postgres => "FALSE",
+            Self::Postgres | Self::Mysql => "FALSE",
             Self::Sqlite => "0",
         }
     }
@@ -62,7 +69,16 @@ impl SqlDialect {
     pub(crate) fn pattern(self, pattern: String) -> String {
         match self {
             Self::Postgres => pattern,
-            Self::Sqlite => pattern.to_lowercase(),
+            Self::Sqlite | Self::Mysql => pattern.to_lowercase(),
+        }
+    }
+
+    // What escapes a wildcard in a search pattern. MySQL reads `'\'` as an open
+    // string or not depending on its `sql_mode`, so it uses another character.
+    pub(crate) fn pattern_escape(self) -> char {
+        match self {
+            Self::Postgres | Self::Sqlite => '\\',
+            Self::Mysql => '|',
         }
     }
 
@@ -71,6 +87,8 @@ impl SqlDialect {
         match self {
             Self::Postgres => format!("{column}::text ILIKE "),
             Self::Sqlite => format!("{}(CAST({column} AS TEXT)) LIKE ", Self::SQLITE_LOWER),
+            // The column's collation may be case-sensitive.
+            Self::Mysql => format!("LOWER(CAST({column} AS CHAR)) LIKE "),
         }
     }
 
@@ -80,8 +98,30 @@ impl SqlDialect {
         const AS_TEXT: &[&str] = &[
             "json", "xml", "point", "line", "lseg", "box", "path", "polygon", "circle",
         ];
+        // Their collation may ignore case, accents or trailing spaces, which
+        // would hide a change made by someone else.
+        const COLLATED: &[&str] = &[
+            "char",
+            "varchar",
+            "tinytext",
+            "text",
+            "mediumtext",
+            "longtext",
+            "enum",
+            "set",
+            "json",
+        ];
         match self {
             Self::Sqlite => format!("{column} IS "),
+            Self::Mysql => {
+                // Such as `varchar(20)`.
+                let base = type_name.split(['(', ' ']).next().unwrap_or_default();
+                if COLLATED.contains(&base.to_ascii_lowercase().as_str()) {
+                    format!("CAST(CONVERT({column} USING utf8mb4) AS BINARY) <=> ")
+                } else {
+                    format!("{column} <=> ")
+                }
+            }
             Self::Postgres if AS_TEXT.contains(&type_name.trim_end_matches("[]")) => {
                 format!("{column}::text IS NOT DISTINCT FROM ")
             }
@@ -91,7 +131,14 @@ impl SqlDialect {
 
     // How a value reads in a preview. Never used to build executed SQL.
     pub(crate) fn literal(self, value: &Value) -> String {
-        let quoted = |text: &str| format!("'{}'", text.replace('\'', "''"));
+        let quoted = |text: &str| {
+            let text = text.replace('\'', "''");
+            match self {
+                Self::Postgres | Self::Sqlite => format!("'{text}'"),
+                // Backslash escapes by default.
+                Self::Mysql => format!("'{}'", text.replace('\\', "\\\\")),
+            }
+        };
         match value {
             Value::Null => "NULL".into(),
             Value::Bool(flag) => flag.to_string().to_uppercase(),
@@ -107,9 +154,46 @@ impl SqlDialect {
                 let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
                 match self {
                     Self::Postgres => format!("'\\x{hex}'"),
-                    Self::Sqlite => format!("X'{hex}'"),
+                    Self::Sqlite | Self::Mysql => format!("X'{hex}'"),
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SqlDialect::Mysql;
+    use crate::{TableRef, Value};
+
+    #[test]
+    fn mysql_identifiers_use_backticks() {
+        let table = TableRef {
+            schema: Some("s".into()),
+            name: "a`b\"; --".into(),
+        };
+        assert_eq!(Mysql.quote_table(&table).unwrap(), "`s`.`a``b\"; --`");
+        assert!(Mysql.quote_identifier("").is_err());
+        assert!(Mysql.quote_identifier("a\0b").is_err());
+    }
+
+    #[test]
+    fn mysql_previews_escape_backslashes() {
+        let text = Value::Text("\\'; DROP TABLE t; --".into());
+        assert_eq!(Mysql.literal(&text), r"'\\''; DROP TABLE t; --'");
+        assert_eq!(Mysql.literal(&Value::Bytes(vec![0, 255])), "X'00ff'");
+    }
+
+    #[test]
+    fn mysql_compares_loaded_text_byte_by_byte() {
+        for type_name in ["varchar(20)", "TEXT", "enum('a','b')", "json"] {
+            assert_eq!(
+                Mysql.unchanged("`c`", type_name),
+                "CAST(CONVERT(`c` USING utf8mb4) AS BINARY) <=> "
+            );
+        }
+        for type_name in ["int unsigned", "varbinary(8)", "datetime(6)", ""] {
+            assert_eq!(Mysql.unchanged("`c`", type_name), "`c` <=> ");
         }
     }
 }

@@ -73,6 +73,10 @@ pub(crate) async fn open(
             let driver = connector.connect(context).await?;
             Ok(Database::Postgres(Box::new(driver)))
         }
+        // Its driver does not exist yet.
+        ConnectionParams::Mysql { .. } => Err(Error::InvalidInput {
+            message: "MySQL is not supported yet".into(),
+        }),
         ConnectionParams::Redis { .. } => {
             let tunnel = tunnel(draft, secrets, known_hosts, approved, context).await?;
             let mut connector = RedisConnector::new(&draft.params, password, read_only)?;

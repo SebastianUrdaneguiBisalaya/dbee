@@ -85,8 +85,12 @@ impl ImportRows {
             }
             names.push(quoted);
             // PostgreSQL reads the hexadecimal form itself.
-            let binary = dialect == SqlDialect::Sqlite
-                && column.type_name.to_ascii_uppercase().contains("BLOB");
+            let type_name = column.type_name.to_ascii_uppercase();
+            let binary = match dialect {
+                SqlDialect::Postgres => false,
+                SqlDialect::Sqlite => type_name.contains("BLOB"),
+                SqlDialect::Mysql => type_name.contains("BLOB") || type_name.contains("BINARY"),
+            };
             fields.push((index, binary));
         }
         if names.is_empty() {
@@ -277,8 +281,8 @@ fn invalid(message: &str) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse, read_csv_sample};
-    use crate::Error;
+    use super::{CsvImport, ImportRows, parse, read_csv_sample};
+    use crate::{ColumnInfo, Error, SqlDialect, TableRef, TableStructure, Value};
 
     fn text(value: &str) -> Option<String> {
         Some(value.into())
@@ -303,6 +307,40 @@ mod tests {
         std::fs::write(&path, "a\n\"open\nmore\n").unwrap();
         let broken = read_csv_sample(&path, 10);
         assert!(matches!(broken, Err(Error::ImportRow { line: 2, .. })));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn mysql_rows_are_parameters_and_binary_is_decoded() {
+        let path = std::env::temp_dir().join(format!("dbee-mysql-{}.csv", std::process::id()));
+        std::fs::write(&path, "\\x00ff,\\x00ff\n").unwrap();
+        let column = |name: &str, type_name: &str| ColumnInfo {
+            name: name.into(),
+            type_name: type_name.into(),
+            nullable: true,
+            default: None,
+            primary_key_position: None,
+        };
+        let structure = TableStructure {
+            columns: vec![column("a", "varbinary(8)"), column("b", "varchar(8)")],
+            indexes: Vec::new(),
+            foreign_keys: Vec::new(),
+        };
+        let import = CsvImport {
+            table: TableRef {
+                schema: None,
+                name: "t".into(),
+            },
+            columns: vec![text("a"), text("b")],
+            header: false,
+        };
+        let mut rows = ImportRows::open(&import, &path, &structure, SqlDialect::Mysql).unwrap();
+        assert_eq!(rows.sql, "INSERT INTO `t` (`a`, `b`) VALUES (?, ?)");
+        let (_, values) = rows.next_row().unwrap().unwrap();
+        assert_eq!(
+            values,
+            [Value::Bytes(vec![0, 255]), Value::Text("\\x00ff".into())]
+        );
         std::fs::remove_file(path).unwrap();
     }
 

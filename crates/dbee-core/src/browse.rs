@@ -244,14 +244,18 @@ fn condition(builder: &mut Builder, column: &str, condition: &Condition) -> Resu
 
 // Wildcards typed by the user are matched literally.
 fn like(builder: &mut Builder, column: &str, before: &str, text: &str, after: &str) {
-    let escaped = text
-        .replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_");
+    let escape = builder.dialect().pattern_escape();
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c == escape || c == '%' || c == '_' {
+            escaped.push(escape);
+        }
+        escaped.push(c);
+    }
     builder.text(&builder.dialect().text_match(column));
     let pattern = format!("{before}{escaped}{after}");
     builder.value(&Value::Text(builder.dialect().pattern(pattern)));
-    builder.text(" ESCAPE '\\'");
+    builder.text(&format!(" ESCAPE '{escape}'"));
 }
 
 fn invalid(message: &str) -> Error {
@@ -309,6 +313,18 @@ mod tests {
             r#"SELECT * FROM "t" WHERE "name"::text ILIKE $1 ESCAPE '\' ORDER BY "name" DESC, "id" LIMIT 6 OFFSET 10"#
         );
         assert_eq!(plan.params, [Value::Text("%5\\%\\_'%".into())]);
+    }
+
+    #[test]
+    fn mysql_searches_do_not_depend_on_backslashes() {
+        let plan = query("name", Condition::Contains("A|5%_\\".into()))
+            .plan(&structure(), SqlDialect::Mysql, PageRequest::new(10, 5))
+            .unwrap();
+        assert_eq!(
+            plan.sql,
+            "SELECT * FROM `t` WHERE LOWER(CAST(`name` AS CHAR)) LIKE ? ESCAPE '|' ORDER BY `name` DESC, `id` LIMIT 6 OFFSET 10"
+        );
+        assert_eq!(plan.params, [Value::Text("%a||5|%|_\\%".into())]);
     }
 
     #[test]

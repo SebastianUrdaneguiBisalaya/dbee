@@ -58,7 +58,7 @@ impl SqlDialect {
     /// What `sql`, a single statement, would destroy, if anything. Code inside
     /// functions and procedures is not seen.
     pub fn destructive(self, sql: &str) -> Option<Destructive> {
-        classify(&tokens(self, sql))
+        classify(self, &tokens(self, sql))
     }
 
     /// Whether the number of rows the database reports for `sql` is exactly
@@ -102,39 +102,55 @@ fn counts_changes(tokens: &[Token]) -> bool {
     counts
 }
 
-fn classify(tokens: &[Token]) -> Option<Destructive> {
+fn classify(dialect: SqlDialect, tokens: &[Token]) -> Option<Destructive> {
     let start = tokens.iter().position(|token| *token != Token::Open)?;
     let tokens = &tokens[start..];
     let has = |wanted: &str| tokens.iter().any(|token| is(token, wanted));
+    let mysql = dialect == SqlDialect::Mysql;
     match tokens.first()? {
         Token::Word(first) => match first.as_str() {
             "drop" => Some(Destructive::Drop),
             "truncate" => Some(Destructive::Truncate),
+            // `ALTER TABLE .. TRUNCATE PARTITION`.
+            "alter" if mysql && has("truncate") => Some(Destructive::Truncate),
             "alter" => has("drop").then_some(Destructive::AlterDrop),
+            // With `REPLACE` it overwrites the rows that repeat a key.
+            "load" if mysql && (has("data") || has("xml")) => Some(Destructive::Replace),
+            // `PURGE` and `RESET` delete binary logs.
+            "shutdown" | "restart" | "kill" | "purge" | "reset" if mysql => {
+                Some(Destructive::Server)
+            }
             "merge" => has("delete").then_some(Destructive::Delete),
             // Only `ANALYZE` runs the explained statement.
-            "explain" if has("analyze") || has("analyse") => {
-                (1..tokens.len()).find_map(|index| change(&tokens[index..]))
+            "explain" | "describe" | "desc" if has("analyze") || has("analyse") => {
+                (1..tokens.len()).find_map(|index| change(dialect, &tokens[index..]))
             }
             // Changes sit inside a query or after the last one.
             "with" => (1..tokens.len())
                 .filter(|&index| matches!(tokens[index - 1], Token::Open | Token::Close))
-                .find_map(|index| change(&tokens[index..])),
-            _ => change(tokens),
+                .find_map(|index| change(dialect, &tokens[index..])),
+            _ => change(dialect, tokens),
         },
         _ => None,
     }
 }
 
 // Classifies a statement that changes rows and starts at `tokens`.
-fn change(tokens: &[Token]) -> Option<Destructive> {
+fn change(dialect: SqlDialect, tokens: &[Token]) -> Option<Destructive> {
     let second = |wanted: &str| tokens.get(1).is_some_and(|token| is(token, wanted));
+    let mysql = dialect == SqlDialect::Mysql;
     match tokens.first()? {
         Token::Word(word) => match word.as_str() {
+            // MySQL takes modifiers and tables before `FROM`.
+            "delete" if mysql => Some(Destructive::Delete),
             "delete" if second("from") => Some(Destructive::Delete),
             "update" if filtered(tokens) => Some(Destructive::Update),
             "update" => Some(Destructive::UpdateAll),
             "replace" if second("into") => Some(Destructive::Replace),
+            // `INTO` is optional in MySQL; `replace(` is the function.
+            "replace" if mysql && !matches!(tokens.get(1), None | Some(Token::Open)) => {
+                Some(Destructive::Replace)
+            }
             "insert" if second("or") && tokens.get(2).is_some_and(|t| is(t, "replace")) => {
                 Some(Destructive::Replace)
             }
@@ -168,6 +184,8 @@ fn is(token: &Token, wanted: &str) -> bool {
 // The tokens of the first statement.
 fn tokens(dialect: SqlDialect, sql: &str) -> Vec<Token> {
     let postgres = dialect == SqlDialect::Postgres;
+    let mysql = dialect == SqlDialect::Mysql;
+    let mut versioned = false;
     let mut found = Vec::new();
     let mut rest = sql;
     while let Some(first) = rest.chars().next() {
@@ -176,19 +194,27 @@ fn tokens(dialect: SqlDialect, sql: &str) -> Vec<Token> {
             ';' if !found.is_empty() => break,
             '(' => found.push(Token::Open),
             ')' => found.push(Token::Close),
-            '-' if after.starts_with('-') => {
+            '-' | '#' if starts_line_comment(dialect, rest) => {
                 after = after.split_once('\n').map_or("", |(_, next)| next);
+            }
+            '/' if mysql && after.starts_with("*!") => {
+                after = inside_versioned_comment(after);
+                versioned = true;
+            }
+            '*' if versioned && after.starts_with('/') => {
+                after = &after[1..];
+                versioned = false;
             }
             '/' if after.starts_with('*') => after = after_comment(rest, postgres),
             '\'' | '"' => {
-                after = after_quote(after, first, false);
+                after = after_quote(after, first, mysql);
                 found.push(Token::Other);
             }
             '`' if !postgres => {
                 after = after_quote(after, '`', false);
                 found.push(Token::Other);
             }
-            '[' if !postgres => {
+            '[' if dialect == SqlDialect::Sqlite => {
                 after = after_quote(after, ']', false);
                 found.push(Token::Other);
             }
@@ -220,6 +246,27 @@ fn tokens(dialect: SqlDialect, sql: &str) -> Vec<Token> {
     found
 }
 
+// Whether `sql` starts with a comment that ends with the line. MySQL also has
+// `#`, and reads `--` as two signs unless a space or control character follows.
+pub(crate) fn starts_line_comment(dialect: SqlDialect, sql: &str) -> bool {
+    if dialect != SqlDialect::Mysql {
+        return sql.starts_with("--");
+    }
+    sql.starts_with('#')
+        || sql.strip_prefix("--").is_some_and(|rest| {
+            rest.chars()
+                .next()
+                .is_none_or(|c| c == ' ' || c.is_ascii_control())
+        })
+}
+
+// The text after the `*!` and version of a MySQL comment such as
+// `/*!80000 DROP TABLE t */`, whose content the server runs.
+pub(crate) fn inside_versioned_comment(text: &str) -> &str {
+    text.trim_start_matches("*!")
+        .trim_start_matches(|c: char| c.is_ascii_digit())
+}
+
 // A doubled closing quote reads as two adjacent strings, which is harmless.
 pub(crate) fn after_quote(text: &str, close: char, escapes: bool) -> &str {
     let mut chars = text.char_indices();
@@ -239,7 +286,7 @@ pub(crate) fn after_quote(text: &str, close: char, escapes: bool) -> &str {
     ""
 }
 
-// PostgreSQL block comments nest, SQLite's do not.
+// Only PostgreSQL block comments nest.
 pub(crate) fn after_comment(sql: &str, nests: bool) -> &str {
     let bytes = sql.as_bytes();
     let (mut depth, mut index) = (0_usize, 0);
@@ -275,8 +322,10 @@ pub(crate) fn after_dollar_quote(sql: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::Destructive::{self, AlterDrop, Delete, Drop, Replace, Truncate, Update, UpdateAll};
-    use crate::SqlDialect::{Postgres, Sqlite};
+    use super::Destructive::{
+        self, AlterDrop, Delete, Drop, Replace, Server, Truncate, Update, UpdateAll,
+    };
+    use crate::SqlDialect::{Mysql, Postgres, Sqlite};
 
     #[test]
     fn flags_what_destroys_data() {
@@ -324,6 +373,49 @@ mod tests {
             assert_eq!(Postgres.destructive(sql), None, "{sql}");
         }
         assert_eq!(Sqlite.destructive("select [drop], `delete` from t"), None);
+    }
+
+    #[test]
+    fn flags_what_destroys_data_in_mysql() {
+        let cases: &[(&str, Destructive)] = &[
+            ("# why\ndrop table t", Drop),
+            ("/*!50000 DROP TABLE t */", Drop),
+            ("delete low_priority from t", Delete),
+            ("delete a, b from a join b on a.id = b.id", Delete),
+            ("with a as (select 1) delete from t", Delete),
+            ("desc analyze delete a from a join b", Delete),
+            ("update `t` set a = 'it\\'s where'", UpdateAll),
+            // Two signs, not a comment.
+            ("update t set a = 1--1 where id = 2", Update),
+            ("update t set a = b[1 where id = 2", Update),
+            ("alter table t truncate partition p", Truncate),
+            ("alter table t drop column a", AlterDrop),
+            ("replace into t values (1)", Replace),
+            ("replace t values (1)", Replace),
+            ("replace low_priority `t` values (1)", Replace),
+            ("load data infile 'a' into table t", Replace),
+            ("load xml infile 'a' into table t", Replace),
+            ("kill 5", Server),
+            ("shutdown", Server),
+            ("purge binary logs to 'a'", Server),
+        ];
+        for (sql, expected) in cases {
+            assert_eq!(Mysql.destructive(sql), Some(*expected), "{sql}");
+        }
+        for sql in [
+            "select `drop`, `delete``from` from t",
+            "select 1 # ; drop table t",
+            "select 1 -- ; drop table t",
+            "# drop table t",
+            "select 'it\\'s; delete from t', \"a\\\"; drop\"",
+            "select replace(a, 'x', 'y') from t",
+            "with a as (select 1) (select (replace(b, 'x', 'y')) from a)",
+            "load index into cache t",
+            "select 2*/*! 3 */*/* drop */4",
+        ] {
+            assert_eq!(Mysql.destructive(sql), None, "{sql}");
+        }
+        assert_eq!(Sqlite.destructive("kill 5"), None);
     }
 
     #[test]
