@@ -9,6 +9,7 @@ use dbee_core::{
     TlsMode, TransactionState, Value,
 };
 use dbee_core::{DiagramColumn, DiagramRelation, DiagramTable, SchemaDiagram};
+use dbee_docker::Detection;
 use dbee_redis::{
     CommandReply, Content, HashEntry, KeyEntry, KeyKind, KeyPage, NewValue, Reply, ScoredMember,
     StreamEntry, Ttl, ValueEdit, ValuePage,
@@ -92,6 +93,7 @@ fn generate() -> String {
         Ttl::decl(&config),
         Reply::decl(&config),
         CommandReply::decl(&config),
+        Detection::decl(&config),
         UpdateStatus::decl(&config),
         DownloadProgress::decl(&config),
     ];

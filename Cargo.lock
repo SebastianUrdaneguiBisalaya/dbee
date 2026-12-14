@@ -1002,6 +1002,7 @@ name = "dbee-desktop"
 version = "0.3.2"
 dependencies = [
  "dbee-core",
+ "dbee-docker",
  "dbee-mysql",
  "dbee-postgres",
  "dbee-redis",
@@ -1014,6 +1015,17 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-updater",
+ "tokio",
+ "ts-rs",
+]
+
+[[package]]
+name = "dbee-docker"
+version = "0.3.2"
+dependencies = [
+ "dbee-core",
+ "serde",
+ "serde_json",
  "tokio",
  "ts-rs",
 ]
@@ -5683,6 +5695,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",

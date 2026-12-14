@@ -1,0 +1,2 @@
+#!/bin/sh
+echo '{"Client":{"Version":"28.5.2"},"Server":{"Version":"28.4.0"}}'

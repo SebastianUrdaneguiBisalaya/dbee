@@ -39,6 +39,10 @@ CREATE INDEX history_by_connection ON history (connection_id, id);",
     y             REAL NOT NULL,
     PRIMARY KEY (connection_id, schema_name, table_name)
 );",
+    "CREATE TABLE settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);",
 ];
 
 /// Handle to the local data of dbee.

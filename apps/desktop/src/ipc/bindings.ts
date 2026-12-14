@@ -928,6 +928,12 @@ reply: Reply,
  */
 truncated: boolean, };
 
+export type Detection = { "status": "notFound" } | { "status": "notRunning" } | { "status": "ready", 
+/**
+ * Version of the engine.
+ */
+version: string, };
+
 export type UpdateStatus = { 
 /**
  * Version that is running.

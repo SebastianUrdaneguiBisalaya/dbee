@@ -1,5 +1,5 @@
 //! Local persistence of dbee: saved connections, query history, saved queries,
-//! diagram layouts and secrets.
+//! diagram layouts, preferences and secrets.
 //!
 //! Settings live in one SQLite file. Secrets are never written to it: they go to
 //! the operating system's credential store.
@@ -11,6 +11,7 @@ mod diagram;
 mod history;
 mod redact;
 mod saved;
+mod settings;
 mod store;
 mod url_import;
 

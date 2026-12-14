@@ -2,6 +2,7 @@
 
 mod commands;
 mod connect;
+mod docker;
 mod files;
 #[cfg(target_os = "macos")]
 mod menu;
@@ -87,6 +88,9 @@ pub fn run() -> tauri::Result<()> {
             redis::key_ttl,
             redis::set_ttl,
             redis::run_command,
+            docker::detect_docker,
+            docker::pick_docker_path,
+            docker::clear_docker_path,
             updater::check_update,
             updater::install_update,
         ])

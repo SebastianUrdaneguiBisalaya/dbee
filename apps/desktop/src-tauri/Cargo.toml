@@ -14,6 +14,7 @@ tauri-build.workspace = true
 
 [dependencies]
 dbee-core.workspace = true
+dbee-docker = { path = "../../../crates/dbee-docker" }
 dbee-mysql = { path = "../../../crates/dbee-mysql" }
 dbee-postgres = { path = "../../../crates/dbee-postgres" }
 dbee-redis = { path = "../../../crates/dbee-redis" }
