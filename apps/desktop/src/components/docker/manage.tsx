@@ -86,6 +86,7 @@ export function LocalDatabasesDialog() {
           <Button
             variant="outline"
             disabled={loading !== null}
+            focusableWhenDisabled
             onClick={() => {
               // What failed before says nothing about what is read now.
               useLocalDatabases.setState({ error: null });
