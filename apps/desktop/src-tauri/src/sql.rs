@@ -89,6 +89,7 @@ impl Session {
 pub(crate) enum Dialect {
     Postgres,
     Sqlite,
+    Mysql,
 }
 
 /// The named parameters of `sql`, such as `email` for `:email`, which the
@@ -98,6 +99,7 @@ pub(crate) async fn statement_parameters(dialect: Dialect, sql: String) -> Vec<S
     match dialect {
         Dialect::Postgres => SqlDialect::Postgres,
         Dialect::Sqlite => SqlDialect::Sqlite,
+        Dialect::Mysql => SqlDialect::Mysql,
     }
     .parameters(&sql)
 }
@@ -293,7 +295,7 @@ pub(crate) async fn apply_changes(
     driver.apply_changes(&changes, &running.context).await
 }
 
-// A SQLite file has no other databases.
+// A SQLite file has no other databases, and MySQL lists its own as schemas.
 #[tauri::command]
 pub(crate) async fn list_databases(
     state: State<'_, AppState>,
@@ -304,7 +306,7 @@ pub(crate) async fn list_databases(
     let running = state.begin(&operation, ExecutionContext::default());
     match &session.database {
         Database::Postgres(driver) => driver.list_databases(&running.context).await,
-        Database::Sqlite(_) => Ok(Vec::new()),
+        Database::Sqlite(_) | Database::Mysql(_) => Ok(Vec::new()),
         Database::Redis(_) => Err(Error::InvalidInput {
             message: "Redis does not speak SQL".into(),
         }),
@@ -312,7 +314,8 @@ pub(crate) async fn list_databases(
 }
 
 // SQLite resolves unqualified names to `temp`, then `main`, then the attached
-// databases, and cannot change that order: it has no default schema.
+// databases, and cannot change that order: it has no default schema. MySQL
+// resolves them to the database of the connection, which dbee does not change.
 #[tauri::command]
 pub(crate) async fn current_schema(
     state: State<'_, AppState>,
@@ -323,7 +326,7 @@ pub(crate) async fn current_schema(
     let running = state.begin(&operation, ExecutionContext::default());
     match &session.database {
         Database::Postgres(driver) => driver.current_schema(&running.context).await,
-        Database::Sqlite(_) => Ok(None),
+        Database::Sqlite(_) | Database::Mysql(_) => Ok(None),
         Database::Redis(_) => Err(Error::InvalidInput {
             message: "Redis does not speak SQL".into(),
         }),
@@ -347,7 +350,7 @@ pub(crate) async fn set_schema(
     }
 }
 
-// SQLite names its schemas in `list_tables`. `system` adds PostgreSQL's own.
+// SQLite and MySQL name their schemas in `list_tables`. `system` adds PostgreSQL's own.
 #[tauri::command]
 pub(crate) async fn list_schemas(
     state: State<'_, AppState>,
@@ -365,7 +368,7 @@ pub(crate) async fn list_schemas(
             }
             Ok(schemas)
         }
-        Database::Sqlite(_) => Ok(Vec::new()),
+        Database::Sqlite(_) | Database::Mysql(_) => Ok(Vec::new()),
         Database::Redis(_) => Err(Error::InvalidInput {
             message: "Redis does not speak SQL".into(),
         }),

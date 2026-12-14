@@ -5,7 +5,7 @@ import {
   completionKeymap,
 } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { PostgreSQL, sql, SQLite, type SQLNamespace } from "@codemirror/lang-sql";
+import { MySQL, PostgreSQL, sql, SQLite, type SQLNamespace } from "@codemirror/lang-sql";
 import {
   bracketMatching,
   defaultHighlightStyle,
@@ -17,7 +17,7 @@ import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, placeholder } from "@codemirror/view";
 import { useEffect, useRef, type RefObject } from "react";
 
-import type { Metadata } from "../../ipc";
+import type { Dialect, Metadata } from "../../ipc";
 import { useMessages } from "../../stores/locale";
 
 // The default colors are made for white, so dark mode lightens them.
@@ -65,11 +65,11 @@ const namespace = ({ schemas, tables }: Metadata): SQLNamespace => {
   return root;
 };
 
-type Dialect = "postgres" | "sqlite";
+const dialects = { postgres: PostgreSQL, sqlite: SQLite, mysql: MySQL };
 
 const build = (dialect: Dialect, metadata: Metadata | null) => {
   const config = {
-    dialect: dialect === "postgres" ? PostgreSQL : SQLite,
+    dialect: dialects[dialect],
     upperCaseKeywords: true,
   };
   if (!metadata) return sql(config);
@@ -106,7 +106,7 @@ export function Editor({
   viewRef,
 }: {
   initial: string;
-  dialect: "postgres" | "sqlite";
+  dialect: Dialect;
   metadata: Metadata | null;
   onChange: (text: string) => void;
   /** Set to the editor, to read the selection from outside. */

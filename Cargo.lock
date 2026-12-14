@@ -1002,6 +1002,7 @@ name = "dbee-desktop"
 version = "0.3.2"
 dependencies = [
  "dbee-core",
+ "dbee-mysql",
  "dbee-postgres",
  "dbee-redis",
  "dbee-sqlite",

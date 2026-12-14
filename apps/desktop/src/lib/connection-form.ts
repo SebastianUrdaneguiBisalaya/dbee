@@ -37,7 +37,7 @@ export type FormValues = {
   timeout: number;
 };
 
-export const defaultPorts = { postgres: 5432, redis: 6379 };
+export const defaultPorts = { postgres: 5432, mysql: 3306, redis: 6379 };
 
 export const emptyValues: FormValues = {
   kind: "postgres",

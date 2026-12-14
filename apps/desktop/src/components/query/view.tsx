@@ -200,11 +200,10 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
   const arrange = useTabs((state) => state.arrange);
   const top = usePanelRef();
   const bottom = usePanelRef();
-  const dialect = useConnections((state) =>
-    state.connections.find(({ id }) => id === tab.connection)?.params.kind === "sqlite"
-      ? "sqlite"
-      : "postgres",
-  );
+  const dialect = useConnections((state) => {
+    const kind = state.connections.find(({ id }) => id === tab.connection)?.params.kind;
+    return kind === "sqlite" || kind === "mysql" ? kind : "postgres";
+  });
   const metadata = useMetadata((state) => state.entries[tab.connection]?.metadata ?? null);
   const view = useRef<EditorView>(null);
   const container = useRef<HTMLElement>(null);

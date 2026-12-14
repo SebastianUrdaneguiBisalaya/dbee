@@ -57,7 +57,7 @@ import { withHostKey } from "../../stores/host-key";
 import { useMessages } from "../../stores/locale";
 import { useTabs } from "../../stores/tabs";
 
-const kinds = ["postgres", "sqlite", "redis"] as const;
+const kinds = ["postgres", "mysql", "sqlite", "redis"] as const;
 
 const tlsModes: TlsMode[] = ["disable", "prefer", "require", "verify-full"];
 
@@ -351,7 +351,7 @@ function ServerFields({ secrets }: { secrets: SavedSecrets }) {
     FormValues,
     ["kind", "host", "tls", "redisTls", "useSsh"]
   >({ name: ["kind", "host", "tls", "redisTls", "useSsh"] });
-  const postgres = kind === "postgres";
+  const sql = kind === "postgres" || kind === "mysql";
   const t = useMessages().connections.form;
 
   return (
@@ -360,7 +360,7 @@ function ServerFields({ secrets }: { secrets: SavedSecrets }) {
         <TextField name="host" label={t.host} required />
         <NumberField name="port" label={t.port} min={1} max={65535} />
       </div>
-      {postgres && host.includes("-pooler") && (
+      {kind === "postgres" && host.includes("-pooler") && (
         <p role="alert" className="rounded-lg bg-primary/15 p-2 text-sm">
           {t.pooler}
         </p>
@@ -374,9 +374,9 @@ function ServerFields({ secrets }: { secrets: SavedSecrets }) {
           saved={secrets.password}
         />
       </div>
-      <TextField name="database" label={postgres ? t.database : t.databaseNumber} />
-      {postgres ? <TlsPicker /> : <SwitchField name="redisTls" label={t.useTls} />}
-      {(postgres ? tls === "verify-full" : redisTls) && (
+      <TextField name="database" label={sql ? t.database : t.databaseNumber} />
+      {sql ? <TlsPicker /> : <SwitchField name="redisTls" label={t.useTls} />}
+      {(sql ? tls === "verify-full" : redisTls) && (
         <FileField name="rootCertificate" label={t.rootCertificate} />
       )}
       <SwitchField name="useSsh" label={t.useSsh} />

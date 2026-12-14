@@ -3,6 +3,7 @@
 use std::{path::Path, sync::Arc};
 
 use dbee_core::{ConnectionParams, Driver, Error, ExecutionContext, Result, SqlDriver};
+use dbee_mysql::{MysqlConnector, MysqlDriver};
 use dbee_postgres::{PostgresConnector, PostgresDriver};
 use dbee_redis::{RedisConnector, RedisDriver};
 use dbee_sqlite::SqliteDriver;
@@ -19,6 +20,7 @@ pub(crate) struct Secrets {
 /// An open session of any kind of database.
 pub(crate) enum Database {
     Postgres(Box<PostgresDriver>),
+    Mysql(Box<MysqlDriver>),
     Sqlite(SqliteDriver),
     Redis(RedisDriver),
 }
@@ -27,6 +29,7 @@ impl Database {
     pub(crate) fn driver(&self) -> &dyn Driver {
         match self {
             Self::Postgres(driver) => driver.as_ref(),
+            Self::Mysql(driver) => driver.as_ref(),
             Self::Sqlite(driver) => driver,
             Self::Redis(driver) => driver,
         }
@@ -35,6 +38,7 @@ impl Database {
     pub(crate) fn sql(&self) -> Result<&dyn SqlDriver> {
         match self {
             Self::Postgres(driver) => Ok(driver.as_ref()),
+            Self::Mysql(driver) => Ok(driver.as_ref()),
             Self::Sqlite(driver) => Ok(driver),
             Self::Redis(_) => Err(Error::InvalidInput {
                 message: "Redis does not speak SQL".into(),
@@ -73,10 +77,15 @@ pub(crate) async fn open(
             let driver = connector.connect(context).await?;
             Ok(Database::Postgres(Box::new(driver)))
         }
-        // Its driver does not exist yet.
-        ConnectionParams::Mysql { .. } => Err(Error::InvalidInput {
-            message: "MySQL is not supported yet".into(),
-        }),
+        ConnectionParams::Mysql { .. } => {
+            let tunnel = tunnel(draft, secrets, known_hosts, approved, context).await?;
+            let mut connector = MysqlConnector::new(&draft.params, password, read_only)?;
+            if let Some(tunnel) = tunnel {
+                connector = connector.through(tunnel);
+            }
+            let driver = connector.connect(context).await?;
+            Ok(Database::Mysql(Box::new(driver)))
+        }
         ConnectionParams::Redis { .. } => {
             let tunnel = tunnel(draft, secrets, known_hosts, approved, context).await?;
             let mut connector = RedisConnector::new(&draft.params, password, read_only)?;
