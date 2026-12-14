@@ -40,7 +40,7 @@ export function LocalDatabasesDialog() {
 
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-xl">
+      <DialogContent closeLabel={t.common.close} className="flex max-h-[90vh] flex-col sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{m.title}</DialogTitle>
         </DialogHeader>

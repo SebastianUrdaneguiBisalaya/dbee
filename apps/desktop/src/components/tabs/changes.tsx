@@ -122,7 +122,10 @@ export function PendingChanges({ tab }: { tab: Tab }) {
       {review && (
         // It cannot be closed while applying, to not lose the outcome.
         <Dialog open onOpenChange={(open) => !open && !applying && setReview(null)}>
-          <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-2xl">
+          <DialogContent
+            closeLabel={t.common.close}
+            className="flex max-h-[80vh] flex-col sm:max-w-2xl"
+          >
             <DialogHeader>
               <DialogTitle>{c.preview}</DialogTitle>
             </DialogHeader>

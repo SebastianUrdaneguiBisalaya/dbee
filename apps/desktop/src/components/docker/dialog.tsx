@@ -80,7 +80,11 @@ export function NewDatabaseDialog() {
   return (
     // A creation is only stopped with its button, not by a stray key or click.
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && !stage && close()}>
-      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-md" showCloseButton={!stage}>
+      <DialogContent
+        closeLabel={t.common.close}
+        className="flex max-h-[90vh] flex-col sm:max-w-md"
+        showCloseButton={!stage}
+      >
         <DialogHeader>
           <DialogTitle>{d.title}</DialogTitle>
         </DialogHeader>

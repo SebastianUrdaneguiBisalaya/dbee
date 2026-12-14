@@ -87,7 +87,7 @@ export function NewKeyDialog({ id, close }: { id: ConnectionId; close: () => voi
 
   return (
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && !busy && close()}>
-      <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-lg">
+      <DialogContent closeLabel={t.common.close} className="flex max-h-[80vh] flex-col sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{r.keys.newKey}</DialogTitle>
         </DialogHeader>

@@ -16,14 +16,15 @@ import { usePanels } from "../stores/panels";
 
 /** Lists every keyboard shortcut by group. */
 export function ShortcutsDialog() {
-  const t = useMessages().app.shortcuts;
+  const { app, common } = useMessages();
+  const t = app.shortcuts;
   const shortcuts = useShortcuts();
   const groups = [...new Set(shortcuts.map(({ group }) => group ?? ""))];
   const groupName = (group: string) => (isGroup(group) ? t.groups[group] : group);
 
   return (
     <Dialog open onOpenChange={(open) => usePanels.setState({ shortcuts: open })}>
-      <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-md">
+      <DialogContent closeLabel={common.close} className="flex max-h-[80vh] flex-col sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t.title}</DialogTitle>
         </DialogHeader>

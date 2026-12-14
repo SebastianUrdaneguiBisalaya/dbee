@@ -37,7 +37,7 @@ export function UpdatesDialog() {
 
   return (
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && !installing && close()}>
-      <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-md">
+      <DialogContent closeLabel={t.common.close} className="flex max-h-[80vh] flex-col sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t.app.updates.title}</DialogTitle>
         </DialogHeader>
