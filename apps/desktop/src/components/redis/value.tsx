@@ -355,7 +355,7 @@ export function RedisValue({
   const t = useMessages();
   const v = t.redis.value;
   if (!selected) {
-    return <p className="p-3 text-sm text-muted-foreground">{v.select}</p>;
+    return <p className="flex-1 p-3 text-sm text-muted-foreground">{v.select}</p>;
   }
 
   const name = showValue(selected);
