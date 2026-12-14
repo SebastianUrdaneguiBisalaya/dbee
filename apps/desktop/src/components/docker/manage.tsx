@@ -1,0 +1,254 @@
+import { Play, Square, Trash2 } from "lucide-react";
+import { type ReactNode } from "react";
+
+import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@dbee/ui/components/alert-dialog";
+import { Badge } from "@dbee/ui/components/badge";
+import { Button } from "@dbee/ui/components/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@dbee/ui/components/dialog";
+import { Spinner } from "@dbee/ui/components/spinner";
+
+import type { ConnectionId, DockerEntry, RemovalPlan } from "../../ipc";
+import { useLocalDatabases } from "../../stores/docker";
+import { useMessages } from "../../stores/locale";
+
+/** The databases dbee created, to start, stop or remove them. */
+export function LocalDatabasesDialog() {
+  const { list, loading, error, load, close } = useLocalDatabases();
+  const t = useMessages();
+  const m = t.docker.manage;
+  const empty = list !== null && list.docker.length === 0 && list.files.length === 0;
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && close()}>
+      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{m.title}</DialogTitle>
+        </DialogHeader>
+        <DialogBody className="flex flex-col gap-4">
+          {!list && loading && (
+            <output className="flex items-center gap-2">
+              <Spinner />
+              {m.loading}
+            </output>
+          )}
+          {error && <p className="text-destructive select-text">{error}</p>}
+          {empty && <p className="text-muted-foreground">{m.empty}</p>}
+          {list && list.docker.length > 0 && (
+            <Section title={m.docker}>
+              {list.dockerError && (
+                <p className="text-destructive select-text">
+                  {m.unavailable(
+                    "message" in list.dockerError ? list.dockerError.message : t.app.errors.timeout,
+                  )}
+                </p>
+              )}
+              {list.docker.map((entry) => (
+                <DockerRow key={entry.connection} entry={entry} />
+              ))}
+            </Section>
+          )}
+          {list && list.files.length > 0 && (
+            <Section title={m.files}>
+              {list.files.map(({ connection, name, path, missing }) => (
+                <Row
+                  key={connection}
+                  id={connection}
+                  name={name}
+                  icon={<DatabaseIcon kind="sqlite" className="size-4 shrink-0" />}
+                  detail={path}
+                  badge={missing ? m.status.missing : null}
+                />
+              ))}
+            </Section>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="outline" onClick={close}>
+            {t.common.close}
+          </Button>
+          <Button
+            variant="outline"
+            disabled={loading !== null}
+            onClick={() => {
+              // What failed before says nothing about what is read now.
+              useLocalDatabases.setState({ error: null });
+              void load();
+            }}
+          >
+            {t.common.reload}
+          </Button>
+        </DialogFooter>
+        <RemovalDialog />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-2">
+      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function DockerRow({ entry }: { entry: DockerEntry }) {
+  const acting = useLocalDatabases((state) => state.acting);
+  const toggle = useLocalDatabases((state) => state.toggle);
+  const m = useMessages().docker.manage;
+  const { connection, name, engine, status } = entry;
+  const running = status === "running";
+  const label = running ? m.stop : m.start;
+
+  return (
+    <Row
+      id={connection}
+      name={name}
+      icon={engine && <DatabaseIcon kind={engine} className="size-4 shrink-0" />}
+      detail={engine ? databaseNames[engine] : ""}
+      badge={m.status[status]}
+    >
+      {(running || status === "stopped") && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`${label} ${name}`}
+          title={label}
+          disabled={acting !== null}
+          onClick={() => void toggle(entry)}
+        >
+          {acting === connection ? <Spinner /> : running ? <Square /> : <Play />}
+        </Button>
+      )}
+    </Row>
+  );
+}
+
+function Row({
+  id,
+  name,
+  icon,
+  detail,
+  badge,
+  children,
+}: {
+  id: ConnectionId;
+  name: string;
+  icon: ReactNode;
+  detail: string;
+  badge: string | null;
+  children?: ReactNode;
+}) {
+  const askRemoval = useLocalDatabases((state) => state.askRemoval);
+  const acting = useLocalDatabases((state) => state.acting);
+  const m = useMessages().docker.manage;
+
+  return (
+    <div className="flex items-center gap-2 rounded-lg border p-2">
+      {icon}
+      <div className="min-w-0 flex-1">
+        <p className="truncate">{name}</p>
+        <p className="truncate text-xs text-muted-foreground select-text" title={detail}>
+          {detail}
+        </p>
+      </div>
+      {badge && <Badge variant="outline">{badge}</Badge>}
+      {children}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`${m.remove} ${name}`}
+        title={m.remove}
+        disabled={acting === id}
+        onClick={() => void askRemoval(id, name)}
+      >
+        <Trash2 />
+      </Button>
+    </div>
+  );
+}
+
+function Items({ items }: { items: RemovalPlan["items"] }) {
+  const m = useMessages().docker.manage;
+  return (
+    <ul className="max-h-48 overflow-y-auto rounded-lg bg-muted p-2 text-xs select-text">
+      {items.map(({ kind, name }) => (
+        <li key={`${kind}:${name}`} className="break-all">
+          {m.kinds[kind]}: {name}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function RemovalDialog() {
+  const removal = useLocalDatabases((state) => state.removal);
+  const { askRemoval, confirmRemoval, cancelRemoval, closeRemoval } = useLocalDatabases();
+  const t = useMessages();
+  const m = t.docker.manage;
+  if (!removal) return null;
+  const { id, name, plan, report, operation, removing, error } = removal;
+  // After a failure or an open connection, what there is has to be read again.
+  const stale = report !== null || plan?.open === true || (error !== null && !operation);
+
+  return (
+    // Stopped only with its button, so a stray key cannot leave it half done.
+    <AlertDialog open onOpenChange={(open) => !open && !removing && closeRemoval()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{m.removeTitle(name)}</AlertDialogTitle>
+        </AlertDialogHeader>
+        <AlertDialogDescription>
+          {plan?.open && m.open}
+          {!stale && plan && (plan.items.length > 0 ? m.willDelete : m.nothingLeft)}
+          {report && m.remaining}
+        </AlertDialogDescription>
+        {report && <Items items={report.remaining} />}
+        {!stale && plan && plan.items.length > 0 && <Items items={plan.items} />}
+        {(removing || (operation && !plan)) && (
+          <output className="flex items-center gap-2">
+            <Spinner />
+            {removing ? m.removing : m.loading}
+          </output>
+        )}
+        {error && <p className="text-sm text-destructive select-text">{error}</p>}
+        <AlertDialogFooter>
+          {removing ? (
+            <Button variant="outline" onClick={cancelRemoval}>
+              {t.common.cancel}
+            </Button>
+          ) : (
+            <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
+          )}
+          {stale && !removing && (
+            <Button onClick={() => void askRemoval(id, name)}>
+              {report ? t.common.retry : m.checkAgain}
+            </Button>
+          )}
+          {!stale && plan && !removing && (
+            <Button variant="destructive" onClick={() => void confirmRemoval()}>
+              {m.remove}
+            </Button>
+          )}
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

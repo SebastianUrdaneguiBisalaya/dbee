@@ -13,7 +13,7 @@ import { toast, Toaster } from "@dbee/ui/components/sonner";
 
 import { guardWindowClose } from "./ipc";
 import { useConnections } from "./stores/connections";
-import { useDocker } from "./stores/docker";
+import { useDocker, useLocalDatabases } from "./stores/docker";
 import { useHostKey } from "./stores/host-key";
 import { messages } from "./stores/locale";
 import { usePalette } from "./stores/palette";
@@ -36,6 +36,11 @@ const CommandPalette = lazy(async () => {
 const NewDatabaseDialog = lazy(async () => {
   const dialog = await import("#components/docker/dialog");
   return { default: dialog.NewDatabaseDialog };
+});
+
+const LocalDatabasesDialog = lazy(async () => {
+  const dialog = await import("#components/docker/manage");
+  return { default: dialog.LocalDatabasesDialog };
 });
 
 // Loaded when first opened, like the dialogs above.
@@ -79,6 +84,7 @@ export function App() {
   const searching = usePalette((state) => state.open);
   const updating = useUpdates((state) => state.open);
   const creating = useDocker((state) => state.open);
+  const managing = useLocalDatabases((state) => state.open);
   const history = usePanels((state) => state.history);
   const helping = usePanels((state) => state.shortcuts);
   useHotkeyAction(
@@ -86,7 +92,7 @@ export function App() {
     () => usePalette.setState({ open: !searching }),
     // It must not cover a dialog that is waiting for an answer.
     {
-      enabled: !editing && !deleting && !asking && !creating,
+      enabled: !editing && !deleting && !asking && !creating && !managing,
       ignoreInputs: false,
       preventDefault: true,
     },
@@ -123,6 +129,11 @@ export function App() {
       {creating && (
         <Suspense>
           <NewDatabaseDialog />
+        </Suspense>
+      )}
+      {managing && (
+        <Suspense>
+          <LocalDatabasesDialog />
         </Suspense>
       )}
       {searching && (

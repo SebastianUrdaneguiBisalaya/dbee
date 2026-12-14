@@ -20,6 +20,7 @@ import type {
   HistoryEntry,
   ImageStatus,
   KeyPage,
+  LocalDatabases,
   Metadata,
   NodePosition,
   PageRequest,
@@ -27,6 +28,8 @@ import type {
   PasswordInput,
   PlannedStatement,
   ReferencingKey,
+  RemovalPlan,
+  RemovalReport,
   ResultEvent,
   SavedQuery,
   SavedSecrets,
@@ -338,3 +341,21 @@ export const createDockerDatabase = (
 /** Asks where to save a new database and creates it. Null if dismissed. */
 export const createSqliteDatabase = (name: string) =>
   invoke<Connection | null>("create_sqlite_database", { name });
+
+/** The databases dbee created, in Docker and as files. */
+export const listLocalDatabases = (operation: string) =>
+  invoke<LocalDatabases>("list_local_databases", { operation });
+
+export const startDockerDatabase = (operation: string, container: string) =>
+  invoke<void>("start_docker_database", { operation, container });
+
+export const stopDockerDatabase = (operation: string, container: string) =>
+  invoke<void>("stop_docker_database", { operation, container });
+
+/** What removing a database would delete. */
+export const planDatabaseRemoval = (operation: string, id: ConnectionId) =>
+  invoke<RemovalPlan>("plan_database_removal", { operation, id });
+
+/** Resolves with what was left if a step fails. */
+export const removeLocalDatabase = (operation: string, id: ConnectionId, confirmed: boolean) =>
+  invoke<RemovalReport>("remove_local_database", { operation, id, confirmed });

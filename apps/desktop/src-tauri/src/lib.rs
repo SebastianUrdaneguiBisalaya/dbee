@@ -4,6 +4,7 @@ mod commands;
 mod connect;
 mod docker;
 mod files;
+mod local;
 #[cfg(target_os = "macos")]
 mod menu;
 mod redis;
@@ -96,7 +97,7 @@ pub fn run() -> tauri::Result<()> {
             docker::clear_docker_path,
             docker::docker_image,
             docker::create_docker_database,
-            docker::list_docker_databases,
+            local::list_local_databases,
             docker::start_docker_database,
             docker::stop_docker_database,
             removal::plan_database_removal,

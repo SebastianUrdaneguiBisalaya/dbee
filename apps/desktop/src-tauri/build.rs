@@ -60,7 +60,7 @@ const COMMANDS: &[&str] = &[
     "clear_docker_path",
     "docker_image",
     "create_docker_database",
-    "list_docker_databases",
+    "list_local_databases",
     "start_docker_database",
     "stop_docker_database",
     "plan_database_removal",

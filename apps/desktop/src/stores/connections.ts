@@ -38,6 +38,8 @@ type State = {
   disconnect: (id: ConnectionId) => Promise<void>;
   saved: (connection: Connection) => Promise<void>;
   remove: (id: ConnectionId) => Promise<void>;
+  /** Drops what is shown of a connection that no longer exists. */
+  forget: (id: ConnectionId) => Promise<void>;
 };
 
 export const useConnections = create<State>()((set, get) => {
@@ -111,6 +113,11 @@ export const useConnections = create<State>()((set, get) => {
     remove: async (id) => {
       await get().disconnect(id);
       await deleteConnection(id);
+      await get().forget(id);
+    },
+
+    forget: async (id) => {
+      await get().disconnect(id);
       set(({ selected }) => ({ selected: selected === id ? null : selected }));
       await get().load();
     },

@@ -16,6 +16,7 @@ export const common = {
   newConnection: "New connection",
   newQuery: "New query",
   newDatabase: "New database",
+  localDatabases: "Local databases",
   readOnly: "Read-only",
   environments: {
     production: "Production",
