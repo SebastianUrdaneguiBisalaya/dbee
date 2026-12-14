@@ -7,13 +7,18 @@ rust-version.workspace = true
 
 [dependencies]
 dbee-core.workspace = true
+secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["io-util", "process"] }
+tokio = { workspace = true, features = ["io-util", "macros", "process", "time"] }
 ts-rs.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+dbee-mysql = { path = "../dbee-mysql" }
+dbee-postgres = { path = "../dbee-postgres" }
+dbee-redis = { path = "../dbee-redis" }
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true

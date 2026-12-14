@@ -43,6 +43,13 @@ CREATE INDEX history_by_connection ON history (connection_id, id);",
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );",
+    "CREATE TABLE docker_databases (
+    container     TEXT PRIMARY KEY,
+    connection_id TEXT NOT NULL,
+    volume        TEXT,
+    image         TEXT
+);
+CREATE TABLE pulled_images (name TEXT PRIMARY KEY);",
 ];
 
 /// Handle to the local data of dbee.

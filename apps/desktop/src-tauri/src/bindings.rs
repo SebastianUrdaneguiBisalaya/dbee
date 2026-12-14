@@ -9,7 +9,7 @@ use dbee_core::{
     TlsMode, TransactionState, Value,
 };
 use dbee_core::{DiagramColumn, DiagramRelation, DiagramTable, SchemaDiagram};
-use dbee_docker::Detection;
+use dbee_docker::{Detection, Engine};
 use dbee_redis::{
     CommandReply, Content, HashEntry, KeyEntry, KeyKind, KeyPage, NewValue, Reply, ScoredMember,
     StreamEntry, Ttl, ValueEdit, ValuePage,
@@ -22,6 +22,7 @@ use ts_rs::{Config, TS};
 
 use crate::{
     commands::{SavedSecrets, SecretInput},
+    docker::{CreationStage, ImageStatus, LocalDatabase, PasswordInput},
     sql::ResultEvent,
     updater::{DownloadProgress, UpdateStatus},
 };
@@ -94,6 +95,11 @@ fn generate() -> String {
         Reply::decl(&config),
         CommandReply::decl(&config),
         Detection::decl(&config),
+        Engine::decl(&config),
+        ImageStatus::decl(&config),
+        PasswordInput::decl(&config),
+        CreationStage::decl(&config),
+        LocalDatabase::decl(&config),
         UpdateStatus::decl(&config),
         DownloadProgress::decl(&config),
     ];
