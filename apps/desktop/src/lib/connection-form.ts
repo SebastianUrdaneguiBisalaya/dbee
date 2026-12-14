@@ -85,6 +85,7 @@ export const toValues = (connection: Connection): FormValues => {
   };
   switch (params.kind) {
     case "sqlite":
+    case "duckdb":
       return { ...values, path: params.path };
     case "postgres":
     case "mysql":
@@ -115,7 +116,8 @@ const toParams = (values: FormValues): ConnectionParams => {
   const certificate = values.rootCertificate || null;
   switch (values.kind) {
     case "sqlite":
-      return { kind: "sqlite", path: values.path };
+    case "duckdb":
+      return { kind: values.kind, path: values.path };
     case "postgres":
     case "mysql":
       return {
@@ -156,7 +158,7 @@ export const toRequest = (
     readOnly: values.readOnly,
     params: toParams(values),
     ssh:
-      values.useSsh && values.kind !== "sqlite"
+      values.useSsh && values.kind !== "sqlite" && values.kind !== "duckdb"
         ? {
             host: values.sshHost,
             port: values.sshPort,

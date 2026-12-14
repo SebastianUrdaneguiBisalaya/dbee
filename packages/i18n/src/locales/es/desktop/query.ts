@@ -46,6 +46,7 @@ export const query: Messages["desktop"]["query"] = {
     replace: "Reemplaza filas existentes.",
     script: "Tiene varias sentencias, que no se revisan una a una.",
     server: "Afecta al servidor.",
+    external: "Accede a archivos, bases de datos o extensiones fuera de esta.",
   },
   affects: {
     rows: (count, formatted) => `Afectará ${formatted} ${count === 1 ? "fila" : "filas"}.`,

@@ -328,6 +328,27 @@ mod tests {
     }
 
     #[test]
+    fn duckdb_filters_use_its_syntax() {
+        let plan = |condition| {
+            query("name", condition)
+                .plan(&structure(), SqlDialect::Duckdb, PageRequest::new(10, 5))
+                .unwrap()
+        };
+        let search = plan(Condition::Contains("5%".into()));
+        assert_eq!(
+            search.sql,
+            r#"SELECT * FROM "t" WHERE "name"::text ILIKE $1 ESCAPE '\' ORDER BY "name" DESC, "id" LIMIT 6 OFFSET 10"#
+        );
+        assert_eq!(search.params, [Value::Text("%5\\%%".into())]);
+        let different = plan(Condition::NotEquals(Value::Int(1)));
+        assert!(
+            different
+                .sql
+                .contains(r#"WHERE NOT coalesce("name" = $1, FALSE) ORDER"#)
+        );
+    }
+
+    #[test]
     fn count_keeps_the_filters_and_drops_the_order() {
         let plan = query("name", Condition::StartsWith("a".into()))
             .plan_count(&structure(), SqlDialect::Postgres)

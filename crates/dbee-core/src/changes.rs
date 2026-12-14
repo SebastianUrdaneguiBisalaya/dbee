@@ -219,7 +219,7 @@ impl ChangeSet {
 fn insert(builder: &mut Builder, table: &str, values: &[Field]) -> Result<()> {
     if values.is_empty() {
         let defaults = match builder.dialect {
-            SqlDialect::Postgres | SqlDialect::Sqlite => "DEFAULT VALUES",
+            SqlDialect::Postgres | SqlDialect::Sqlite | SqlDialect::Duckdb => "DEFAULT VALUES",
             SqlDialect::Mysql => "() VALUES ()",
         };
         builder.text(&format!("INSERT INTO {table} {defaults}"));
@@ -411,6 +411,36 @@ mod tests {
         );
         let insert = plan(RowChange::Insert { values: Vec::new() });
         assert_eq!(insert.sql, "INSERT INTO `s`.`odd\"name` () VALUES ()");
+    }
+
+    #[test]
+    fn duckdb_changes_use_its_syntax() {
+        let table = structure(&[("a", Some(1)), ("b", None)]);
+        let plan = |change| {
+            set(change)
+                .plan(&table, SqlDialect::Duckdb)
+                .unwrap()
+                .remove(0)
+        };
+        let update = plan(RowChange::Update {
+            key: vec![field("a", "1")],
+            original: vec![field("b", "old")],
+            values: vec![field("b", "new")],
+        });
+        assert_eq!(
+            update.sql,
+            r#"UPDATE "s"."odd""name" SET "b" = $1 WHERE "a" = $2 AND "b" IS NOT DISTINCT FROM $3"#
+        );
+        let delete = plan(RowChange::Delete {
+            key: vec![field("a", "1")],
+            original: vec![field("b", "old")],
+        });
+        assert_eq!(
+            delete.sql,
+            r#"DELETE FROM "s"."odd""name" WHERE "a" = $1 AND "b" IS NOT DISTINCT FROM $2"#
+        );
+        let insert = plan(RowChange::Insert { values: Vec::new() });
+        assert_eq!(insert.sql, r#"INSERT INTO "s"."odd""name" DEFAULT VALUES"#);
     }
 
     #[test]
