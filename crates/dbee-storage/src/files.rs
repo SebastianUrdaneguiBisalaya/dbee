@@ -14,17 +14,23 @@ pub struct CreatedFile {
     pub connection: ConnectionId,
     /// Where it is.
     pub path: PathBuf,
+    /// Tells it apart from another file put at its path later.
+    pub stamp: Option<i64>,
 }
 
 impl Store {
     /// Saves the connection to a file dbee has just created and records the
-    /// file as its own, both or neither.
+    /// file as its own, both or neither. `stamp` identifies the file.
     ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidInput`] for settings that are incomplete or not
     /// of a file, or [`Error::Storage`] if they cannot be written.
-    pub fn create_file_connection(&self, settings: ConnectionDraft) -> Result<Connection> {
+    pub fn create_file_connection(
+        &self,
+        settings: ConnectionDraft,
+        stamp: Option<i64>,
+    ) -> Result<Connection> {
         let ConnectionParams::Sqlite { path } = &settings.params else {
             return Err(Error::InvalidInput {
                 message: "not a database file".into(),
@@ -47,8 +53,9 @@ impl Store {
         // A file removed by hand may be created again at the same path.
         transaction
             .execute(
-                "INSERT OR REPLACE INTO created_files (path, connection_id) VALUES (?1, ?2)",
-                params![path, id.0],
+                "INSERT OR REPLACE INTO created_files (path, connection_id, stamp)
+                 VALUES (?1, ?2, ?3)",
+                params![path, id.0, stamp],
             )
             .map_err(storage_error)?;
         transaction.commit().map_err(storage_error)?;
@@ -63,17 +70,33 @@ impl Store {
     pub fn created_files(&self) -> Result<Vec<CreatedFile>> {
         let database = self.database();
         let mut statement = database
-            .prepare("SELECT connection_id, path FROM created_files ORDER BY path")
+            .prepare("SELECT connection_id, path, stamp FROM created_files ORDER BY path")
             .map_err(storage_error)?;
         let rows = statement
             .query_map([], |row| {
                 Ok(CreatedFile {
                     connection: ConnectionId(row.get(0)?),
                     path: row.get::<_, String>(1)?.into(),
+                    stamp: row.get(2)?,
                 })
             })
             .map_err(storage_error)?;
         rows.map(|row| row.map_err(storage_error)).collect()
+    }
+
+    /// Forgets a file, once it has been removed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Storage`] if it cannot be written.
+    pub fn forget_created_file(&self, connection: &ConnectionId) -> Result<()> {
+        self.database()
+            .execute(
+                "DELETE FROM created_files WHERE connection_id = ?1",
+                [&connection.0],
+            )
+            .map_err(storage_error)?;
+        Ok(())
     }
 }
 
@@ -97,13 +120,19 @@ mod tests {
             ssh: None,
             query_timeout_seconds: None,
         };
-        store.create_file_connection(draft.clone()).unwrap();
-        let saved = store.create_file_connection(draft).unwrap();
+        store.create_file_connection(draft.clone(), None).unwrap();
+        let saved = store.create_file_connection(draft, Some(7)).unwrap();
         let recorded = CreatedFile {
             connection: saved.id,
             path: "/a.db".into(),
+            stamp: Some(7),
         };
-        assert_eq!(store.created_files().unwrap(), [recorded]);
+        assert_eq!(
+            store.created_files().unwrap(),
+            std::slice::from_ref(&recorded)
+        );
         assert_eq!(store.connections().unwrap().len(), 2);
+        store.forget_created_file(&recorded.connection).unwrap();
+        assert!(store.created_files().unwrap().is_empty());
     }
 }

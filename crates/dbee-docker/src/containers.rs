@@ -71,11 +71,7 @@ impl Docker {
     /// Returns [`Error::Connection`] if Docker fails, or [`Error::Cancelled`] or
     /// [`Error::Timeout`].
     pub async fn has_image(&self, engine: Engine, context: &ExecutionContext) -> Result<bool> {
-        // Listing succeeds with no result, unlike inspecting a missing image.
-        let found = self
-            .output(&["image", "ls", "--quiet", engine.image()], &[], context)
-            .await?;
-        Ok(!found.trim().is_empty())
+        self.has_reference(engine.image(), context).await
     }
 
     /// Downloads the image of `engine`. Only call it once the user confirmed it.
@@ -187,44 +183,92 @@ impl Docker {
         self.output(&["stop", name], &[], context).await.map(drop)
     }
 
-    /// Removes a container dbee created and, with `volume`, its data. What is
-    /// already gone is skipped.
+    /// Removes a container dbee created, running or not. One that is already
+    /// gone, or that dbee did not create, is left alone.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidInput`] without `confirmed`, or if dbee created
-    /// neither, and otherwise the same as [`Docker::has_image`].
-    pub async fn remove(
-        &self,
-        name: &str,
-        volume: bool,
-        confirmed: bool,
-        context: &ExecutionContext,
-    ) -> Result<()> {
-        if !confirmed {
-            return Err(Error::InvalidInput {
-                message: "removing a database needs confirmation".into(),
-            });
-        }
-        let has_container = self.is_managed(name, context).await?;
-        let has_volume = volume && {
-            let label = format!("label={MANAGED_LABEL}");
-            let arguments = ["volume", "ls", "--quiet", "--filter", &label];
-            let volumes = self.output(&arguments, &[], context).await?;
-            volumes.lines().any(|line| line == name)
-        };
-        if !has_container && !has_volume {
-            return Err(not_managed());
-        }
-        if has_container {
+    /// Same as [`Docker::has_image`].
+    pub async fn remove_container(&self, name: &str, context: &ExecutionContext) -> Result<()> {
+        if self.is_managed(name, context).await? {
             // `--volumes` only removes the anonymous ones.
             let arguments = ["rm", "--force", "--volumes", name];
             self.output(&arguments, &[], context).await?;
         }
-        if has_volume {
+        Ok(())
+    }
+
+    /// Whether dbee created a volume called `name` that is still there.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Docker::has_image`].
+    pub async fn has_volume(&self, name: &str, context: &ExecutionContext) -> Result<bool> {
+        let label = format!("label={MANAGED_LABEL}");
+        let arguments = ["volume", "ls", "--quiet", "--filter", &label];
+        let volumes = self.output(&arguments, &[], context).await?;
+        Ok(volumes.lines().any(|line| line == name))
+    }
+
+    /// Removes a volume dbee created, with its data. One that is already gone,
+    /// or that dbee did not create, is left alone.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Docker::has_image`].
+    pub async fn remove_volume(&self, name: &str, context: &ExecutionContext) -> Result<()> {
+        if self.has_volume(name, context).await? {
             self.output(&["volume", "rm", name], &[], context).await?;
         }
         Ok(())
+    }
+
+    /// Whether `image` is here and no container uses it, other than the one
+    /// called `except`, which is about to be removed. Containers that dbee did
+    /// not create count too.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Docker::has_image`].
+    pub async fn is_image_unused(
+        &self,
+        image: &str,
+        except: Option<&str>,
+        context: &ExecutionContext,
+    ) -> Result<bool> {
+        if !self.has_reference(image, context).await? {
+            return Ok(false);
+        }
+        let filter = format!("ancestor={image}");
+        let arguments = ["ps", "--all", "--filter", &filter, "--format", "{{.Names}}"];
+        let users = self.output(&arguments, &[], context).await?;
+        Ok(unused(&users, except))
+    }
+
+    /// Removes `image` if no container uses it. Returns whether it did. Only
+    /// call it for an image dbee downloaded.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Docker::has_image`].
+    pub async fn remove_unused_image(
+        &self,
+        image: &str,
+        context: &ExecutionContext,
+    ) -> Result<bool> {
+        if !self.is_image_unused(image, None, context).await? {
+            return Ok(false);
+        }
+        // Not forced, so Docker itself refuses if a container appears meanwhile.
+        self.output(&["image", "rm", image], &[], context).await?;
+        Ok(true)
+    }
+
+    async fn has_reference(&self, image: &str, context: &ExecutionContext) -> Result<bool> {
+        // Listing succeeds with no result, unlike inspecting a missing image.
+        let arguments = ["image", "ls", "--quiet", image];
+        let found = self.output(&arguments, &[], context).await?;
+        Ok(!found.trim().is_empty())
     }
 
     async fn is_managed(&self, name: &str, context: &ExecutionContext) -> Result<bool> {
@@ -304,6 +348,11 @@ fn parse_container(line: &str) -> Option<Container> {
     })
 }
 
+// `users` are the names of the containers of an image, one per line.
+fn unused(users: &str, except: Option<&str>) -> bool {
+    users.lines().all(|name| Some(name) == except)
+}
+
 fn not_managed() -> Error {
     Error::InvalidInput {
         message: "dbee did not create a database with that name".into(),
@@ -323,8 +372,16 @@ fn free_port() -> Result<u16> {
 mod tests {
     use dbee_core::{Error, ExecutionContext};
 
-    use super::{Container, parse_container, wait_until_ready};
+    use super::{Container, parse_container, unused, wait_until_ready};
     use crate::Engine;
+
+    #[test]
+    fn an_image_is_in_use_by_any_other_container() {
+        assert!(unused("", None));
+        assert!(unused("dbee-a\n", Some("dbee-a")));
+        assert!(!unused("dbee-a\n", None));
+        assert!(!unused("dbee-a\nsomeone-elses\n", Some("dbee-a")));
+    }
 
     #[test]
     fn reads_the_listed_containers() {

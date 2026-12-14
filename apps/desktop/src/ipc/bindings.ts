@@ -944,6 +944,22 @@ export type CreationStage = "pulling" | "starting" | "waiting";
 
 export type LocalDatabase = { container: string, engine: Engine, running: boolean, connection: ConnectionId | null, };
 
+export type RemovalKind = "connection" | "container" | "volume" | "image" | "file";
+
+export type RemovalItem = { kind: RemovalKind, name: string, };
+
+export type RemovalPlan = { items: Array<RemovalItem>, 
+/**
+ * It has to be closed by hand before it can be removed.
+ */
+open: boolean, };
+
+export type RemovalReport = { removed: Array<RemovalItem>, remaining: Array<RemovalItem>, 
+/**
+ * What stopped it, if it did not finish.
+ */
+error: Error | null, };
+
 export type UpdateStatus = { 
 /**
  * Version that is running.

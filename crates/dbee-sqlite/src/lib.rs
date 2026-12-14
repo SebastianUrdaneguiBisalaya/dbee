@@ -6,4 +6,4 @@ mod execute;
 mod schema;
 mod worker;
 
-pub use driver::SqliteDriver;
+pub use driver::{SqliteDriver, creation_stamp, database_files, delete_file};

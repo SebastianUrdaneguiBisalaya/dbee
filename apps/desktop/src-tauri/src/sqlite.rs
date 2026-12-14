@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use dbee_core::{ConnectionParams, Driver, Error, ExecutionContext, Result};
-use dbee_sqlite::SqliteDriver;
+use dbee_sqlite::{SqliteDriver, creation_stamp};
 use dbee_storage::{Connection, ConnectionDraft};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -52,7 +52,11 @@ pub(crate) async fn create_sqlite_database(
                 query_timeout_seconds: u32::try_from(ExecutionContext::DEFAULT_TIMEOUT.as_secs())
                     .ok(),
             };
-            with_store(&state, move |store| store.create_file_connection(settings)).await
+            let stamp = creation_stamp(&path);
+            with_store(&state, move |store| {
+                store.create_file_connection(settings, stamp)
+            })
+            .await
         }
         Err(error) => Err(error),
     };

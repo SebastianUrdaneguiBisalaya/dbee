@@ -91,7 +91,7 @@ pub(crate) struct LocalDatabase {
     connection: Option<ConnectionId>,
 }
 
-async fn docker(state: &AppState) -> Result<Docker> {
+pub(crate) async fn docker(state: &AppState) -> Result<Docker> {
     let saved = with_store(state, Store::docker_path).await?;
     Docker::find(saved.as_deref())
 }
@@ -277,21 +277,6 @@ pub(crate) async fn stop_docker_database(
     let docker = docker(&state).await?;
     let running = state.begin(&operation, ExecutionContext::default());
     docker.stop(&container, &running.context).await
-}
-
-#[tauri::command]
-pub(crate) async fn remove_docker_database(
-    state: State<'_, AppState>,
-    operation: String,
-    container: String,
-    remove_volume: bool,
-    confirmed: bool,
-) -> Result<()> {
-    let docker = docker(&state).await?;
-    let running = state.begin(&operation, ExecutionContext::default());
-    docker
-        .remove(&container, remove_volume, confirmed, &running.context)
-        .await
 }
 
 fn pick(app: &AppHandle) -> Result<Option<PathBuf>> {
