@@ -321,6 +321,20 @@ async fn transactions_and_counted_writes_can_be_undone() {
     assert!(driver.apply_changes(&edit, &context()).await.is_err());
     let rows = run(&driver, "SELECT * FROM legacy.old").await.unwrap().rows;
     assert_eq!(rows, [[Value::Int(1)]]);
+    // A table without transactions is not written while probing either.
+    run(&driver, "SET GLOBAL log_bin_trust_function_creators = 1")
+        .await
+        .unwrap();
+    run(
+        &driver,
+        "CREATE FUNCTION legacy.add_row() RETURNS INT DETERMINISTIC MODIFIES SQL DATA
+         BEGIN INSERT INTO legacy.old VALUES (2); RETURN 1; END",
+    )
+    .await
+    .unwrap();
+    run(&driver, "SELECT legacy.add_row()").await.unwrap();
+    let rows = run(&driver, "SELECT * FROM legacy.old").await.unwrap().rows;
+    assert_eq!(rows.len(), 2);
     run(&driver, "DROP DATABASE legacy").await.unwrap();
 }
 
@@ -356,10 +370,64 @@ async fn read_only_sessions_reject_every_write() {
     ] {
         assert!(run(&driver, sql).await.is_err(), "{sql}");
     }
+    run(&driver, "SET NAMES utf8mb4 COLLATE utf8mb4_bin")
+        .await
+        .unwrap();
     run(&driver, "START TRANSACTION READ WRITE").await.unwrap();
     assert!(run(&driver, "SELECT sneaky()").await.is_err());
     run(&driver, "ROLLBACK").await.unwrap();
     assert_eq!(count(&driver, "locked").await, Value::Int(0));
+}
+
+#[tokio::test]
+#[ignore = "needs make db-up"]
+async fn only_statements_that_cannot_write_are_paged() {
+    let driver = connect().await;
+    create(&driver, "paged", "(id INT)").await;
+    create(&driver, "paged_log", "(id INT)").await;
+    run(&driver, "INSERT INTO paged VALUES (1), (2), (3)")
+        .await
+        .unwrap();
+    run(&driver, "SET GLOBAL log_bin_trust_function_creators = 1")
+        .await
+        .unwrap();
+    run(&driver, "DROP FUNCTION IF EXISTS dbee.paged_write")
+        .await
+        .unwrap();
+    run(
+        &driver,
+        "CREATE FUNCTION dbee.paged_write(v INT) RETURNS INT DETERMINISTIC MODIFIES SQL DATA
+         BEGIN INSERT INTO dbee.paged_log VALUES (v); RETURN v; END",
+    )
+    .await
+    .unwrap();
+    let two = PageRequest::new(0, 2);
+    let read = "SELECT id FROM paged";
+    let page = driver.execute(read, &[], two, &context()).await.unwrap();
+    assert!(page.has_more);
+    let write = "SELECT paged_write(id) FROM paged";
+    let page = driver.execute(write, &[], two, &context()).await.unwrap();
+    assert_eq!(page.rows.len(), 2);
+    assert!(!page.has_more);
+    // It ran once, over every row.
+    assert_eq!(count(&driver, "paged_log").await, Value::Int(3));
+
+    // A transaction of the user cannot be probed, and stays open.
+    driver.begin(&context()).await.unwrap();
+    let page = driver.execute(read, &[], two, &context()).await.unwrap();
+    assert!(!page.has_more);
+    assert_eq!(
+        driver.transaction_state(&context()).await,
+        Ok(TransactionState::Active)
+    );
+    driver.rollback(&context()).await.unwrap();
+
+    // Reading does not release the locks of the user.
+    run(&driver, "LOCK TABLES paged READ").await.unwrap();
+    run(&driver, read).await.unwrap();
+    assert!(run(&driver, "SELECT * FROM paged_log").await.is_err());
+    run(&driver, "UNLOCK TABLES").await.unwrap();
+    run(&driver, "SELECT * FROM paged_log").await.unwrap();
 }
 
 #[tokio::test]

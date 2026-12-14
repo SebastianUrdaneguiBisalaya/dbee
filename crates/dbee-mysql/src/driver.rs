@@ -160,6 +160,7 @@ impl MysqlConnector {
             conn,
             _forward: forward,
             broken: false,
+            locked: false,
         }))
     }
 
@@ -204,6 +205,8 @@ struct Session {
     _forward: Option<Forward>,
     // A statement did not stop, so the protocol is in an unknown state.
     broken: bool,
+    // Tables may be locked by the user; starting a transaction releases them.
+    locked: bool,
 }
 
 /// One session on a MySQL server.
@@ -294,7 +297,7 @@ impl MysqlDriver {
                         execute::run(conn, sql, params, window).await
                     })
                     .await;
-                if idle {
+                if idle && !session.broken {
                     self.command(session, "ROLLBACK").await?;
                 }
                 outcome
@@ -307,13 +310,19 @@ impl MysqlDriver {
                     ..ResultPage::default()
                 })
             }
+            "set" if only_sets_names(sql) => {
+                self.supervise(session, context, async |conn| {
+                    execute::run(conn, sql, params, window).await
+                })
+                .await
+            }
             "commit" | "rollback" | "savepoint" | "release" | "use" => {
                 self.supervise(session, context, async |conn| {
                     execute::run(conn, sql, params, window).await
                 })
                 .await
             }
-            // `SET` can change the server or make the session writable.
+            // Other `SET` can change the server or make the session writable.
             _ => Err(Error::ReadOnly),
         }
     }
@@ -339,11 +348,54 @@ impl MysqlDriver {
             self.run_read_only(session, sql, params, window, context)
                 .await
         } else {
-            self.supervise(session, context, async |conn| {
+            self.run_writable(session, sql, params, window, context)
+                .await
+        }
+    }
+
+    // Another page runs the statement again, so one is only offered when a
+    // read-only transaction accepts it, which proves that it writes nothing.
+    async fn run_writable(
+        &self,
+        session: &mut Session,
+        sql: &str,
+        params: &[Value],
+        mut window: Window,
+        context: &ExecutionContext,
+    ) -> Result<ResultPage> {
+        if window.pageable {
+            let setup = ExecutionContext::default();
+            let wrap =
+                !session.locked && self.supervise(session, &setup, execute::can_wrap).await?;
+            if wrap {
+                self.command(session, "START TRANSACTION READ ONLY").await?;
+                let outcome = self
+                    .supervise(session, context, async |conn| {
+                        execute::run(conn, sql, params, window).await
+                    })
+                    .await;
+                if !session.broken {
+                    self.command(session, "ROLLBACK").await?;
+                }
+                // It writes, so it runs again where it can, only this once.
+                if !matches!(outcome, Err(Error::ReadOnly)) {
+                    return outcome;
+                }
+            }
+            window = window.single_page();
+        }
+        let result = self
+            .supervise(session, context, async |conn| {
                 execute::run(conn, sql, params, window).await
             })
-            .await
+            .await?;
+        match SqlDialect::Mysql.first_keyword(sql).as_str() {
+            // `FLUSH TABLES .. WITH READ LOCK` locks them too.
+            "lock" | "flush" => session.locked = true,
+            "unlock" | "begin" | "start" => session.locked = false,
+            _ => {}
         }
+        Ok(result)
     }
 
     // Runs `request` atomically: its changes are kept only if `keep` says so.
@@ -354,6 +406,7 @@ impl MysqlDriver {
         request: impl AsyncFnOnce(&mut Conn, &CancellationToken) -> Result<T>,
         keep: impl FnOnce(&T) -> bool,
     ) -> Result<T> {
+        require_unlocked(session)?;
         // Not cancellable: stopping halfway could leave a transaction open.
         let setup = ExecutionContext::default();
         let scope = self
@@ -430,6 +483,29 @@ impl MysqlDriver {
 fn writes_files(sql: &str) -> bool {
     let lower = sql.to_ascii_lowercase();
     lower.contains("outfile") || lower.contains("dumpfile")
+}
+
+// Only `SET NAMES charset [COLLATE collation]`: a comma could add any variable.
+fn only_sets_names(sql: &str) -> bool {
+    let lower = sql.trim().trim_end_matches(';').to_ascii_lowercase();
+    let name = |word: &str| {
+        word.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '\'' | '"' | '`'))
+    };
+    match lower.split_whitespace().collect::<Vec<_>>().as_slice() {
+        ["set", "names", charset] => name(charset),
+        ["set", "names", charset, "collate", collation] => name(charset) && name(collation),
+        _ => false,
+    }
+}
+
+fn require_unlocked(session: &Session) -> Result<()> {
+    if session.locked {
+        return Err(Error::InvalidInput {
+            message: "unlock the tables first, or this would release them".into(),
+        });
+    }
+    Ok(())
 }
 
 fn open(session: &mut Option<Session>) -> Result<&mut Session> {
@@ -520,6 +596,7 @@ impl SqlDriver for MysqlDriver {
         };
         let mut guard = self.session(context).await?;
         let session = open(&mut guard)?;
+        require_unlocked(session)?;
         let setup = ExecutionContext::default();
         // Rolled back afterwards, so exporting a query never writes.
         let scope = self
@@ -733,3 +810,22 @@ async fn stream(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod names_tests {
+    use super::only_sets_names;
+
+    #[test]
+    fn set_names_cannot_carry_other_variables() {
+        assert!(only_sets_names("SET NAMES utf8mb4;"));
+        assert!(only_sets_names("set names 'utf8mb4' collate utf8mb4_bin"));
+        for sql in [
+            "SET NAMES utf8mb4, autocommit = 0",
+            "SET NAMES utf8mb4,@@global.max_connections=1",
+            "SET NAMES utf8mb4; SET GLOBAL max_connections = 1",
+            "SET autocommit = 0",
+        ] {
+            assert!(!only_sets_names(sql), "{sql}");
+        }
+    }
+}

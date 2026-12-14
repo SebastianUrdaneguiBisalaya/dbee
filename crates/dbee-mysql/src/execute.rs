@@ -26,7 +26,7 @@ pub(crate) struct Window {
     offset: u64,
     limit: u32,
     // Whether asking for the next page is safe, as it runs the statement again.
-    pageable: bool,
+    pub(crate) pageable: bool,
 }
 
 impl Window {
@@ -47,6 +47,14 @@ impl Window {
             offset: 0,
             limit: page.limit(),
             pageable: true,
+        }
+    }
+
+    // For a statement that cannot be shown to be free of writes.
+    pub(crate) fn single_page(self) -> Self {
+        Self {
+            pageable: false,
+            ..self
         }
     }
 }
@@ -129,14 +137,27 @@ pub(crate) async fn command(conn: &mut Conn, sql: &str) -> Result<()> {
     conn.query_drop(sql).await.map_err(query_error)
 }
 
-pub(crate) async fn transaction_state(conn: &mut Conn) -> Result<TransactionState> {
-    // Its answer carries the status of the session. A failed statement never
-    // leaves a transaction unusable in MySQL.
+// The answer of a ping carries the status of the session.
+async fn status(conn: &mut Conn) -> Result<StatusFlags> {
     conn.ping().await.map_err(query_error)?;
-    let open = conn.last_ok_packet().is_some_and(|ok| {
-        ok.status_flags()
-            .contains(StatusFlags::SERVER_STATUS_IN_TRANS)
-    });
+    Ok(conn
+        .last_ok_packet()
+        .map_or_else(StatusFlags::empty, |ok| ok.status_flags()))
+}
+
+/// Whether a transaction can be opened around a statement without touching one
+/// of the user's, which without autocommit any statement starts.
+pub(crate) async fn can_wrap(conn: &mut Conn) -> Result<bool> {
+    let status = status(conn).await?;
+    Ok(status.contains(StatusFlags::SERVER_STATUS_AUTOCOMMIT)
+        && !status.contains(StatusFlags::SERVER_STATUS_IN_TRANS))
+}
+
+pub(crate) async fn transaction_state(conn: &mut Conn) -> Result<TransactionState> {
+    // A failed statement never leaves a transaction unusable in MySQL.
+    let open = status(conn)
+        .await?
+        .contains(StatusFlags::SERVER_STATUS_IN_TRANS);
     Ok(if open {
         TransactionState::Active
     } else {
