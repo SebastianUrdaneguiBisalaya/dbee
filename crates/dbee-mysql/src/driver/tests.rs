@@ -112,6 +112,21 @@ async fn tls_modes_and_the_tunnel_connect() {
     // The system does not trust the private authority.
     let untrusted = connector("localhost", TlsMode::VerifyFull, None, false);
     assert!(untrusted.connect(&context()).await.is_err());
+    // A refused address of `localhost` does not hide why the login failed.
+    let params = ConnectionParams::Mysql {
+        host: "localhost".into(),
+        port: 53306,
+        database: String::new(),
+        user: "root".into(),
+        tls: TlsMode::Prefer,
+        root_certificate: None,
+    };
+    let wrong = SecretString::from("wrong");
+    let refused = MysqlConnector::new(&params, Some(&wrong), false).unwrap();
+    let Err(Error::Connection { message }) = refused.connect(&context()).await else {
+        panic!("a wrong password must fail");
+    };
+    assert!(message.contains("Access denied"), "{message}");
     // Nor does the certificate name an address.
     let other = connector("127.0.0.1", TlsMode::VerifyFull, Some(AUTHORITY), false);
     assert!(other.connect(&context()).await.is_err());

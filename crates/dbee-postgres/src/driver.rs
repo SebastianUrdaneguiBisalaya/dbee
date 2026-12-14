@@ -128,11 +128,8 @@ impl PostgresConnector {
                 // is not reported there.
                 let (client, task) = match &self.route.dialer {
                     None => {
-                        let (client, connection) = self
-                            .config
-                            .connect(self.tls.clone())
-                            .await
-                            .map_err(connection_error)?;
+                        let (client, connection) =
+                            self.connect_directly().await.map_err(connection_error)?;
                         let task = tokio::spawn(async move {
                             let _ = connection.await;
                         });
@@ -164,6 +161,65 @@ impl PostgresConnector {
             .await
     }
 }
+
+impl PostgresConnector {
+    // The client reports the failure of the last address it tries, so for a
+    // name such as `localhost` a refused `::1` would hide a wrong password.
+    async fn connect_directly(&self) -> std::result::Result<Session, tokio_postgres::Error> {
+        let host = self.route.host.as_str();
+        // A path is a Unix socket, and an unknown name is left to the client.
+        let addresses = match tokio::net::lookup_host((host, self.route.port)).await {
+            Ok(addresses) if !host.starts_with('/') => addresses.collect(),
+            _ => Vec::new(),
+        };
+        let mut failure = None;
+        for address in addresses {
+            let mut config = self.config.clone();
+            // The host name is still the one TLS verifies.
+            config.hostaddr(address.ip());
+            match config.connect(self.tls.clone()).await {
+                Ok(session) => return Ok(session),
+                // The server answered, so no other address would do better.
+                Err(error) if error.as_db_error().is_some() => return Err(error),
+                Err(error) => {
+                    if failure.is_none() || !unreachable(&error) {
+                        failure = Some(error);
+                    }
+                }
+            }
+        }
+        match failure {
+            Some(error) => Err(error),
+            None => self.config.connect(self.tls.clone()).await,
+        }
+    }
+}
+
+// Whether nothing was reached at an address.
+fn unreachable(error: &tokio_postgres::Error) -> bool {
+    use std::{error::Error as _, io::ErrorKind};
+
+    error
+        .source()
+        .and_then(|cause| cause.downcast_ref::<std::io::Error>())
+        .is_some_and(|cause| {
+            matches!(
+                cause.kind(),
+                ErrorKind::ConnectionRefused
+                    | ErrorKind::AddrNotAvailable
+                    | ErrorKind::HostUnreachable
+                    | ErrorKind::NetworkUnreachable
+            )
+        })
+}
+
+type Session = (
+    Client,
+    tokio_postgres::Connection<
+        tokio_postgres::Socket,
+        <MakeRustlsConnect as MakeTlsConnect<tokio_postgres::Socket>>::Stream,
+    >,
+);
 
 /// One session on a PostgreSQL server.
 pub struct PostgresDriver {

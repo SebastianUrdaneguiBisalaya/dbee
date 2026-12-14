@@ -12,7 +12,7 @@ futures-util = { workspace = true, features = ["alloc"] }
 rustls.workspace = true
 rustls-platform-verifier.workspace = true
 secrecy.workspace = true
-tokio = { workspace = true, features = ["rt", "sync"] }
+tokio = { workspace = true, features = ["net", "rt", "sync"] }
 tokio-postgres.workspace = true
 tokio-postgres-rustls.workspace = true
 
