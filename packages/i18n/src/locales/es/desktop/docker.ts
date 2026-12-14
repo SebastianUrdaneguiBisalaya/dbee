@@ -48,7 +48,14 @@ export const docker: Messages["desktop"]["docker"] = {
     remaining: "Todavía queda:",
     removing: "Eliminando…",
     checkAgain: "Comprobar de nuevo",
-    open: "Su conexión está abierta. Desconéctala desde la barra de conexiones y comprueba de nuevo.",
+    open: (names) =>
+      `La base de datos está abierta en ${names.map((name) => `«${name}»`).join(", ")}. Desconecta para continuar.`,
+    orphaned: (names) => {
+      const list = names.map((name) => `«${name}»`).join(", ");
+      return names.length === 1
+        ? `La conexión ${list} también usa este archivo. Se conserva, pero el archivo se borrará.`
+        : `Las conexiones ${list} también usan este archivo. Se conservan, pero el archivo se borrará.`;
+    },
     kinds: {
       connection: "Conexión",
       container: "Contenedor",

@@ -6,7 +6,10 @@ use dbee_core::{
     CancellationToken, Column, Error, ExportFile, ExportFormat, PageRequest, PlannedStatement,
     Result, ResultPage, Value,
 };
-use rusqlite::{Connection, Row, Statement, params_from_iter, types::ValueRef};
+use rusqlite::{
+    Batch, Connection, Row, Statement, fallible_iterator::FallibleIterator, params_from_iter,
+    types::ValueRef,
+};
 
 use crate::changes::bind;
 
@@ -21,7 +24,7 @@ pub(crate) fn execute(
     params: &[Value],
     page: PageRequest,
 ) -> rusqlite::Result<ResultPage> {
-    let mut statement = connection.prepare(sql)?;
+    let mut statement = single(connection, sql)?;
     // Unbound parameters would silently become NULL.
     if statement.parameter_count() != params.len() {
         return Err(rusqlite::Error::InvalidParameterCount(
@@ -68,6 +71,18 @@ pub(crate) fn execute(
         });
     }
     Ok(result)
+}
+
+// Not `prepare`, which compiles what follows the first statement and reports
+// its errors, such as a table that the first one has yet to create.
+fn single<'a>(connection: &'a Connection, sql: &str) -> rusqlite::Result<Statement<'a>> {
+    let mut statements = Batch::new(connection, sql);
+    let first = statements.next()?.ok_or(rusqlite::Error::Empty)?;
+    // An error here also means that something follows.
+    if !matches!(statements.next(), Ok(None)) {
+        return Err(rusqlite::Error::MultipleStatement);
+    }
+    Ok(first)
 }
 
 /// Executes a write as [`execute`] does, and undoes it unless it affects

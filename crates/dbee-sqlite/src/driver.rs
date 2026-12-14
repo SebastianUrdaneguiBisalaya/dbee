@@ -981,12 +981,22 @@ mod tests {
     async fn rejects_several_statements_and_parameters() {
         let driver = driver("CREATE TABLE t (n); INSERT INTO t VALUES (1)");
         let context = ExecutionContext::default();
-        for sql in ["SELECT 1; DELETE FROM t", "DELETE FROM t WHERE n = ?"] {
-            let outcome = driver
+        let run_one = async |sql: &str| {
+            driver
                 .execute(sql, &[], PageRequest::default(), &context)
-                .await;
-            assert!(matches!(outcome, Err(Error::Query { .. })), "{sql}");
+                .await
+        };
+        // The second of the last pair cannot compile until the first has run.
+        for sql in [
+            "SELECT 1; DELETE FROM t",
+            "CREATE TABLE u (n); INSERT INTO u VALUES (1)",
+        ] {
+            assert_eq!(run_one(sql).await, Err(Error::MultipleStatements), "{sql}");
         }
+        let unbound = run_one("DELETE FROM t WHERE n = ?").await;
+        assert!(matches!(unbound, Err(Error::Query { .. })));
+        // Refused, so it can still be created; what trails it is not another one.
+        assert!(run_one("CREATE TABLE u (n); -- done\n;").await.is_ok());
         let count = run(&driver, "SELECT count(*) FROM t", PageRequest::default()).await;
         assert_eq!(count.rows[0], [Value::Int(1)]);
     }

@@ -3,7 +3,7 @@
 //! What to delete is worked out from what exists now, so running it again after
 //! a failure finishes the job.
 
-use std::{path::PathBuf, time::Duration};
+use std::{collections::HashSet, path::PathBuf, time::Duration};
 
 use dbee_core::{ConnectionParams, Error, ExecutionContext, Result};
 use dbee_docker::Docker;
@@ -44,8 +44,11 @@ pub(crate) struct RemovalItem {
 #[derive(Serialize, TS)]
 pub(crate) struct RemovalPlan {
     items: Vec<RemovalItem>,
-    /// It has to be closed by hand before it can be removed.
-    open: bool,
+    /// The connections that have it open. The user has to close them before it
+    /// can be removed.
+    open: HashSet<ConnectionId>,
+    /// Names of other connections to the file, which stay without it.
+    orphaned: Vec<String>,
 }
 
 /// How far a removal got.
@@ -85,15 +88,34 @@ async fn record(state: &AppState, id: &ConnectionId) -> Result<Record> {
     .await
 }
 
-// Sessions of the connection, or of another one on the same file.
-fn is_open(state: &AppState, id: &ConnectionId, record: &Record) -> bool {
-    state.has_session(|session| {
+// The connection itself, and any other one on the same file.
+fn opened_by(state: &AppState, id: &ConnectionId, record: &Record) -> HashSet<ConnectionId> {
+    state.open_connections(|session| {
         session.connection == *id
             || matches!(
                 (record, &session.settings.params),
                 (Record::File(file), ConnectionParams::Sqlite { path }) if *path == file.path
             )
     })
+}
+
+async fn orphaned(state: &AppState, id: &ConnectionId, record: &Record) -> Result<Vec<String>> {
+    let Record::File(file) = record else {
+        return Ok(Vec::new());
+    };
+    let (id, path) = (id.clone(), file.path.clone());
+    let saved = with_store(state, move |store| store.connections()).await?;
+    Ok(saved
+        .into_iter()
+        .filter(|connection| {
+            connection.id != id
+                && matches!(
+                    &connection.settings.params,
+                    ConnectionParams::Sqlite { path: other } if *other == path
+                )
+        })
+        .map(|connection| connection.settings.name)
+        .collect())
 }
 
 fn item(kind: RemovalKind, name: impl Into<String>) -> RemovalItem {
@@ -210,7 +232,8 @@ pub(crate) async fn plan_database_removal(
     let items = plan(&state, &id, &record, docker.as_ref(), &running.context).await?;
     Ok(RemovalPlan {
         items,
-        open: is_open(&state, &id, &record),
+        open: opened_by(&state, &id, &record),
+        orphaned: orphaned(&state, &id, &record).await?,
     })
 }
 
@@ -228,7 +251,7 @@ pub(crate) async fn remove_local_database(
     }
     let record = record(&state, &id).await?;
     // Closing sessions is left to the user, who may have unsaved work in them.
-    if is_open(&state, &id, &record) {
+    if !opened_by(&state, &id, &record).is_empty() {
         return Err(Error::InvalidInput {
             message: "close the connection before removing its database".into(),
         });

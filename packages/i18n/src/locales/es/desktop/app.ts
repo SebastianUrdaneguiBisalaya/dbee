@@ -96,6 +96,8 @@ export const app: Messages["desktop"]["app"] = {
   errors: {
     cancelled: "Cancelado.",
     timeout: "La operación superó el tiempo límite.",
+    multipleStatements:
+      "No se ejecutó nada: solo una sentencia a la vez. Selecciona una y ejecútala.",
     hostKeyChanged: (host) => `La clave SSH del host ${host} cambió.`,
     unknownHostKey: (host) => `La clave SSH del host ${host} no fue aprobada.`,
     closeGuard: "Cerrar la ventana no preguntará por los cambios sin guardar.",

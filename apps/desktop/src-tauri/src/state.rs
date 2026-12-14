@@ -1,13 +1,13 @@
 //! What every command shares.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
 };
 
 use dbee_core::{CancellationToken, Error, ExecutionContext, Result};
-use dbee_storage::{Credentials, Store};
+use dbee_storage::{ConnectionId, Credentials, Store};
 
 use crate::session::Session;
 
@@ -71,9 +71,16 @@ impl AppState {
         self.sessions().insert(id, Arc::new(session));
     }
 
-    /// Whether any open session is one that `matches`.
-    pub(crate) fn has_session(&self, matches: impl Fn(&Session) -> bool) -> bool {
-        self.sessions().values().any(|session| matches(session))
+    /// The connections, without repeats, with an open session that `matches`.
+    pub(crate) fn open_connections(
+        &self,
+        matches: impl Fn(&Session) -> bool,
+    ) -> HashSet<ConnectionId> {
+        self.sessions()
+            .values()
+            .filter(|session| matches(session))
+            .map(|session| session.connection.clone())
+            .collect()
     }
 
     pub(crate) fn remove_session(&self, id: &str) -> Option<Arc<Session>> {
