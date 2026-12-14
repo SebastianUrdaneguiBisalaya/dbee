@@ -412,6 +412,23 @@ async fn only_statements_that_cannot_write_are_paged() {
     // It ran once, over every row.
     assert_eq!(count(&driver, "paged_log").await, Value::Int(3));
 
+    // Nor is a function that ignores its own errors left without writing.
+    run(&driver, "DROP FUNCTION IF EXISTS dbee.quiet_write")
+        .await
+        .unwrap();
+    run(
+        &driver,
+        "CREATE FUNCTION dbee.quiet_write(v INT) RETURNS INT DETERMINISTIC MODIFIES SQL DATA
+         BEGIN DECLARE CONTINUE HANDLER FOR SQLEXCEPTION BEGIN END;
+         INSERT INTO dbee.paged_log VALUES (v); RETURN v; END",
+    )
+    .await
+    .unwrap();
+    let quiet = "SELECT quiet_write(id) FROM paged";
+    let page = driver.execute(quiet, &[], two, &context()).await.unwrap();
+    assert_eq!(count(&driver, "paged_log").await, Value::Int(6));
+    assert!(!page.has_more);
+
     // A transaction of the user cannot be probed, and stays open.
     driver.begin(&context()).await.unwrap();
     let page = driver.execute(read, &[], two, &context()).await.unwrap();
