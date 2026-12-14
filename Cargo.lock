@@ -1024,10 +1024,15 @@ name = "dbee-docker"
 version = "0.3.2"
 dependencies = [
  "dbee-core",
+ "dbee-mysql",
+ "dbee-postgres",
+ "dbee-redis",
+ "secrecy",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
+ "uuid",
 ]
 
 [[package]]

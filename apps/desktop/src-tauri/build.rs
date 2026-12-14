@@ -57,6 +57,12 @@ const COMMANDS: &[&str] = &[
     "detect_docker",
     "pick_docker_path",
     "clear_docker_path",
+    "docker_image",
+    "create_docker_database",
+    "list_docker_databases",
+    "start_docker_database",
+    "stop_docker_database",
+    "remove_docker_database",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

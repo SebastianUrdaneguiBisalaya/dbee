@@ -1,17 +1,24 @@
-//! Docker of dbee: finds the CLI and tells whether its engine is running.
+//! Docker of dbee: finds the CLI, tells whether its engine is running, and
+//! creates and manages database containers.
 //!
 //! The CLI is run directly, without a shell. Only Docker is supported.
 
 #![warn(missing_docs)]
 
 mod cli;
+mod containers;
+mod engine;
 mod locate;
+mod password;
 mod status;
 
 use std::path::Path;
 
 use dbee_core::{Error, ExecutionContext, Result};
 
+pub use containers::{Container, Created, Docker, wait_until_ready};
+pub use engine::Engine;
+pub use password::{check_password, generate_password};
 pub use status::Detection;
 
 /// Detects Docker with the CLI at `saved`, or else with the one found on this
@@ -56,8 +63,9 @@ async fn probe(program: &Path, context: &ExecutionContext) -> Result<Detection> 
         .run(async {
             // The exit status is ignored: it is a failure when only the engine
             // is down, and the output still describes the CLI.
-            Ok(cli::output(program, &["version", "--format", "{{json .}}"]).await)
+            let arguments = ["version", "--format", "{{json .}}"].map(String::from);
+            Ok(cli::run(program, &arguments, &[]).await)
         })
         .await?;
-    Ok(output.map_or(Detection::NotFound, |output| status::parse(&output)))
+    Ok(output.map_or(Detection::NotFound, |output| status::parse(&output.stdout)))
 }

@@ -934,6 +934,16 @@ export type Detection = { "status": "notFound" } | { "status": "notRunning" } | 
  */
 version: string, };
 
+export type Engine = "postgres" | "mysql" | "redis";
+
+export type ImageStatus = { name: string, present: boolean, };
+
+export type PasswordInput = { "action": "generate" } | { "action": "own", "value": string };
+
+export type CreationStage = "pulling" | "starting" | "waiting";
+
+export type LocalDatabase = { container: string, engine: Engine, running: boolean, connection: ConnectionId | null, };
+
 export type UpdateStatus = { 
 /**
  * Version that is running.

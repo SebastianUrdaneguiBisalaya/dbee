@@ -91,6 +91,12 @@ pub fn run() -> tauri::Result<()> {
             docker::detect_docker,
             docker::pick_docker_path,
             docker::clear_docker_path,
+            docker::docker_image,
+            docker::create_docker_database,
+            docker::list_docker_databases,
+            docker::start_docker_database,
+            docker::stop_docker_database,
+            docker::remove_docker_database,
             updater::check_update,
             updater::install_update,
         ])
