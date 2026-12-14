@@ -53,7 +53,12 @@ export function CommandPalette() {
   }, [connection]);
 
   return (
-    <CommandDialog open onOpenChange={(open) => usePalette.setState({ open })}>
+    <CommandDialog
+      open
+      onOpenChange={(open) => usePalette.setState({ open })}
+      title={t.title}
+      description={t.description}
+    >
       <Command>
         <CommandInput placeholder={t.placeholder} />
         <CommandList>

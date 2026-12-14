@@ -11,6 +11,8 @@ export const app = {
     settings: "Settings",
   },
   palette: {
+    title: "Command palette",
+    description: "Search for a command to run.",
     placeholder: "Search connections, saved queries and actions…",
     empty: "Nothing found.",
     connections: "Connections",

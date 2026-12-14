@@ -8,10 +8,10 @@ import {
 } from "lucide-react";
 
 import { SchemaPicker } from "#components/schema/picker";
+import { Spinner } from "#components/spinner";
 import { Button } from "@dbee/ui/components/button";
 import { Label } from "@dbee/ui/components/label";
 import { Separator } from "@dbee/ui/components/separator";
-import { Spinner } from "@dbee/ui/components/spinner";
 import { Switch } from "@dbee/ui/components/switch";
 
 import { cancelOperation } from "../ipc";

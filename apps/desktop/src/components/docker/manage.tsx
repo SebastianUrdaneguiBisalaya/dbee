@@ -2,6 +2,7 @@ import { Play, Square, Trash2 } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 
 import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
+import { Spinner } from "#components/spinner";
 import { errorMessage } from "#lib/errors";
 import {
   AlertDialog,
@@ -22,7 +23,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@dbee/ui/components/dialog";
-import { Spinner } from "@dbee/ui/components/spinner";
 
 import type { ConnectionId, DockerEntry, RemovalPlan } from "../../ipc";
 import { useConnections } from "../../stores/connections";
@@ -40,7 +40,7 @@ export function LocalDatabasesDialog() {
 
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-xl">
+      <DialogContent closeLabel={t.common.close} className="flex max-h-[90vh] flex-col sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{m.title}</DialogTitle>
         </DialogHeader>

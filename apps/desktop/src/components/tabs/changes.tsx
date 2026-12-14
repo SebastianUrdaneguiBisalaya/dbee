@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { ConnectionMark } from "#components/connections/mark";
+import { Spinner } from "#components/spinner";
 import { countChanges, toRowChanges } from "#lib/changes";
 import { errorMessage } from "#lib/errors";
 import { Button } from "@dbee/ui/components/button";
@@ -12,7 +13,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@dbee/ui/components/dialog";
-import { Spinner } from "@dbee/ui/components/spinner";
 
 import {
   applyChanges,
@@ -122,7 +122,10 @@ export function PendingChanges({ tab }: { tab: Tab }) {
       {review && (
         // It cannot be closed while applying, to not lose the outcome.
         <Dialog open onOpenChange={(open) => !open && !applying && setReview(null)}>
-          <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-2xl">
+          <DialogContent
+            closeLabel={t.common.close}
+            className="flex max-h-[80vh] flex-col sm:max-w-2xl"
+          >
             <DialogHeader>
               <DialogTitle>{c.preview}</DialogTitle>
             </DialogHeader>

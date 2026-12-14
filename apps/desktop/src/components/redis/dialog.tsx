@@ -42,7 +42,7 @@ export function PromptDialog({ prompt, close }: { prompt: Prompt; close: () => v
 
   return (
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && !busy && close()}>
-      <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-lg">
+      <DialogContent closeLabel={t.close} className="flex max-h-[80vh] flex-col sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{prompt.title}</DialogTitle>
         </DialogHeader>

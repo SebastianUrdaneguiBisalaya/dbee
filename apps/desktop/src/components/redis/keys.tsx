@@ -3,6 +3,7 @@ import { Plus, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { NewKeyDialog } from "#components/redis/new-key";
+import { Spinner } from "#components/spinner";
 import { showValue } from "#lib/redis";
 import { Button } from "@dbee/ui/components/button";
 import { Input } from "@dbee/ui/components/input";
@@ -13,7 +14,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@dbee/ui/components/select";
-import { Spinner } from "@dbee/ui/components/spinner";
 
 import { cancelOperation, type ConnectionId, type KeyKind } from "../../ipc";
 import { useMessages } from "../../stores/locale";

@@ -1,3 +1,4 @@
+import { Spinner } from "#components/spinner";
 import { Button } from "@dbee/ui/components/button";
 import {
   Dialog,
@@ -7,7 +8,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@dbee/ui/components/dialog";
-import { Spinner } from "@dbee/ui/components/spinner";
 
 import { useMessages } from "../stores/locale";
 import { useTabs } from "../stores/tabs";
@@ -37,7 +37,7 @@ export function UpdatesDialog() {
 
   return (
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && !installing && close()}>
-      <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-md">
+      <DialogContent closeLabel={t.common.close} className="flex max-h-[80vh] flex-col sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t.app.updates.title}</DialogTitle>
         </DialogHeader>

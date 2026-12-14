@@ -2,6 +2,7 @@
 export const common = {
   cancel: "Cancel",
   close: "Close",
+  loading: "Loading",
   save: "Save",
   delete: "Delete",
   edit: "Edit",

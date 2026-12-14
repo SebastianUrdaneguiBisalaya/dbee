@@ -2,6 +2,7 @@ import { FormProvider, useController, useForm, useWatch } from "react-hook-form"
 
 import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
 import { SwitchField, TextField } from "#components/connections/fields";
+import { Spinner } from "#components/spinner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,7 +23,6 @@ import {
   DialogTitle,
 } from "@dbee/ui/components/dialog";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@dbee/ui/components/field";
-import { Spinner } from "@dbee/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 
 import { useDocker } from "../../stores/docker";
@@ -80,7 +80,11 @@ export function NewDatabaseDialog() {
   return (
     // A creation is only stopped with its button, not by a stray key or click.
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && !stage && close()}>
-      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-md" showCloseButton={!stage}>
+      <DialogContent
+        closeLabel={t.common.close}
+        className="flex max-h-[90vh] flex-col sm:max-w-md"
+        showCloseButton={!stage}
+      >
         <DialogHeader>
           <DialogTitle>{d.title}</DialogTitle>
         </DialogHeader>

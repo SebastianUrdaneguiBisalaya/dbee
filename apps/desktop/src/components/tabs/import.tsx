@@ -2,6 +2,7 @@ import { Upload } from "lucide-react";
 import { useState } from "react";
 
 import { ConnectionMark } from "#components/connections/mark";
+import { Spinner } from "#components/spinner";
 import { errorMessage } from "#lib/errors";
 import { Button } from "@dbee/ui/components/button";
 import {
@@ -21,7 +22,6 @@ import {
   SelectValue,
 } from "@dbee/ui/components/select";
 import { toast } from "@dbee/ui/components/sonner";
-import { Spinner } from "@dbee/ui/components/spinner";
 import { Switch } from "@dbee/ui/components/switch";
 
 import { cancelOperation, csvSample, importCsv, pickFile, type TableRef } from "../../ipc";
@@ -92,7 +92,7 @@ function ImportDialog({
   return (
     // It cannot be closed while importing, to not lose the outcome.
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && !importing && close()}>
-      <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-xl">
+      <DialogContent closeLabel={t.common.close} className="flex max-h-[80vh] flex-col sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{i.title(table.name)}</DialogTitle>
         </DialogHeader>

@@ -9,6 +9,7 @@ import {
   SwitchField,
   TextField,
 } from "#components/connections/fields";
+import { Spinner } from "#components/spinner";
 import { colorClasses, environmentColors } from "#lib/colors";
 import {
   defaultPorts,
@@ -36,7 +37,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@dbee/ui/components/select";
-import { Spinner } from "@dbee/ui/components/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 import { cn } from "@dbee/ui/lib/utils";
 
@@ -71,13 +71,14 @@ export function ConnectionDialog() {
   if (editing === "new" && !fresh) setFresh(true);
   if (editing === null && fresh) setFresh(false);
   const t = useMessages().connections.form;
+  const closeLabel = useMessages().common.close;
   if (!editing) return null;
   const connection = editing === "new" ? null : editing;
 
   return (
     // An accidental click outside must not discard what was typed.
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && closeDialog()}>
-      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-xl">
+      <DialogContent closeLabel={closeLabel} className="flex max-h-[90vh] flex-col sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{connection ? t.editTitle : t.newTitle}</DialogTitle>
         </DialogHeader>

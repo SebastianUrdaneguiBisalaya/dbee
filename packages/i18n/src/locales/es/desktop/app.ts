@@ -13,6 +13,8 @@ export const app: Messages["desktop"]["app"] = {
     settings: "Ajustes",
   },
   palette: {
+    title: "Paleta de comandos",
+    description: "Busca un comando para ejecutar.",
     placeholder: "Buscar conexiones, consultas guardadas y acciones…",
     empty: "No se encontró nada.",
     connections: "Conexiones",

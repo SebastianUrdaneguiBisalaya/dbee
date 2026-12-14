@@ -39,7 +39,7 @@ export function ParametersDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onCancel()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent closeLabel={t.common.close} className="sm:max-w-md">
         <form
           className="contents"
           onSubmit={(event) => {
