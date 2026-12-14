@@ -13,6 +13,8 @@ export const errorMessage = (error: unknown): string => {
       return t.cancelled;
     case "timeout":
       return t.timeout;
+    case "multipleStatements":
+      return t.multipleStatements;
     case "hostKeyChanged":
       return t.hostKeyChanged(`${error.host}:${error.port}`);
     case "unknownHostKey":

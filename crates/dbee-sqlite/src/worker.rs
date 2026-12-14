@@ -188,6 +188,9 @@ fn closed() -> Error {
 }
 
 pub(crate) fn query_error(error: rusqlite::Error) -> Error {
+    if matches!(error, rusqlite::Error::MultipleStatement) {
+        return Error::MultipleStatements;
+    }
     Error::Query {
         code: error
             .sqlite_error()

@@ -260,7 +260,7 @@ message: string, } | { "kind": "storage",
 /**
  * What went wrong.
  */
-message: string, } | { "kind": "importRow", 
+message: string, } | { "kind": "multipleStatements" } | { "kind": "importRow", 
 /**
  * Line of the file where the row starts.
  */
@@ -975,7 +975,11 @@ export type RemovalPlan = { items: Array<RemovalItem>,
  * The connections that have it open. The user has to close them before it
  * can be removed.
  */
-open: Array<ConnectionId>, };
+open: Array<ConnectionId>, 
+/**
+ * Names of other connections to the file, which stay without it.
+ */
+orphaned: Array<string>, };
 
 export type RemovalReport = { removed: Array<RemovalItem>, remaining: Array<RemovalItem>, 
 /**

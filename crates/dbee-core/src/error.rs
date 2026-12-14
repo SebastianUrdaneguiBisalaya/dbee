@@ -63,6 +63,9 @@ pub enum Error {
         /// What went wrong.
         message: String,
     },
+    /// Several statements where only one can run, so none did.
+    #[error("only one statement can run at a time")]
+    MultipleStatements,
     /// A row of an imported file is invalid, so nothing was imported.
     #[error("line {line}: {message}")]
     ImportRow {

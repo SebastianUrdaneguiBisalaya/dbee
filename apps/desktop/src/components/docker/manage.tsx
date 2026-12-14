@@ -239,6 +239,9 @@ function RemovalDialog() {
           {report && m.remaining}
         </AlertDialogDescription>
         {unsaved && <p className="text-sm text-destructive">{t.tabs.discard.body}</p>}
+        {!stale && plan && plan.orphaned.length > 0 && (
+          <p className="text-sm text-destructive select-text">{m.orphaned(plan.orphaned)}</p>
+        )}
         {report && <Items items={report.remaining} />}
         {!stale && plan && plan.items.length > 0 && <Items items={plan.items} />}
         {(removing || (operation && !plan)) && (

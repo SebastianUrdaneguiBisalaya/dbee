@@ -48,6 +48,12 @@ export const docker = {
     checkAgain: "Check again",
     open: (names: string[]) =>
       `The database is open in ${names.map((name) => `“${name}”`).join(", ")}. Disconnect to continue.`,
+    orphaned: (names: string[]) => {
+      const list = names.map((name) => `“${name}”`).join(", ");
+      return names.length === 1
+        ? `The connection ${list} also uses this file. It is kept, but the file will be gone.`
+        : `The connections ${list} also use this file. They are kept, but the file will be gone.`;
+    },
     kinds: {
       connection: "Connection",
       container: "Container",

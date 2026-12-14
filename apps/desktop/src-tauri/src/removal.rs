@@ -47,6 +47,8 @@ pub(crate) struct RemovalPlan {
     /// The connections that have it open. The user has to close them before it
     /// can be removed.
     open: HashSet<ConnectionId>,
+    /// Names of other connections to the file, which stay without it.
+    orphaned: Vec<String>,
 }
 
 /// How far a removal got.
@@ -95,6 +97,25 @@ fn opened_by(state: &AppState, id: &ConnectionId, record: &Record) -> HashSet<Co
                 (Record::File(file), ConnectionParams::Sqlite { path }) if *path == file.path
             )
     })
+}
+
+async fn orphaned(state: &AppState, id: &ConnectionId, record: &Record) -> Result<Vec<String>> {
+    let Record::File(file) = record else {
+        return Ok(Vec::new());
+    };
+    let (id, path) = (id.clone(), file.path.clone());
+    let saved = with_store(state, move |store| store.connections()).await?;
+    Ok(saved
+        .into_iter()
+        .filter(|connection| {
+            connection.id != id
+                && matches!(
+                    &connection.settings.params,
+                    ConnectionParams::Sqlite { path: other } if *other == path
+                )
+        })
+        .map(|connection| connection.settings.name)
+        .collect())
 }
 
 fn item(kind: RemovalKind, name: impl Into<String>) -> RemovalItem {
@@ -212,6 +233,7 @@ pub(crate) async fn plan_database_removal(
     Ok(RemovalPlan {
         items,
         open: opened_by(&state, &id, &record),
+        orphaned: orphaned(&state, &id, &record).await?,
     })
 }
 

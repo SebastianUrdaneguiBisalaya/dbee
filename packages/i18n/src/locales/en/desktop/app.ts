@@ -94,6 +94,7 @@ export const app = {
   errors: {
     cancelled: "Cancelled.",
     timeout: "The operation timed out.",
+    multipleStatements: "Nothing was run: run one statement at a time. Select one and run it.",
     hostKeyChanged: (host: string) => `The SSH host key of ${host} changed.`,
     unknownHostKey: (host: string) => `The SSH host key of ${host} was not approved.`,
     closeGuard: "Closing the window will not ask about unsaved changes.",
