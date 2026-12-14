@@ -65,14 +65,23 @@ async fn lives(engine: Engine, keep_data: bool) {
         Ok::<_, dbee_core::Error>(stopped)
     }
     .await;
-    let removed = docker
-        .remove(&created.container, true, true, &context)
-        .await;
+    // Its image is in use, so it stays: the tests never delete a download.
+    let kept = docker.remove_unused_image(engine.image(), &context).await;
+    let removed = async {
+        docker
+            .remove_container(&created.container, &context)
+            .await?;
+        docker.remove_volume(&created.container, &context).await
+    }
+    .await;
     if removed.is_err() {
         docker.discard(&created).await;
     }
     let stopped = outcome.unwrap();
     removed.unwrap();
+    assert_eq!(kept, Ok(false));
+    let volume = docker.has_volume(&created.container, &context).await;
+    assert_eq!(volume, Ok(false));
     assert!(
         stopped
             .iter()

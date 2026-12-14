@@ -71,6 +71,11 @@ impl AppState {
         self.sessions().insert(id, Arc::new(session));
     }
 
+    /// Whether any open session is one that `matches`.
+    pub(crate) fn has_session(&self, matches: impl Fn(&Session) -> bool) -> bool {
+        self.sessions().values().any(|session| matches(session))
+    }
+
     pub(crate) fn remove_session(&self, id: &str) -> Option<Arc<Session>> {
         self.sessions().remove(id)
     }

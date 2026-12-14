@@ -63,7 +63,8 @@ const COMMANDS: &[&str] = &[
     "list_docker_databases",
     "start_docker_database",
     "stop_docker_database",
-    "remove_docker_database",
+    "plan_database_removal",
+    "remove_local_database",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

@@ -58,6 +58,34 @@ impl Store {
         Ok(())
     }
 
+    /// Forgets that dbee downloaded `image`, once it has been removed: one
+    /// downloaded again later may be the user's.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`dbee_core::Error::Storage`] if it cannot be written.
+    pub fn forget_pulled_image(&self, image: &str) -> Result<()> {
+        self.database()
+            .execute("DELETE FROM pulled_images WHERE name = ?1", [image])
+            .map_err(storage_error)?;
+        Ok(())
+    }
+
+    /// Forgets the resources of a database, once they have been removed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`dbee_core::Error::Storage`] if it cannot be written.
+    pub fn forget_docker_database(&self, connection: &ConnectionId) -> Result<()> {
+        self.database()
+            .execute(
+                "DELETE FROM docker_databases WHERE connection_id = ?1",
+                [&connection.0],
+            )
+            .map_err(storage_error)?;
+        Ok(())
+    }
+
     /// Everything recorded, ordered by container.
     ///
     /// # Errors
@@ -106,5 +134,13 @@ mod tests {
         assert_eq!(recorded[0].volume.as_deref(), Some("a"));
         assert_eq!(recorded[0].image, None);
         assert_eq!(recorded[1].image.as_deref(), Some("redis:8"));
+
+        store.forget_docker_database(&connection).unwrap();
+        assert!(store.docker_databases().unwrap().is_empty());
+        store.forget_pulled_image("redis:8").unwrap();
+        store
+            .record_docker_database(&connection, "c", None, "redis:8")
+            .unwrap();
+        assert_eq!(store.docker_databases().unwrap()[0].image, None);
     }
 }

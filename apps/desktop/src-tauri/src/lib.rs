@@ -7,6 +7,7 @@ mod files;
 #[cfg(target_os = "macos")]
 mod menu;
 mod redis;
+mod removal;
 mod session;
 mod sql;
 mod sqlite;
@@ -98,7 +99,8 @@ pub fn run() -> tauri::Result<()> {
             docker::list_docker_databases,
             docker::start_docker_database,
             docker::stop_docker_database,
-            docker::remove_docker_database,
+            removal::plan_database_removal,
+            removal::remove_local_database,
             updater::check_update,
             updater::install_update,
         ])

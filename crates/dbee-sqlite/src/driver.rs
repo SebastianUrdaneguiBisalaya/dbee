@@ -5,6 +5,7 @@ use std::{
     fs::{self, OpenOptions},
     io::ErrorKind,
     path::{Path, PathBuf},
+    time::UNIX_EPOCH,
 };
 
 use async_trait::async_trait;
@@ -35,7 +36,7 @@ impl SqliteDriver {
     /// it, already exists, and [`Error::Connection`] if it cannot be written.
     pub fn create(path: &Path) -> Result<Self> {
         // A journal left by an older database would be applied to the new one.
-        if ["-journal", "-wal", "-shm"]
+        if COMPANIONS
             .iter()
             .any(|suffix| companion(path, suffix).exists())
         {
@@ -95,6 +96,47 @@ impl SqliteDriver {
         Ok(Self {
             worker: Worker::spawn(connection)?,
         })
+    }
+}
+
+// What SQLite may keep next to a database, named after it.
+const COMPANIONS: [&str; 3] = ["-journal", "-wal", "-shm"];
+
+/// When the file at `path` was created, in nanoseconds, to tell later whether
+/// another one took its place. `None` if the system does not say.
+pub fn creation_stamp(path: &Path) -> Option<i64> {
+    let created = fs::symlink_metadata(path).ok()?.created().ok()?;
+    let since = created.duration_since(UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_nanos()).ok()
+}
+
+/// The files to delete to remove the database dbee created at `path`, with the
+/// database itself last. None of them if `stamp` shows that another file is
+/// there now.
+pub fn database_files(path: &Path, stamp: Option<i64>) -> Vec<PathBuf> {
+    let current = creation_stamp(path);
+    if stamp.is_some() && current.is_some() && stamp != current {
+        return Vec::new();
+    }
+    COMPANIONS
+        .iter()
+        .map(|suffix| companion(path, suffix))
+        .chain([path.to_owned()])
+        .filter(|file| fs::symlink_metadata(file).is_ok())
+        .collect()
+}
+
+/// Deletes one file of [`database_files`]. One already gone is not an error.
+///
+/// # Errors
+///
+/// Returns [`Error::Storage`] if it cannot be deleted.
+pub fn delete_file(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(Error::Storage {
+            message: format!("{} could not be deleted: {error}", path.display()),
+        }),
+        _ => Ok(()),
     }
 }
 
@@ -326,7 +368,7 @@ mod tests {
     };
     use rusqlite::Connection;
 
-    use super::SqliteDriver;
+    use super::{SqliteDriver, creation_stamp, database_files, delete_file};
     use dbee_core::{ChangeSet, Field, RowChange};
 
     // In-memory database prepared before it moves to the worker.
@@ -504,6 +546,32 @@ mod tests {
         std::fs::write(directory.join("other.db-wal"), "old").unwrap();
         assert!(SqliteDriver::create(&other).is_err());
         assert!(!other.exists());
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn removes_a_database_with_its_companions_but_no_other_file() {
+        let directory = std::env::temp_dir().join(format!("dbee-remove-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("a.db");
+        let neighbour = directory.join("a.db.bak");
+        for file in ["a.db", "a.db-wal", "a.db-shm", "a.db.bak"] {
+            std::fs::write(directory.join(file), "x").unwrap();
+        }
+        let stamp = creation_stamp(&path);
+        // Another file took its place.
+        if let Some(stamp) = stamp {
+            assert!(database_files(&path, Some(stamp - 1)).is_empty());
+        }
+        let files = database_files(&path, stamp);
+        assert_eq!(files.len(), 3);
+        assert_eq!(files.last(), Some(&path));
+        for file in &files {
+            delete_file(file).unwrap();
+            delete_file(file).unwrap();
+        }
+        assert!(database_files(&path, stamp).is_empty());
+        assert!(neighbour.exists());
         std::fs::remove_dir_all(&directory).unwrap();
     }
 
