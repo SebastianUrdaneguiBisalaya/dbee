@@ -34,6 +34,7 @@ import type {
   SavedQuery,
   SavedSecrets,
   SchemaDiagram,
+  ScriptEvent,
   SecretInput,
   TableQuery,
   TableRef,
@@ -111,25 +112,27 @@ export const openSession = (
 export const closeSession = (session: string) => invoke<void>("close_session", { session });
 
 // Resolves once the last event arrived, which may be after the command returns.
-const stream = async (
+const stream = async <Event extends { type: string } = ResultEvent>(
   command: string,
   args: Record<string, unknown>,
-  onEvent: (event: ResultEvent) => void,
+  onEvent: (event: Event) => void,
+  parameter = "onResult",
 ) => {
-  const channel = new Channel<ResultEvent>();
+  const channel = new Channel<Event>();
   const done = new Promise<void>((resolve) => {
     channel.onmessage = (event) => {
       onEvent(event);
       if (event.type === "done") resolve();
     };
   });
-  await invoke<void>(command, { ...args, onResult: channel });
+  await invoke<void>(command, { ...args, [parameter]: channel });
   await done;
 };
 
 /**
  * Rejects with `unconfirmed` until a destructive statement is sent as
- * `confirmed`, and again if it no longer affects `expectedRows`.
+ * `confirmed`, and again if it no longer affects `expectedRows`. Rejects with
+ * `multipleStatements` if there are several, which `executeScript` runs.
  */
 export const execute = (
   args: Call & {
@@ -145,6 +148,24 @@ export const execute = (
   },
   onEvent: (event: ResultEvent) => void,
 ) => stream("execute", args, onEvent);
+
+/**
+ * Runs several statements in order until one fails, which is an event. Rejects
+ * with `unconfirmedScript` until those that destroy something are sent as
+ * `confirmed`; nothing has run if it rejects before `started`.
+ */
+export const executeScript = (
+  args: Call & {
+    sql: string;
+    parameters: Record<string, string>;
+    /** Rows to read of the last result. */
+    pageSize: number;
+    confirmed: boolean;
+    /** For each statement. Null keeps the connection's; 0 removes the limit. */
+    timeoutSeconds: number | null;
+  },
+  onEvent: (event: ScriptEvent) => void,
+) => stream("execute_script", args, onEvent, "onEvent");
 
 /** The named parameters of `sql`, such as `email` for `:email`, in order. */
 /** The SQL variant a statement is read in. */

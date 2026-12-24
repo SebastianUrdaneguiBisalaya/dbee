@@ -18,6 +18,7 @@ import { ConnectionMark } from "#components/connections/mark";
 import { Editor } from "#components/query/editor";
 import { ParametersDialog } from "#components/query/parameters";
 import { SaveQuery } from "#components/query/save";
+import { ConfirmScript, ScriptSummary } from "#components/query/script";
 import { ExportMenu } from "#components/tabs/export";
 import { Grid } from "#components/tabs/grid";
 import { TabView } from "#components/tabs/view";
@@ -183,6 +184,7 @@ function Results({ tab }: { tab: Tab }) {
           </Button>
         </div>
       )}
+      {tab.editor.script && <ScriptSummary script={tab.editor.script} tab={tab} />}
       {error && <p className="border-b px-3 py-2 text-sm text-destructive select-text">{error}</p>}
       {page && page.columns.length > 0 ? <Grid page={page} /> : <div className="flex-1" />}
     </div>
@@ -420,6 +422,7 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
           </AlertDialogContent>
         </AlertDialog>
       )}
+      {editor.confirmScript && <ConfirmScript tab={tab} confirm={editor.confirmScript} />}
     </section>
   );
 }
