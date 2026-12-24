@@ -12,6 +12,7 @@ import {
   commitTransaction,
   describeTable,
   execute,
+  executeScript,
   exportRows,
   saveFile,
   type ExportFormat,
@@ -26,6 +27,7 @@ import {
   type Column,
   type ConnectionId,
   type Destructive,
+  type DestructiveStatement,
   type Filter,
   type TransactionState,
   type ReferencingKey,
@@ -69,6 +71,17 @@ export type Split = "both" | "editor" | "results";
 /** Values of the named parameters of a statement, such as `email` for `:email`. */
 export type Parameters = Record<string, string>;
 
+/** What happened to each statement of a script. */
+export type Script = {
+  statements: string[];
+  /** Those that ran, which are always the first ones. */
+  runs: { rowsAffected: number | null; durationMs: number }[];
+  /** The one that stopped the script. */
+  failure: { index: number; message: string } | null;
+  /** The one whose rows are shown, or null if none returned any. */
+  shown: number | null;
+};
+
 /** The SQL editor every tab has above its rows. */
 export type QueryState = {
   /** A table's name, or the number of a query, written in the language shown. */
@@ -83,6 +96,8 @@ export type QueryState = {
   /** The statement of the shown results, to ask for its other pages. */
   ran: { sql: string; confirmed: boolean; parameters: Parameters } | null;
   rowsAffected: number | null;
+  /** The last script, until something else runs. */
+  script: Script | null;
   transaction: TransactionState;
   /** A destructive statement waiting to be confirmed. */
   confirm: {
@@ -93,6 +108,12 @@ export type QueryState = {
     rows: number | null;
     /** Whether it was confirmed for another number of rows, so it was undone. */
     changed: boolean;
+  } | null;
+  /** A script waiting to be confirmed, with the statements that destroy something. */
+  confirmScript: {
+    sql: string;
+    statements: DestructiveStatement[];
+    parameters: Parameters;
   } | null;
   /** The values last given to named parameters such as `:email`, by name. */
   values: Parameters;
@@ -155,6 +176,8 @@ type State = {
     /** The rows it was confirmed for, if they were known. */
     expectedRows?: number | null,
   ) => Promise<void>;
+  /** Shows another page of the statement whose rows are shown. */
+  turn: (id: string, offset: number) => Promise<void>;
   dismiss: (id: string) => void;
   transact: (id: string, action: "begin" | "commit" | "rollback") => Promise<void>;
   activate: (id: string) => void;
@@ -209,7 +232,8 @@ export const tabTitle = ({ editor }: Tab, queryTitle: (number: number) => string
   typeof editor.title === "number" ? queryTitle(editor.title) : editor.title;
 
 /** Whether the rows below the editor are those of a statement, not of the table. */
-export const showsStatement = ({ table, editor }: Tab) => !table || editor.ran !== null;
+export const showsStatement = ({ table, editor }: Tab) =>
+  !table || editor.ran !== null || editor.script !== null;
 
 /** The tab shown for a connection. */
 export const activeTab = ({ tabs, active }: State, connection: ConnectionId) =>
@@ -241,8 +265,10 @@ const blank = (connection: ConnectionId, title: string | number, sql = ""): Tab 
     editorSize: 0,
     ran: null,
     rowsAffected: null,
+    script: null,
     transaction: "idle",
     confirm: null,
+    confirmScript: null,
     values: {},
     version: 0,
   },
@@ -351,6 +377,148 @@ export const useTabs = create<State>()((set, get) => {
     }
   };
 
+  // Runs several statements and shows each one as it finishes. Rejects if
+  // nothing ran.
+  const runScript = async (
+    id: string,
+    args: {
+      operation: string;
+      session: string;
+      sql: string;
+      parameters: Parameters;
+      confirmed: boolean;
+      timeoutSeconds: number | null;
+    },
+  ) => {
+    const { confirmed, parameters } = args;
+    const page: Page = { columns: [], rows: [], offset: 0, hasMore: false, durationMs: null };
+    const script: Script = { statements: [], runs: [], failure: null, shown: null };
+    const show = (change: Partial<QueryState> = {}) =>
+      edit(id, { ...change, script: { ...script, runs: [...script.runs] } });
+    // Fast statements are shown together, so a long script does not freeze.
+    let waiting: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await executeScript({ ...args, pageSize: PAGE_SIZE }, (event) => {
+        if (event.type === "started") {
+          script.statements = event.statements;
+          // Older results must not pass for those of the script.
+          patch(id, { page: null });
+          show({ ran: null, rowsAffected: null });
+        } else if (event.type === "finished") {
+          const { rowsAffected, durationMs } = event;
+          script.runs.push({ rowsAffected, durationMs });
+          waiting ??= setTimeout(() => {
+            waiting = undefined;
+            show();
+          }, 100);
+        } else if (event.type === "failed") {
+          script.failure = { index: event.index, message: errorMessage(event.error) };
+        } else if (event.type === "result") {
+          script.shown = event.index;
+          page.columns = event.columns;
+          page.hasMore = event.hasMore;
+        } else if (event.type === "rows") for (const row of event.rows) page.rows.push(row);
+      });
+    } finally {
+      clearTimeout(waiting);
+    }
+    const shown = script.shown;
+    const statement = shown === null ? undefined : script.statements[shown];
+    const outcome = shown === null ? undefined : script.runs[shown];
+    if (statement !== undefined && outcome) {
+      patch(id, { page: { ...page, durationMs: outcome.durationMs } });
+      show({
+        // Its other pages repeat that statement, never the script.
+        ran: { sql: statement, confirmed, parameters },
+        rowsAffected: outcome.rowsAffected,
+      });
+    } else show();
+    const tab = find(id);
+    if (tab && script.runs.length > 0) {
+      edit(id, { version: tab.editor.version + 1 });
+      schemaMayHaveChanged(tab.connection);
+    }
+  };
+
+  const runStatement = async (
+    id: string,
+    {
+      sql,
+      offset,
+      confirmed,
+      parameters,
+      expectedRows,
+      paging,
+    }: {
+      sql: string;
+      offset: number;
+      confirmed: boolean;
+      parameters: Parameters;
+      expectedRows: number | null;
+      /** Whether it repeats the statement shown, maybe the last of a script. */
+      paging: boolean;
+    },
+  ) => {
+    const tab = find(id);
+    // The rows of a statement would replace those the changes refer to.
+    if (!tab || tab.loading || refuse(tab)) return;
+    const operation = crypto.randomUUID();
+    patch(id, { loading: operation, error: null });
+    // What a statement returns must be seen, and the values are offered again.
+    edit(id, {
+      confirm: null,
+      confirmScript: null,
+      split: tab.editor.split === "editor" ? "both" : tab.editor.split,
+      values: { ...tab.editor.values, ...parameters },
+    });
+    const { timeout: timeoutSeconds } = tab.editor;
+    const kept = paging ? tab.editor.script : null;
+    try {
+      const session = await connect(tab, operation);
+      if (!session) return;
+      const page: Page = { columns: [], rows: [], offset, hasMore: false, durationMs: null };
+      let rowsAffected: number | null = null;
+      const args = { operation, session, sql, parameters, confirmed, timeoutSeconds };
+      try {
+        await execute({ ...args, page: { offset, limit: PAGE_SIZE }, expectedRows }, (event) => {
+          if (event.type === "columns") page.columns = event.columns;
+          else if (event.type === "rows") for (const row of event.rows) page.rows.push(row);
+          else {
+            page.hasMore = event.hasMore;
+            page.durationMs = event.durationMs;
+            rowsAffected = event.rowsAffected;
+          }
+        });
+        patch(id, { page });
+        const version = find(id)?.editor.version ?? 0;
+        edit(id, {
+          ran: { sql, confirmed, parameters },
+          rowsAffected,
+          script: kept,
+          // Only a statement without columns can have changed the names.
+          version: page.columns.length === 0 ? version + 1 : version,
+        });
+        if (page.columns.length === 0) schemaMayHaveChanged(tab.connection);
+      } catch (error) {
+        if (paging || !isDbError(error) || error.kind !== "multipleStatements") throw error;
+        await runScript(id, args);
+      }
+    } catch (error) {
+      if (isDbError(error) && error.kind === "unconfirmed") {
+        const { reason, rows } = error;
+        edit(id, { confirm: { sql, reason, parameters, rows, changed: expectedRows !== null } });
+      } else if (isDbError(error) && error.kind === "unconfirmedScript") {
+        edit(id, { confirmScript: { sql, statements: error.statements, parameters } });
+      } else {
+        // Older results must not pass for those of this statement.
+        patch(id, { page: null, error: errorMessage(error) });
+        edit(id, { ran: null, rowsAffected: null, script: kept });
+      }
+    }
+    await refreshTransaction(id);
+    patch(id, { loading: null });
+  };
+
   return {
     tabs: [],
     active: {},
@@ -422,70 +590,15 @@ export const useTabs = create<State>()((set, get) => {
 
     arrange: (id, change) => edit(id, change),
 
-    run: async (id, sql, offset, confirmed, parameters = {}, expectedRows = null) => {
-      const tab = find(id);
-      // The rows of a statement would replace those the changes refer to.
-      if (!tab || tab.loading || refuse(tab)) return;
-      const operation = crypto.randomUUID();
-      patch(id, { loading: operation, error: null });
-      // What a statement returns must be seen, and the values are offered again.
-      edit(id, {
-        confirm: null,
-        split: tab.editor.split === "editor" ? "both" : tab.editor.split,
-        values: { ...tab.editor.values, ...parameters },
-      });
-      try {
-        const session = await connect(tab, operation);
-        if (!session) return;
-        const page: Page = { columns: [], rows: [], offset, hasMore: false, durationMs: null };
-        let rowsAffected: number | null = null;
-        await execute(
-          {
-            operation,
-            session,
-            sql,
-            parameters,
-            page: { offset, limit: PAGE_SIZE },
-            confirmed,
-            expectedRows,
-            timeoutSeconds: tab.editor.timeout,
-          },
-          (event) => {
-            if (event.type === "columns") page.columns = event.columns;
-            else if (event.type === "rows") for (const row of event.rows) page.rows.push(row);
-            else {
-              page.hasMore = event.hasMore;
-              page.durationMs = event.durationMs;
-              rowsAffected = event.rowsAffected;
-            }
-          },
-        );
-        patch(id, { page });
-        const version = find(id)?.editor.version ?? 0;
-        edit(id, {
-          ran: { sql, confirmed, parameters },
-          rowsAffected,
-          // Only a statement without columns can have changed the names.
-          version: page.columns.length === 0 ? version + 1 : version,
-        });
-        if (page.columns.length === 0) schemaMayHaveChanged(tab.connection);
-      } catch (error) {
-        if (isDbError(error) && error.kind === "unconfirmed") {
-          const { reason, rows } = error;
-          edit(id, {
-            confirm: { sql, reason, parameters, rows, changed: expectedRows !== null },
-          });
-        } else {
-          // Older results must not pass for those of this statement.
-          patch(id, { page: null, error: errorMessage(error) });
-          edit(id, { ran: null, rowsAffected: null });
-        }
-      }
-      await refreshTransaction(id);
-      patch(id, { loading: null });
+    run: (id, sql, offset, confirmed, parameters = {}, expectedRows = null) =>
+      runStatement(id, { sql, offset, confirmed, parameters, expectedRows, paging: false }),
+
+    turn: async (id, offset) => {
+      const ran = find(id)?.editor.ran;
+      if (ran) await runStatement(id, { ...ran, offset, expectedRows: null, paging: true });
     },
 
-    dismiss: (id) => edit(id, { confirm: null }),
+    dismiss: (id) => edit(id, { confirm: null, confirmScript: null }),
 
     transact: async (id, action) => {
       const tab = find(id);
@@ -565,7 +678,7 @@ export const useTabs = create<State>()((set, get) => {
         if (find(id)?.loading === operation) {
           patch(id, { page, key, pending: noChanges, loading: null });
           // The table is shown again instead of the rows of a statement.
-          edit(id, { ran: null, rowsAffected: null });
+          edit(id, { ran: null, rowsAffected: null, script: null });
           if (find(id)?.total === null) void countRows(id);
         }
       } catch (error) {

@@ -276,9 +276,13 @@ pub(crate) async fn execute(
             &running.context,
         )
         .await;
-    // Later pages repeat a statement already recorded, and an unconfirmed one
-    // was not applied.
-    if page.offset() == 0 && !matches!(outcome, Err(Error::Unconfirmed { .. })) {
+    // Later pages repeat a statement already recorded. An unconfirmed one was
+    // not applied, and neither was a script, which the interface then runs as one.
+    let applied = !matches!(
+        outcome,
+        Err(Error::Unconfirmed { .. } | Error::MultipleStatements)
+    );
+    if page.offset() == 0 && applied {
         record(&state, &session, sql, started, outcome.is_ok()).await;
     }
     send(&on_result, outcome?, started)

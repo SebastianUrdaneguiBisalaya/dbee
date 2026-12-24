@@ -38,16 +38,14 @@ function summary({ page, editor }: Tab, t: StatusMessages) {
 /** First, previous, the page number, next and last page of the active tab. */
 function Pagination({ tab }: { tab: Tab }) {
   const load = useTabs((state) => state.load);
-  const run = useTabs((state) => state.run);
+  const turn = useTabs((state) => state.turn);
   const { id, page, loading, total, editor } = tab;
   const offset = page?.offset ?? 0;
   const busy = loading !== null;
   // A query tab asks for its statement again; a table tab for its rows.
   const go = (next: number) => {
-    if (editor.ran) {
-      const { sql, confirmed, parameters } = editor.ran;
-      void run(id, sql, next, confirmed, parameters);
-    } else if (tab.table) void load(id, next);
+    if (editor.ran) void turn(id, next);
+    else if (tab.table) void load(id, next);
   };
   const current = Math.floor(offset / PAGE_SIZE) + 1;
   const pages = total === null ? null : Math.max(1, Math.ceil(total / PAGE_SIZE));

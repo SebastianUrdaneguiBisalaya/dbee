@@ -52,4 +52,38 @@ export const query: Messages["desktop"]["query"] = {
     unknown: "No se pudo obtener el número de filas que afectará.",
     changed: "El número cambió desde que se te preguntó, así que no se aplicó nada.",
   },
+  script: {
+    label: "Sentencias del script",
+    confirmTitle: "¿Ejecutar este script?",
+    confirmBody: (count) =>
+      count === 1
+        ? "Una de sus sentencias destruye o reemplaza datos:"
+        : `${count} de sus sentencias destruyen o reemplazan datos:`,
+    stops:
+      "Se detiene en el primer error. Lo que se ejecutó fuera de una transacción no se deshace.",
+    progress: (done, total) => `Se ejecutaron ${done} de ${total} sentencias`,
+    failed: (position, total) => `Falló la sentencia ${position} de ${total}`,
+    ranBefore: (count) =>
+      count === 0
+        ? "No se ejecutó ninguna antes."
+        : count === 1
+          ? "La anterior se ejecutó."
+          : `Las ${count} anteriores se ejecutaron.`,
+    notRun: (count) =>
+      count === 1 ? "La siguiente no se ejecutó." : `Las ${count} siguientes no se ejecutaron.`,
+    transaction: {
+      idle: "No hay una transacción abierta, así que no queda nada por confirmar o revertir.",
+      active: "La transacción sigue abierta: confírmala para conservar sus cambios, o reviértela.",
+      failed: "La transacción falló y solo se puede revertir.",
+    },
+    status: {
+      done: "Ejecutada",
+      running: "Ejecutando",
+      failed: "Fallida",
+      waiting: "En espera",
+      skipped: "No ejecutada",
+    },
+    affected: (count, formatted) => `${formatted} ${count === 1 ? "fila" : "filas"}`,
+    shown: "Filas mostradas",
+  },
 };

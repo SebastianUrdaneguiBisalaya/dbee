@@ -51,4 +51,37 @@ export const query = {
     unknown: "The number of rows it will affect could not be obtained.",
     changed: "The number changed since you were asked, so nothing was applied.",
   },
+  script: {
+    label: "Statements of the script",
+    confirmTitle: "Run this script?",
+    confirmBody: (count: number) =>
+      count === 1
+        ? "One of its statements destroys or replaces data:"
+        : `${count} of its statements destroy or replace data:`,
+    stops: "It stops at the first error. What ran outside a transaction is not undone.",
+    progress: (done: number, total: number) => `${done} of ${total} statements ran`,
+    failed: (position: number, total: number) => `Statement ${position} of ${total} failed`,
+    ranBefore: (count: number) =>
+      count === 0
+        ? "None ran before it."
+        : count === 1
+          ? "The one before it ran."
+          : `The ${count} before it ran.`,
+    notRun: (count: number) =>
+      count === 1 ? "The one after it did not run." : `The ${count} after it did not run.`,
+    transaction: {
+      idle: "No transaction is open, so there is nothing left to commit or roll back.",
+      active: "A transaction is still open: commit it to keep its changes, or roll it back.",
+      failed: "The transaction failed and can only be rolled back.",
+    },
+    status: {
+      done: "Ran",
+      running: "Running",
+      failed: "Failed",
+      waiting: "Waiting",
+      skipped: "Not run",
+    },
+    affected: (count: number, formatted: string) => `${formatted} ${count === 1 ? "row" : "rows"}`,
+    shown: "Rows shown",
+  },
 };
