@@ -19,6 +19,7 @@ const COMMANDS: &[&str] = &[
     "open_session",
     "close_session",
     "execute",
+    "execute_script",
     "statement_parameters",
     "query_table",
     "count_table",

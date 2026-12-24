@@ -48,8 +48,9 @@ pub use schema::{
     ColumnInfo, ForeignKey, IndexInfo, ReferencingKey, TableKind, TableRef, TableStructure,
     TableSummary,
 };
+pub use script::{ScriptOutcome, ScriptStatement, StatementRun, run_script};
 pub use sql::SqlDialect;
-pub use statement::Destructive;
+pub use statement::{Destructive, DestructiveStatement};
 pub use tokio_util::sync::CancellationToken;
 pub use transport::{Dialer, Transport};
 pub use value::Value;

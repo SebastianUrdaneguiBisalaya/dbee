@@ -1,11 +1,17 @@
-//! Splits a script into its statements.
+//! Splits a script into its statements and runs them.
 //!
-//! It reads the SQL as the check for destructive statements does, so both agree
+//! The splitting reads the SQL as the check for destructive statements does, so both agree
 //! on where one ends. When in doubt it keeps the text together: the databases
 //! reject several statements sent as one, so nothing runs unnoticed.
 
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
+
 use crate::{
-    SqlDialect,
+    DestructiveStatement, Error, ExecutionContext, PageRequest, Result, ResultPage, SqlDialect,
+    SqlDriver, Value,
     statement::{Scanner, Token},
 };
 
@@ -29,7 +35,127 @@ struct Statement {
     continues_if: bool,
 }
 
+/// A statement of a script, ready to run.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScriptStatement {
+    /// The statement with the placeholders of the database.
+    pub sql: String,
+    /// The values of its placeholders, in order.
+    pub params: Vec<Value>,
+}
+
+/// A statement of a script that succeeded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StatementRun {
+    /// Position in the script, from 0.
+    pub index: usize,
+    /// Rows it changed, if it writes.
+    pub rows_affected: Option<u64>,
+    /// How long it took.
+    pub duration: Duration,
+}
+
+/// How a script ended.
+#[derive(Debug, Default, PartialEq)]
+pub struct ScriptOutcome {
+    /// The first page of the last statement that returned columns, and its
+    /// position. It is kept when a later statement fails.
+    pub result: Option<(usize, ResultPage)>,
+    /// The statement that stopped the script, and why. Those before it ran and
+    /// those after it did not.
+    pub failure: Option<(usize, Error)>,
+}
+
+/// Runs `statements` in order in the session of `driver`, until one fails, and
+/// calls `finished` after each one that succeeds.
+///
+/// Nothing is undone on failure: what ran outside a transaction is already
+/// committed, and a transaction the script opened stays as the database left
+/// it, for the user to end. The time limit of `context` is for each statement;
+/// its cancellation stops the whole script.
+pub async fn run_script(
+    driver: &dyn SqlDriver,
+    statements: &[ScriptStatement],
+    page_size: u32,
+    context: &ExecutionContext,
+    mut finished: impl FnMut(StatementRun) + Send,
+) -> ScriptOutcome {
+    let page = PageRequest::new(0, page_size);
+    let mut outcome = ScriptOutcome::default();
+    for (index, ScriptStatement { sql, params }) in statements.iter().enumerate() {
+        let started = Instant::now();
+        match driver.execute(sql, params, page, context).await {
+            Ok(result) => {
+                finished(StatementRun {
+                    index,
+                    rows_affected: result.rows_affected,
+                    duration: started.elapsed(),
+                });
+                if !result.columns.is_empty() {
+                    outcome.result = Some((index, result));
+                }
+            }
+            Err(error) => {
+                outcome.failure = Some((index, error));
+                break;
+            }
+        }
+    }
+    outcome
+}
+
 impl SqlDialect {
+    /// Splits `script` and binds the named parameters of each statement; see
+    /// [`SqlDialect::bind_parameters`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidInput`] if there is no statement, a parameter
+    /// has no value or the script uses `DELIMITER`, before any of it runs.
+    pub fn bind_script(
+        self,
+        script: &str,
+        values: &BTreeMap<String, String>,
+    ) -> Result<Vec<ScriptStatement>> {
+        let statements = self.statements(script);
+        if statements.is_empty() {
+            return Err(Error::InvalidInput {
+                message: "there is no statement to run".into(),
+            });
+        }
+        statements
+            .into_iter()
+            .map(|sql| {
+                // The server does not know it, and it changes where the
+                // statements end, so what is before it must not run either.
+                if self == Self::Mysql && self.first_keyword(sql) == "delimiter" {
+                    return Err(Error::InvalidInput {
+                        message: "DELIMITER is not supported: procedures can be written without it"
+                            .into(),
+                    });
+                }
+                let (sql, params) = self.bind_parameters(sql, values)?;
+                Ok(ScriptStatement { sql, params })
+            })
+            .collect()
+    }
+
+    /// Every statement of `script` that destroys something; see
+    /// [`SqlDialect::destructive`].
+    pub fn destructive_statements(self, script: &str) -> Vec<DestructiveStatement> {
+        self.statements(script)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, sql)| {
+                Some(DestructiveStatement {
+                    index,
+                    sql: sql.to_owned(),
+                    reason: self.destructive(sql)?,
+                })
+            })
+            .collect()
+    }
+
     /// The statements of `script` in order, without the `;` that ends them.
     /// Comments stay with the statement that follows, and what holds nothing
     /// else is left out. The `DELIMITER` command of the MySQL client is not
@@ -159,7 +285,47 @@ impl Statement {
 
 #[cfg(test)]
 mod tests {
-    use crate::SqlDialect::{Mysql, Postgres, Sqlite};
+    use std::collections::BTreeMap;
+
+    use crate::{
+        Destructive,
+        SqlDialect::{Mysql, Postgres, Sqlite},
+        Value,
+    };
+
+    #[test]
+    fn finds_every_destructive_statement() {
+        let script = "START TRANSACTION; UPDATE t SET a = 1; SELECT 1; DROP TABLE t";
+        let found: Vec<_> = Mysql
+            .destructive_statements(script)
+            .into_iter()
+            .map(|statement| (statement.index, statement.reason))
+            .collect();
+        assert_eq!(found, [(1, Destructive::UpdateAll), (3, Destructive::Drop)]);
+    }
+
+    #[test]
+    fn each_statement_gets_its_own_parameters() {
+        let values = BTreeMap::from([
+            ("a".to_owned(), "1".to_owned()),
+            ("b".to_owned(), "2; DROP TABLE t".to_owned()),
+        ]);
+        let bound = Postgres
+            .bind_script("SELECT :a; SELECT :b, :a; SELECT 3", &values)
+            .unwrap();
+        let [one, two, three] = bound.as_slice() else {
+            panic!("{bound:?}");
+        };
+        assert_eq!((one.sql.as_str(), one.params.len()), ("SELECT $1", 1));
+        assert_eq!(two.sql, "SELECT $1, $2");
+        assert_eq!(two.params[0], Value::Text("2; DROP TABLE t".into()));
+        assert!(three.params.is_empty());
+        for script in ["SELECT 1; SELECT :missing", " ; -- nothing"] {
+            assert!(Postgres.bind_script(script, &values).is_err(), "{script}");
+        }
+        let delimiter = "DROP TABLE t; DELIMITER //\nCREATE PROCEDURE p() BEGIN END//";
+        assert!(Mysql.bind_script(delimiter, &values).is_err());
+    }
 
     #[test]
     fn splits_a_script_with_a_transaction() {

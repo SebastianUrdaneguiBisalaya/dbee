@@ -8,8 +8,9 @@ use std::{
 
 use dbee_core::{
     ChangeSet, Column, CsvImport, Error, ExecutionContext, ExportFormat, ExportSource, Metadata,
-    PageRequest, PlannedStatement, ReferencingKey, Result, ResultPage, SchemaDiagram, SqlDialect,
-    TableQuery, TableRef, TableStructure, TableSummary, TransactionState, Value,
+    PageRequest, PlannedStatement, ReferencingKey, Result, ResultPage, SchemaDiagram,
+    ScriptOutcome, ScriptStatement, SqlDialect, StatementRun, TableQuery, TableRef, TableStructure,
+    TableSummary, TransactionState, Value, run_script,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{State, ipc::Channel};
@@ -45,6 +46,10 @@ impl Session {
     ) -> Result<ResultPage> {
         let driver = self.database.sql()?;
         let dialect = driver.dialect();
+        // The checks below only see the first one.
+        if dialect.statements(sql).len() > 1 {
+            return Err(Error::MultipleStatements);
+        }
         let (bound, params) = dialect.bind_parameters(sql, parameters)?;
         let Some(reason) = dialect.destructive(sql) else {
             return driver.execute(&bound, &params, page, context).await;
@@ -80,6 +85,23 @@ impl Session {
             return Err(Error::Unconfirmed { reason, rows });
         }
         Ok(result)
+    }
+
+    // The statements of `script`, once the user has confirmed those that
+    // destroy something. Nothing has run if it fails.
+    fn prepare_script(
+        &self,
+        script: &str,
+        parameters: &BTreeMap<String, String>,
+        confirmed: bool,
+    ) -> Result<Vec<ScriptStatement>> {
+        let dialect = self.database.sql()?.dialect();
+        let bound = dialect.bind_script(script, parameters)?;
+        let statements = dialect.destructive_statements(script);
+        if !confirmed && !statements.is_empty() {
+            return Err(Error::UnconfirmedScript { statements });
+        }
+        Ok(bound)
     }
 }
 
@@ -126,12 +148,79 @@ pub(crate) enum ResultEvent {
     },
 }
 
-fn events(page: ResultPage, duration_ms: u64) -> impl Iterator<Item = ResultEvent> {
-    let mut rows = page.rows.into_iter();
-    let chunks = std::iter::from_fn(move || {
+/// What happens while a script runs. `Done` is always the last one.
+#[derive(Debug, PartialEq, Serialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub(crate) enum ScriptEvent {
+    /// Its statements as they were written. The others refer to their position.
+    Started {
+        statements: Vec<String>,
+    },
+    Finished {
+        index: usize,
+        rows_affected: Option<u64>,
+        duration_ms: u64,
+    },
+    /// The script stopped here, and the statements after this one did not run.
+    Failed {
+        index: usize,
+        error: Error,
+    },
+    /// The statement whose rows follow, the last one that returned any.
+    Result {
+        index: usize,
+        columns: Vec<Column>,
+        has_more: bool,
+    },
+    Rows {
+        rows: Vec<Vec<Value>>,
+    },
+    Done,
+}
+
+fn chunks(rows: Vec<Vec<Value>>) -> impl Iterator<Item = Vec<Vec<Value>>> {
+    let mut rows = rows.into_iter();
+    std::iter::from_fn(move || {
         let chunk: Vec<_> = rows.by_ref().take(CHUNK).collect();
-        (!chunk.is_empty()).then_some(ResultEvent::Rows { rows: chunk })
+        (!chunk.is_empty()).then_some(chunk)
+    })
+}
+
+// What is left to tell once the statements have run.
+fn script_events(outcome: ScriptOutcome) -> impl Iterator<Item = ScriptEvent> {
+    let failed = outcome
+        .failure
+        .map(|(index, error)| ScriptEvent::Failed { index, error });
+    let result = outcome.result.into_iter().flat_map(|(index, page)| {
+        std::iter::once(ScriptEvent::Result {
+            index,
+            columns: page.columns,
+            has_more: page.has_more,
+        })
+        .chain(chunks(page.rows).map(|rows| ScriptEvent::Rows { rows }))
     });
+    failed
+        .into_iter()
+        .chain(result)
+        .chain(std::iter::once(ScriptEvent::Done))
+}
+
+fn milliseconds(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+fn undelivered(error: &tauri::Error) -> Error {
+    Error::Connection {
+        message: error.to_string(),
+    }
+}
+
+fn events(page: ResultPage, duration_ms: u64) -> impl Iterator<Item = ResultEvent> {
+    let chunks = chunks(page.rows).map(|rows| ResultEvent::Rows { rows });
     std::iter::once(ResultEvent::Columns {
         columns: page.columns,
     })
@@ -145,12 +234,8 @@ fn events(page: ResultPage, duration_ms: u64) -> impl Iterator<Item = ResultEven
 
 // The time the user waited, so it includes reaching the database.
 fn send(channel: &Channel<ResultEvent>, page: ResultPage, started: Instant) -> Result<()> {
-    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    events(page, duration_ms).try_for_each(|event| {
-        channel.send(event).map_err(|error| Error::Connection {
-            message: error.to_string(),
-        })
-    })
+    events(page, milliseconds(started.elapsed()))
+        .try_for_each(|event| channel.send(event).map_err(|error| undelivered(&error)))
 }
 
 // `None` keeps the timeout of the connection and `Some(0)` removes the limit,
@@ -197,6 +282,46 @@ pub(crate) async fn execute(
         record(&state, &session, sql, started, outcome.is_ok()).await;
     }
     send(&on_result, outcome?, started)
+}
+
+/// Runs the statements of `sql` in order until one fails, which is an event and
+/// not an error of the command: the ones before it already ran.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn execute_script(
+    state: State<'_, AppState>,
+    operation: String,
+    session: String,
+    sql: String,
+    parameters: BTreeMap<String, String>,
+    page_size: u32,
+    confirmed: bool,
+    timeout_seconds: Option<u32>,
+    on_event: Channel<ScriptEvent>,
+) -> Result<()> {
+    let session = state.session(&session)?;
+    let running = state.begin(&operation, statement_context(&session, timeout_seconds));
+    let statements = session.prepare_script(&sql, &parameters, confirmed)?;
+    let driver = session.database.sql()?;
+    let written = driver.dialect().statements(&sql);
+    on_event
+        .send(ScriptEvent::Started {
+            statements: written.into_iter().map(str::to_owned).collect(),
+        })
+        .map_err(|error| undelivered(&error))?;
+    let started = Instant::now();
+    let finished = |run: StatementRun| {
+        // Without a window to tell, the script still runs as confirmed.
+        let _ = on_event.send(ScriptEvent::Finished {
+            index: run.index,
+            rows_affected: run.rows_affected,
+            duration_ms: milliseconds(run.duration),
+        });
+    };
+    let outcome = run_script(driver, &statements, page_size, &running.context, finished).await;
+    record(&state, &session, sql, started, outcome.failure.is_none()).await;
+    script_events(outcome)
+        .try_for_each(|event| on_event.send(event).map_err(|error| undelivered(&error)))
 }
 
 #[tauri::command]
@@ -517,11 +642,11 @@ pub(crate) async fn rollback_transaction(
 mod tests {
     use dbee_core::{
         ConnectionParams, Destructive, Error, ExecutionContext, MetadataCache, PageRequest,
-        ResultPage, Value,
+        ResultPage, ScriptOutcome, Value,
     };
     use dbee_storage::{ConnectionDraft, ConnectionId};
 
-    use super::{CHUNK, ResultEvent, Session, events};
+    use super::{CHUNK, ResultEvent, ScriptEvent, Session, events, script_events};
     use crate::connect::{self, Secrets};
 
     #[tokio::test]
@@ -591,9 +716,54 @@ mod tests {
         let count = run(nines, false).await.unwrap();
         assert_eq!(count.rows, [[Value::Int(3)]]);
 
+        let script = "INSERT INTO t VALUES (5); DELETE FROM t; DROP TABLE t";
+        // Only the first one would have been checked.
+        assert_eq!(run(script, true).await, Err(Error::MultipleStatements));
+        let Err(Error::UnconfirmedScript { statements }) =
+            session.prepare_script(script, &none, false)
+        else {
+            panic!("the script was not confirmed");
+        };
+        let positions: Vec<_> = statements.iter().map(|found| found.index).collect();
+        assert_eq!(positions, [1, 2]);
+        assert_eq!(
+            session.prepare_script(script, &none, true).unwrap().len(),
+            3
+        );
+        assert!(
+            session
+                .prepare_script("SELECT 1; SELECT 2", &none, false)
+                .is_ok()
+        );
+
         run("DROP TABLE t", true).await.unwrap();
         session.database.driver().close().await.unwrap();
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_failed_script_tells_what_stopped_it_and_keeps_the_last_rows() {
+        let outcome = ScriptOutcome {
+            result: Some((
+                0,
+                ResultPage {
+                    rows: vec![vec![Value::Null]; CHUNK + 1],
+                    ..ResultPage::default()
+                },
+            )),
+            failure: Some((2, Error::Cancelled)),
+        };
+        let events: Vec<_> = script_events(outcome).collect();
+        assert!(matches!(
+            events.as_slice(),
+            [
+                ScriptEvent::Failed { index: 2, .. },
+                ScriptEvent::Result { index: 0, .. },
+                ScriptEvent::Rows { .. },
+                ScriptEvent::Rows { .. },
+                ScriptEvent::Done
+            ]
+        ));
     }
 
     #[test]

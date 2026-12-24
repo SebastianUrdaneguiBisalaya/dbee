@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use dbee_core::{
     ChangeSet, ConnectionParams, CsvImport, Dialer, Driver, Error, ExecutionContext, ExportFormat,
     ExportSource, Field, PageRequest, Result, ResultPage, RowChange, SqlDriver, TableKind,
-    TableRef, TlsMode, TransactionState, Transport, Value,
+    TableRef, TlsMode, TransactionState, Transport, Value, run_script,
 };
 use secrecy::SecretString;
 use tokio::net::TcpStream;
@@ -545,4 +545,67 @@ async fn browses_exports_and_imports_a_table() {
     let diagram = driver.diagram(None, &context()).await.unwrap();
     assert_eq!(diagram.schema, "dbee");
     assert!(diagram.relations.iter().any(|r| r.table == table));
+}
+
+#[tokio::test]
+#[ignore = "needs make db-up"]
+async fn a_script_renumbers_ids_in_a_transaction() {
+    let driver = connect().await;
+    create(&driver, "renumbered", "(id INT PRIMARY KEY AUTO_INCREMENT)").await;
+    run(&driver, "INSERT INTO renumbered VALUES (3), (7), (12)")
+        .await
+        .unwrap();
+    let none = std::collections::BTreeMap::new();
+    // From issue #230.
+    let script = "START TRANSACTION;
+        -- 1. Push all ids out of the way
+        UPDATE renumbered SET id = id + 10000 ORDER BY id; -- above max(id); check the column's range
+        -- 2. Assign contiguous numbers
+        UPDATE renumbered t
+        JOIN (
+          SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM renumbered
+        ) r ON r.id = t.id
+        SET t.id = r.rn;
+        COMMIT;
+        ALTER TABLE renumbered AUTO_INCREMENT = 1;
+        SELECT id FROM renumbered ORDER BY id";
+    let bound = driver.dialect().bind_script(script, &none).unwrap();
+    let outcome = run_script(&driver, &bound, 10, &context(), |_| {}).await;
+    assert_eq!(outcome.failure, None);
+    let (index, result) = outcome.result.unwrap();
+    assert_eq!(index, 5);
+    assert_eq!(result.rows, [1, 2, 3].map(|id| [Value::Int(id)]));
+
+    // The transaction stays open instead of reaching its `COMMIT`.
+    let script = "START TRANSACTION; DELETE FROM renumbered; SELECT nothing; COMMIT";
+    let bound = driver.dialect().bind_script(script, &none).unwrap();
+    let outcome = run_script(&driver, &bound, 10, &context(), |_| {}).await;
+    assert!(matches!(outcome.failure, Some((2, Error::Query { .. }))));
+    assert_eq!(
+        driver.transaction_state(&context()).await,
+        Ok(TransactionState::Active)
+    );
+    driver.rollback(&context()).await.unwrap();
+    assert_eq!(count(&driver, "renumbered").await, Value::Int(3));
+
+    // The bodies of procedures reach the server whole, without `DELIMITER`.
+    let script = "DROP PROCEDURE IF EXISTS scripted;
+        CREATE PROCEDURE scripted(n INT) BEGIN
+          IF n > 1 THEN SELECT IF(n > 2, 'c', 'b') AS a; ELSE SELECT 'a'; END IF;
+        END;
+        CALL scripted(2); DROP PROCEDURE scripted";
+    let bound = driver.dialect().bind_script(script, &none).unwrap();
+    let outcome = run_script(&driver, &bound, 10, &context(), |_| {}).await;
+    assert_eq!(outcome.failure, None);
+    assert_eq!(outcome.result.unwrap().1.rows, [[text("b")]]);
+
+    let reader = connector("localhost", TlsMode::Prefer, None, true)
+        .connect(&context())
+        .await
+        .unwrap();
+    let script = "SELECT 1; DELETE FROM renumbered; SELECT 2";
+    let bound = reader.dialect().bind_script(script, &none).unwrap();
+    let outcome = run_script(&reader, &bound, 10, &context(), |_| {}).await;
+    assert_eq!(outcome.failure, Some((1, Error::ReadOnly)));
+    assert_eq!(count(&driver, "renumbered").await, Value::Int(3));
 }
