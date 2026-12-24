@@ -280,7 +280,11 @@ reason: Destructive,
 /**
  * Rows it would update or delete, or `None` if that is not known.
  */
-rows: number | null, } | { "kind": "cancelled" } | { "kind": "timeout" };
+rows: number | null, } | { "kind": "unconfirmedScript", 
+/**
+ * Every one of them, in order.
+ */
+statements: Array<DestructiveStatement>, } | { "kind": "cancelled" } | { "kind": "timeout" };
 
 export type Value = { "type": "null" } | { "type": "bool", "value": boolean } | { "type": "int", "value": string } | { "type": "float", "value": number | string } | { "type": "decimal", "value": string } | { "type": "text", "value": string } | { "type": "bytes", "value": Array<number> } | { "type": "json", "value": string } | { "type": "temporal", "value": string } | { "type": "other", "value": string };
 
@@ -691,6 +695,20 @@ truncated: boolean, };
 
 export type Destructive = "delete" | "drop" | "truncate" | "update" | "updateAll" | "alterDrop" | "replace" | "script" | "server";
 
+export type DestructiveStatement = { 
+/**
+ * Position in the script, from 0.
+ */
+index: number, 
+/**
+ * The statement as it was written.
+ */
+sql: string, 
+/**
+ * What it would destroy.
+ */
+reason: Destructive, };
+
 export type TransactionState = "idle" | "active" | "failed";
 
 export type ResultEvent = { "type": "columns", columns: Array<Column>, } | { "type": "rows", rows: Array<Array<Value>>, } | { "type": "done", hasMore: boolean, rowsAffected: number | null, 
@@ -698,6 +716,8 @@ export type ResultEvent = { "type": "columns", columns: Array<Column>, } | { "ty
  * From the call to the last row, in milliseconds.
  */
 durationMs: number, };
+
+export type ScriptEvent = { "type": "started", statements: Array<string>, } | { "type": "finished", index: number, rowsAffected: number | null, durationMs: number, } | { "type": "failed", index: number, error: Error, } | { "type": "result", index: number, columns: Array<Column>, hasMore: boolean, } | { "type": "rows", rows: Array<Array<Value>>, } | { "type": "done" };
 
 export type KeyKind = "string" | "list" | "set" | "sortedSet" | "hash" | "stream" | "other";
 

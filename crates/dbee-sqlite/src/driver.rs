@@ -358,7 +358,7 @@ mod tests {
 
     use dbee_core::{
         Driver, Error, ExecutionContext, PageRequest, SqlDriver, TableKind, TableRef,
-        TransactionState, Value,
+        TransactionState, Value, run_script,
     };
     use rusqlite::Connection;
 
@@ -991,6 +991,58 @@ mod tests {
         assert!(matches!(unbound, Err(Error::Query { .. })));
         // Refused, so it can still be created; what trails it is not another one.
         assert!(run_one("CREATE TABLE u (n); -- done\n;").await.is_ok());
+        let count = run(&driver, "SELECT count(*) FROM t", PageRequest::default()).await;
+        assert_eq!(count.rows[0], [Value::Int(1)]);
+    }
+
+    #[tokio::test]
+    async fn a_script_runs_in_order_until_one_fails() {
+        let driver = driver("");
+        let context = ExecutionContext::default();
+        let none = std::collections::BTreeMap::new();
+        let mut ran = Vec::new();
+        let script = "CREATE TABLE t (n); INSERT INTO t VALUES (1), (2);
+            CREATE TRIGGER g AFTER INSERT ON t BEGIN DELETE FROM t WHERE n = 1; END;
+            INSERT INTO t VALUES (3); SELECT n FROM t ORDER BY n; UPDATE t SET n = n + 1";
+        let bound = driver.dialect().bind_script(script, &none).unwrap();
+        let outcome = run_script(&driver, &bound, 10, &context, |run| {
+            ran.push((run.index, run.rows_affected.unwrap_or_default()));
+        })
+        .await;
+        assert_eq!(outcome.failure, None);
+        assert_eq!(ran.len(), 6);
+        assert_eq!((ran[1], ran[5]), ((1, 2), (5, 2)));
+        let (index, result) = outcome.result.unwrap();
+        assert_eq!(index, 4);
+        assert_eq!(result.rows, [[Value::Int(2)], [Value::Int(3)]]);
+
+        // What ran before is kept, and the transaction waits for the user.
+        let script = "INSERT INTO t VALUES (9); SELECT 7; BEGIN; DELETE FROM t;
+            SELECT nothing; COMMIT; DROP TABLE t";
+        let bound = driver.dialect().bind_script(script, &none).unwrap();
+        let outcome = run_script(&driver, &bound, 10, &context, |_| {}).await;
+        assert!(matches!(outcome.failure, Some((4, Error::Query { .. }))));
+        assert_eq!(outcome.result.unwrap().1.rows, [[Value::Int(7)]]);
+        assert_eq!(
+            driver.transaction_state(&context).await.unwrap(),
+            TransactionState::Active
+        );
+        driver.rollback(&context).await.unwrap();
+        let count = run(&driver, "SELECT count(*) FROM t", PageRequest::default()).await;
+        assert_eq!(count.rows[0], [Value::Int(3)]);
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_script_stops_what_is_left() {
+        let driver = driver("CREATE TABLE t (n)");
+        let context = ExecutionContext::default();
+        let none = std::collections::BTreeMap::new();
+        let script = "INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)";
+        let bound = driver.dialect().bind_script(script, &none).unwrap();
+        // Cancelled between the two.
+        let token = context.cancellation.clone();
+        let outcome = run_script(&driver, &bound, 10, &context, |_| token.cancel()).await;
+        assert_eq!(outcome.failure, Some((1, Error::Cancelled)));
         let count = run(&driver, "SELECT count(*) FROM t", PageRequest::default()).await;
         assert_eq!(count.rows[0], [Value::Int(1)]);
     }

@@ -3,7 +3,7 @@
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::Destructive;
+use crate::{Destructive, DestructiveStatement};
 
 /// Result of a dbee operation.
 pub type Result<T> = std::result::Result<T, Error>;
@@ -102,6 +102,13 @@ pub enum Error {
         reason: Destructive,
         /// Rows it would update or delete, or `None` if that is not known.
         rows: Option<u64>,
+    },
+    /// A script holds statements that destroy data and the user has not
+    /// confirmed them, so none of it ran.
+    #[error("the script needs confirmation")]
+    UnconfirmedScript {
+        /// Every one of them, in order.
+        statements: Vec<DestructiveStatement>,
     },
     /// The user cancelled the operation.
     #[error("operation cancelled")]

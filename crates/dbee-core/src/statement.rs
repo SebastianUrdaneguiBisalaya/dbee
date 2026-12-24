@@ -32,6 +32,18 @@ pub enum Destructive {
     Server,
 }
 
+/// A statement of a script that should be confirmed before the script runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DestructiveStatement {
+    /// Position in the script, from 0.
+    pub index: usize,
+    /// The statement as it was written.
+    pub sql: String,
+    /// What it would destroy.
+    pub reason: Destructive,
+}
+
 #[derive(PartialEq)]
 pub(crate) enum Token {
     Word(String),

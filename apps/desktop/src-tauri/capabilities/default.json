@@ -21,6 +21,7 @@
     "allow-open-session",
     "allow-close-session",
     "allow-execute",
+    "allow-execute-script",
     "allow-statement-parameters",
     "allow-query-table",
     "allow-count-table",

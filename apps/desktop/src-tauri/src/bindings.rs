@@ -2,11 +2,11 @@
 //! file is out of date. To write it: `UPDATE_BINDINGS=1 cargo test -p dbee-desktop`.
 
 use dbee_core::{
-    ChangeSet, Column, ColumnInfo, Condition, ConnectionParams, CsvImport, Destructive, Error,
-    ExportFormat, ExportSource, Field, Filter, ForeignKey, IndexInfo, MatchMode, Metadata,
-    MetadataColumn, MetadataFunction, MetadataTable, PageRequest, PlannedStatement, ReferencingKey,
-    RowChange, Sort, SshParams, TableKind, TableQuery, TableRef, TableStructure, TableSummary,
-    TlsMode, TransactionState, Value,
+    ChangeSet, Column, ColumnInfo, Condition, ConnectionParams, CsvImport, Destructive,
+    DestructiveStatement, Error, ExportFormat, ExportSource, Field, Filter, ForeignKey, IndexInfo,
+    MatchMode, Metadata, MetadataColumn, MetadataFunction, MetadataTable, PageRequest,
+    PlannedStatement, ReferencingKey, RowChange, Sort, SshParams, TableKind, TableQuery, TableRef,
+    TableStructure, TableSummary, TlsMode, TransactionState, Value,
 };
 use dbee_core::{DiagramColumn, DiagramRelation, DiagramTable, SchemaDiagram};
 use dbee_docker::{Detection, Engine};
@@ -25,7 +25,7 @@ use crate::{
     docker::{CreationStage, ImageStatus, PasswordInput},
     local::{ContainerStatus, DockerEntry, FileEntry, LocalDatabases},
     removal::{RemovalItem, RemovalKind, RemovalPlan, RemovalReport},
-    sql::ResultEvent,
+    sql::{ResultEvent, ScriptEvent},
     updater::{DownloadProgress, UpdateStatus},
 };
 
@@ -81,8 +81,10 @@ fn generate() -> String {
         MetadataFunction::decl(&config),
         Metadata::decl(&config),
         Destructive::decl(&config),
+        DestructiveStatement::decl(&config),
         TransactionState::decl(&config),
         ResultEvent::decl(&config),
+        ScriptEvent::decl(&config),
         KeyKind::decl(&config),
         KeyEntry::decl(&config),
         KeyPage::decl(&config),

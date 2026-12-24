@@ -897,7 +897,7 @@ impl PostgresDriver {
 mod tests {
     use dbee_core::{
         ConnectionParams, Driver, Error, ExecutionContext, PageRequest, ResultPage, SqlDriver,
-        TableKind, TableRef, TlsMode, TransactionState, Value,
+        TableKind, TableRef, TlsMode, TransactionState, Value, run_script,
     };
     use secrecy::SecretString;
 
@@ -1511,6 +1511,42 @@ mod tests {
         assert!(failed.is_err());
         run(&driver, "ROLLBACK", page).await;
         assert_eq!(int(&run(&driver, "SELECT count(*) FROM t", page).await), 0);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn a_script_stops_at_the_first_error_and_never_commits() {
+        let driver = session().await;
+        let context = ExecutionContext::default();
+        let none = std::collections::BTreeMap::new();
+        let script = "CREATE TEMP TABLE s (n int);
+            CREATE FUNCTION pg_temp.f() RETURNS int BEGIN ATOMIC SELECT 1; SELECT 2; END;
+            INSERT INTO s VALUES (pg_temp.f()); SELECT n FROM s; UPDATE s SET n = 5";
+        let bound = driver.dialect().bind_script(script, &none).unwrap();
+        let outcome = run_script(&driver, &bound, 10, &context, |_| {}).await;
+        assert_eq!(outcome.failure, None);
+        let (index, result) = outcome.result.unwrap();
+        assert_eq!((index, int(&result)), (3, 2));
+
+        let script = "BEGIN; DELETE FROM s; SELECT 1 / 0; COMMIT; DROP TABLE s";
+        let bound = driver.dialect().bind_script(script, &none).unwrap();
+        let outcome = run_script(&driver, &bound, 10, &context, |_| {}).await;
+        assert!(matches!(outcome.failure, Some((2, Error::Query { .. }))));
+        assert_ne!(
+            driver.transaction_state(&context).await.unwrap(),
+            TransactionState::Idle
+        );
+        driver.rollback(&context).await.unwrap();
+        let page = PageRequest::default();
+        assert_eq!(int(&run(&driver, "SELECT n FROM s", page).await), 5);
+
+        let reader = open_session("localhost", TlsMode::Prefer, None, "dbee", true)
+            .await
+            .unwrap();
+        let script = "SELECT 1; CREATE TABLE never (n int); SELECT 2";
+        let bound = reader.dialect().bind_script(script, &none).unwrap();
+        let outcome = run_script(&reader, &bound, 10, &context, |_| {}).await;
+        assert_eq!(outcome.failure, Some((1, Error::ReadOnly)));
     }
 
     #[tokio::test]
