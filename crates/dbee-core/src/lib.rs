@@ -26,6 +26,7 @@ mod page;
 mod parameters;
 mod result;
 mod schema;
+mod script;
 mod sql;
 mod statement;
 mod transport;
