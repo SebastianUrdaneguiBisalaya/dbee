@@ -33,12 +33,14 @@ pub enum Destructive {
 }
 
 #[derive(PartialEq)]
-enum Token {
+pub(crate) enum Token {
     Word(String),
     Open,
     Close,
     // A string or quoted identifier.
     Other,
+    Semicolon,
+    Symbol(char),
 }
 
 impl SqlDialect {
@@ -181,69 +183,115 @@ fn is(token: &Token, wanted: &str) -> bool {
     matches!(token, Token::Word(word) if word == wanted)
 }
 
-// The tokens of the first statement.
+// The tokens of the first statement, without its symbols.
 fn tokens(dialect: SqlDialect, sql: &str) -> Vec<Token> {
-    let postgres = dialect == SqlDialect::Postgres;
-    let mysql = dialect == SqlDialect::Mysql;
-    let mut versioned = false;
     let mut found = Vec::new();
-    let mut rest = sql;
-    while let Some(first) = rest.chars().next() {
-        let mut after = &rest[first.len_utf8()..];
-        match first {
-            ';' if !found.is_empty() => break,
-            '(' => found.push(Token::Open),
-            ')' => found.push(Token::Close),
-            '-' | '#' if starts_line_comment(dialect, rest) => {
-                after = after.split_once('\n').map_or("", |(_, next)| next);
-            }
-            '/' if mysql && after.starts_with("*!") => {
-                after = inside_versioned_comment(after);
-                versioned = true;
-            }
-            '*' if versioned && after.starts_with('/') => {
-                after = &after[1..];
-                versioned = false;
-            }
-            '/' if after.starts_with('*') => after = after_comment(rest, postgres),
-            '\'' | '"' => {
-                after = after_quote(after, first, mysql);
-                found.push(Token::Other);
-            }
-            '`' if !postgres => {
-                after = after_quote(after, '`', false);
-                found.push(Token::Other);
-            }
-            '[' if dialect == SqlDialect::Sqlite => {
-                after = after_quote(after, ']', false);
-                found.push(Token::Other);
-            }
-            '$' if postgres => {
-                if let Some(next) = after_dollar_quote(rest) {
-                    after = next;
-                    found.push(Token::Other);
-                }
-            }
-            _ if first.is_alphanumeric() || first == '_' => {
-                let end = rest
-                    .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
-                    .unwrap_or(rest.len());
-                let (word, next) = rest.split_at(end);
-                after = next;
-                // `E'..'` is the PostgreSQL string with backslash escapes.
-                match next.strip_prefix('\'') {
-                    Some(text) if postgres && word.eq_ignore_ascii_case("e") => {
-                        after = after_quote(text, '\'', true);
-                        found.push(Token::Other);
-                    }
-                    _ => found.push(Token::Word(word.to_ascii_lowercase())),
-                }
-            }
-            _ => {}
+    for (_, token) in Scanner::new(dialect, sql) {
+        match token {
+            Token::Semicolon if !found.is_empty() => break,
+            Token::Semicolon | Token::Symbol(_) => {}
+            token => found.push(token),
         }
-        rest = after;
     }
     found
+}
+
+/// Reads the tokens of `sql` and where each one starts, skipping comments.
+pub(crate) struct Scanner<'a> {
+    dialect: SqlDialect,
+    sql: &'a str,
+    rest: &'a str,
+    // Inside a MySQL comment whose content the server runs.
+    versioned: bool,
+}
+
+impl<'a> Scanner<'a> {
+    pub(crate) fn new(dialect: SqlDialect, sql: &'a str) -> Self {
+        Self {
+            dialect,
+            sql,
+            rest: sql,
+            versioned: false,
+        }
+    }
+}
+
+impl Iterator for Scanner<'_> {
+    type Item = (usize, Token);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let postgres = self.dialect == SqlDialect::Postgres;
+        let mysql = self.dialect == SqlDialect::Mysql;
+        while let Some(first) = self.rest.chars().next() {
+            let rest = self.rest;
+            let start = self.sql.len() - rest.len();
+            let mut after = &rest[first.len_utf8()..];
+            let token = match first {
+                ';' => Some(Token::Semicolon),
+                '(' => Some(Token::Open),
+                ')' => Some(Token::Close),
+                '-' | '#' if starts_line_comment(self.dialect, rest) => {
+                    after = after.split_once('\n').map_or("", |(_, next)| next);
+                    None
+                }
+                '/' if mysql && after.starts_with("*!") => {
+                    after = inside_versioned_comment(after);
+                    self.versioned = true;
+                    None
+                }
+                '*' if self.versioned && after.starts_with('/') => {
+                    after = &after[1..];
+                    self.versioned = false;
+                    None
+                }
+                '/' if after.starts_with('*') => {
+                    after = after_comment(rest, postgres);
+                    None
+                }
+                '\'' | '"' => {
+                    after = after_quote(after, first, mysql);
+                    Some(Token::Other)
+                }
+                '`' if !postgres => {
+                    after = after_quote(after, '`', false);
+                    Some(Token::Other)
+                }
+                '[' if self.dialect == SqlDialect::Sqlite => {
+                    after = after_quote(after, ']', false);
+                    Some(Token::Other)
+                }
+                '$' if postgres => match after_dollar_quote(rest) {
+                    Some(next) => {
+                        after = next;
+                        Some(Token::Other)
+                    }
+                    None => Some(Token::Symbol(first)),
+                },
+                _ if first.is_alphanumeric() || first == '_' => {
+                    let end = rest
+                        .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+                        .unwrap_or(rest.len());
+                    let (word, next) = rest.split_at(end);
+                    after = next;
+                    // `E'..'` is the PostgreSQL string with backslash escapes.
+                    match next.strip_prefix('\'') {
+                        Some(text) if postgres && word.eq_ignore_ascii_case("e") => {
+                            after = after_quote(text, '\'', true);
+                            Some(Token::Other)
+                        }
+                        _ => Some(Token::Word(word.to_ascii_lowercase())),
+                    }
+                }
+                _ if first.is_whitespace() => None,
+                _ => Some(Token::Symbol(first)),
+            };
+            self.rest = after;
+            if let Some(token) = token {
+                return Some((start, token));
+            }
+        }
+        None
+    }
 }
 
 // Whether `sql` starts with a comment that ends with the line. MySQL also has
