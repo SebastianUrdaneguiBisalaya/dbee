@@ -190,19 +190,36 @@ pub(crate) async fn describe_table(
     client: &Client,
     table: &TableRef,
 ) -> Result<Option<TableStructure>, Error> {
-    let Some(oid) = relation(client, table).await? else {
+    let Some((oid, comment)) = relation(client, table).await? else {
         return Ok(None);
     };
     Ok(Some(TableStructure {
+        comment,
         columns: columns(client, oid).await?,
         indexes: indexes(client, oid).await?,
         foreign_keys: foreign_keys(client, oid).await?,
     }))
 }
 
-async fn relation(client: &Client, table: &TableRef) -> Result<Option<u32>, Error> {
+/// Returns `None` if the database has no comment.
+pub(crate) async fn database_comment(client: &Client) -> Result<Option<String>, Error> {
+    let rows = client
+        .query_typed(
+            "SELECT pg_catalog.shobj_description(oid, 'pg_database')
+             FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database()",
+            &[],
+        )
+        .await?;
+    rows.first().map_or(Ok(None), |row| row.try_get(0))
+}
+
+// The identifier of a relation and its comment.
+async fn relation(
+    client: &Client,
+    table: &TableRef,
+) -> Result<Option<(u32, Option<String>)>, Error> {
     let sql = format!(
-        "SELECT c.oid FROM pg_catalog.pg_class c
+        "SELECT c.oid, pg_catalog.obj_description(c.oid, 'pg_class') FROM pg_catalog.pg_class c
          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
          WHERE {RELATIONS} AND c.relname = $2
            AND CASE WHEN $1 IS NULL THEN pg_catalog.pg_table_is_visible(c.oid)
@@ -214,7 +231,10 @@ async fn relation(client: &Client, table: &TableRef) -> Result<Option<u32>, Erro
             &[(&table.schema, Type::TEXT), (&table.name, Type::TEXT)],
         )
         .await?;
-    found.first().map(|row| row.try_get(0)).transpose()
+    found
+        .first()
+        .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
+        .transpose()
 }
 
 /// Returns no keys if the table does not exist.
@@ -222,7 +242,7 @@ pub(crate) async fn referencing_keys(
     client: &Client,
     table: &TableRef,
 ) -> Result<Vec<ReferencingKey>, Error> {
-    let Some(oid) = relation(client, table).await? else {
+    let Some((oid, _)) = relation(client, table).await? else {
         return Ok(Vec::new());
     };
     // `conparentid = 0` skips the copies made for each partition.
@@ -391,7 +411,8 @@ async fn columns(client: &Client, oid: u32) -> Result<Vec<ColumnInfo>, Error> {
                  FROM pg_catalog.pg_index i,
                       unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
                  WHERE i.indrelid = a.attrelid AND i.indisprimary
-                   AND k.attnum = a.attnum AND k.position <= i.indnkeyatts)
+                   AND k.attnum = a.attnum AND k.position <= i.indnkeyatts),
+                pg_catalog.col_description(a.attrelid, a.attnum)
          FROM pg_catalog.pg_attribute a
          LEFT JOIN pg_catalog.pg_attrdef d
                 ON d.adrelid = a.attrelid AND d.adnum = a.attnum
@@ -408,6 +429,7 @@ async fn columns(client: &Client, oid: u32) -> Result<Vec<ColumnInfo>, Error> {
                 nullable: row.try_get(2)?,
                 default: row.try_get(3)?,
                 primary_key_position: row.try_get::<_, Option<i32>>(4)?.map(i32::unsigned_abs),
+                comment: row.try_get(5)?,
             })
         })
         .collect()

@@ -87,7 +87,9 @@ pub(crate) fn describe_table(
     if columns.is_empty() {
         return Ok(None);
     }
+    // SQLite has no comments.
     Ok(Some(TableStructure {
+        comment: None,
         columns,
         indexes: indexes(connection, schema, &table.name)?,
         foreign_keys: foreign_keys(connection, schema, &table.name)?,
@@ -112,6 +114,7 @@ fn columns(
                 nullable: !row.get::<_, bool>(2)?,
                 default: row.get(3)?,
                 primary_key_position: (key > 0).then_some(key),
+                comment: None,
             })
         })?
         .collect()

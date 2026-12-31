@@ -329,6 +329,7 @@ mod tests {
 
     fn structure(columns: &[(&str, Option<u32>)]) -> TableStructure {
         TableStructure {
+            comment: None,
             columns: columns
                 .iter()
                 .map(|(name, key)| ColumnInfo {
@@ -337,6 +338,7 @@ mod tests {
                     nullable: true,
                     default: None,
                     primary_key_position: *key,
+                    comment: None,
                 })
                 .collect(),
             indexes: Vec::new(),

@@ -344,7 +344,11 @@ default: string | null,
 /**
  * Position within the primary key, starting at 1.
  */
-primaryKeyPosition: number | null, };
+primaryKeyPosition: number | null, 
+/**
+ * What the user wrote about it in the database, never empty.
+ */
+comment: string | null, };
 
 export type IndexInfo = { 
 /**
@@ -405,6 +409,10 @@ columns: Array<string>,
 referencedColumns: Array<string>, };
 
 export type TableStructure = { 
+/**
+ * What the user wrote about the table in the database, never empty.
+ */
+comment: string | null, 
 /**
  * Columns in table order.
  */

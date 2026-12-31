@@ -177,6 +177,45 @@ async fn decodes_types_in_both_formats() {
 
 #[tokio::test]
 #[ignore = "needs make db-up"]
+async fn reads_the_comments_of_the_user() {
+    let driver = connect().await;
+    let table = create(
+        &driver,
+        "commented",
+        r#"(id INT PRIMARY KEY, active BOOLEAN COMMENT 'It''s "false"\nonce closed')
+           COMMENT = 'Who ''buys'''"#,
+    )
+    .await;
+    let bare = create(&driver, "uncommented", "(id INT)").await;
+    run(
+        &driver,
+        "CREATE OR REPLACE VIEW commented_view AS SELECT * FROM commented",
+    )
+    .await
+    .unwrap();
+    let view = TableRef {
+        name: "commented_view".into(),
+        ..table.clone()
+    };
+    let read = async |table: &TableRef| {
+        let found = driver.describe_table(table, &context()).await.unwrap();
+        let columns: Vec<_> = found.columns.into_iter().map(|c| c.comment).collect();
+        (found.comment, columns)
+    };
+    let active = Some("It's \"false\"\nonce closed".to_owned());
+    assert_eq!(
+        read(&table).await,
+        (Some("Who 'buys'".into()), vec![None, active])
+    );
+    assert_eq!(read(&bare).await, (None, vec![None]));
+    // What MySQL itself says about a view is not a comment of the user.
+    assert_eq!(read(&view).await.0, None);
+    assert_eq!(driver.database_comment(&context()).await, Ok(None));
+    run(&driver, "DROP VIEW commented_view").await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs make db-up"]
 async fn rows_are_edited_by_key_even_with_floats_and_collations() {
     let driver = connect().await;
     let table = create(

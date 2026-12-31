@@ -73,8 +73,17 @@ pub(crate) async fn list_tables(conn: &mut Conn) -> Result<Vec<TableSummary>> {
 }
 
 type MetadataRow = (String, String, String, bool, Option<String>, Option<String>);
-// Name, type, nullability, default and position in the primary key.
-type ColumnRow = (String, String, String, Option<String>, Option<u32>);
+// Name, type, nullability, default, position in the primary key and comment, and
+// the comment of the table.
+type ColumnRow = (
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<u32>,
+    String,
+    String,
+);
 
 /// One query for every column, so large catalogs need no round trip per table.
 pub(crate) async fn metadata(conn: &mut Conn, limit: usize) -> Result<Metadata> {
@@ -154,10 +163,14 @@ pub(crate) async fn describe_table(
     reference: &TableRef,
 ) -> Result<Option<TableStructure>> {
     let key = (&reference.schema, &reference.name);
+    // MySQL fills the comment of a view with a text of its own.
     let columns: Vec<ColumnRow> = conn
         .exec(
-            "SELECT c.COLUMN_NAME, c.COLUMN_TYPE, c.IS_NULLABLE, c.COLUMN_DEFAULT, s.SEQ_IN_INDEX
+            "SELECT c.COLUMN_NAME, c.COLUMN_TYPE, c.IS_NULLABLE, c.COLUMN_DEFAULT, s.SEQ_IN_INDEX,
+                    c.COLUMN_COMMENT, IF(t.TABLE_TYPE LIKE '%VIEW', '', t.TABLE_COMMENT)
              FROM information_schema.COLUMNS c
+             JOIN information_schema.TABLES t
+               ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
              LEFT JOIN information_schema.STATISTICS s
                ON s.TABLE_SCHEMA = c.TABLE_SCHEMA AND s.TABLE_NAME = c.TABLE_NAME
               AND s.COLUMN_NAME = c.COLUMN_NAME AND s.INDEX_NAME = 'PRIMARY'
@@ -167,9 +180,9 @@ pub(crate) async fn describe_table(
         )
         .await
         .map_err(query_error)?;
-    if columns.is_empty() {
+    let Some(comment) = columns.first().map(|column| column.6.clone()) else {
         return Ok(None);
-    }
+    };
     // An expression has no column name.
     let parts: Vec<(String, bool, String)> = conn
         .exec(
@@ -224,16 +237,22 @@ pub(crate) async fn describe_table(
             }),
         }
     }
+    // MySQL has no difference between an empty comment and none.
+    let written = |comment: String| (!comment.is_empty()).then_some(comment);
     Ok(Some(TableStructure {
+        comment: written(comment),
         columns: columns
             .into_iter()
             .map(
-                |(name, type_name, nullable, default, primary_key_position)| ColumnInfo {
-                    name,
-                    type_name,
-                    nullable: nullable == "YES",
-                    default,
-                    primary_key_position,
+                |(name, type_name, nullable, default, primary_key_position, comment, _)| {
+                    ColumnInfo {
+                        name,
+                        type_name,
+                        nullable: nullable == "YES",
+                        default,
+                        primary_key_position,
+                        comment: written(comment),
+                    }
                 },
             )
             .collect(),
