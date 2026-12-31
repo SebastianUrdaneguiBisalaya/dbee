@@ -1107,6 +1107,26 @@ configured: Array<AiProvider>,
  */
 choice: AiChoice | null, };
 
+export type Usage = { 
+/**
+ * Tokens the model read, also the ones from the cache.
+ */
+input: number, 
+/**
+ * How many of `input` came from the cache of the provider. `None` if it
+ * does not tell.
+ */
+cached: number | null, 
+/**
+ * Tokens the model wrote, also when reasoning.
+ */
+output: number, 
+/**
+ * Whether these are all of them. A request that was cut can have spent
+ * tokens that were never reported.
+ */
+complete: boolean, };
+
 export type ViewColumn = { 
 /**
  * Its name in the result.
@@ -1292,7 +1312,12 @@ createdAt: number,
  * Whether it was written in analysis mode, so that it can repeat values
  * of the database.
  */
-analysis: boolean, };
+analysis: boolean, 
+/**
+ * The tokens of an answer. `None` if it asked for nothing, or was written
+ * before dbee counted them.
+ */
+usage: Usage | null, };
 
 export type Conversation = { 
 /**
@@ -1318,7 +1343,11 @@ createdAt: number,
 /**
  * When its last message was written, in milliseconds since the Unix epoch.
  */
-updatedAt: number, };
+updatedAt: number, 
+/**
+ * The tokens of all its answers, also of the ones that were replaced.
+ */
+usage: Usage, };
 
 export type ChatEnd = "finished" | "length" | "refused" | "steps";
 
@@ -1338,4 +1367,4 @@ partial: boolean, };
 
 export type RowsDecision = "refuse" | "once" | "conversation";
 
-export type AiEvent = { "type": "started", conversation: Conversation, answer: number, } | { "type": "text", text: string, } | { "type": "schema", tables: Array<TableRef>, } | { "type": "query", query: number, sql: string, } | { "type": "result", query: number, result: ResultEvent, } | { "type": "review", query: number, rows: SharedRows, } | { "type": "reviewed", query: number, sent: boolean, } | { "type": "view", query: number, view: ResultView, } | { "type": "change", change: Change, } | { "type": "failed", query: number, error: Error, } | { "type": "done", end: ChatEnd, };
+export type AiEvent = { "type": "started", conversation: Conversation, answer: number, } | { "type": "text", text: string, } | { "type": "schema", tables: Array<TableRef>, } | { "type": "query", query: number, sql: string, } | { "type": "result", query: number, result: ResultEvent, } | { "type": "review", query: number, rows: SharedRows, } | { "type": "reviewed", query: number, sent: boolean, } | { "type": "view", query: number, view: ResultView, } | { "type": "change", change: Change, } | { "type": "failed", query: number, error: Error, } | { "type": "usage", usage: Usage, total: Usage, } | { "type": "done", end: ChatEnd, };

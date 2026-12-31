@@ -171,7 +171,7 @@ fn text(state: ChangeState) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use dbee_core::{AiProvider, PageRequest, SqlDialect};
+    use dbee_core::{AiProvider, PageRequest, SqlDialect, Usage};
 
     use super::*;
     use crate::{AiChoice, AnswerPart, MessageContent, NewQuestion};
@@ -210,7 +210,9 @@ mod tests {
             approved: sql.into(),
         };
         assert!(store.start_change(&id(0)).is_err());
-        store.save_answer(answer, &parts, None).unwrap();
+        store
+            .save_answer(answer, &parts, None, Usage::NONE)
+            .unwrap();
         let states = || {
             let page = PageRequest::default();
             let found = store.messages(conversation.id, page).unwrap();
@@ -251,7 +253,9 @@ mod tests {
         store.reject_change(&id(1)).unwrap();
         assert!(store.start_change(&id(1)).is_err());
         // The model was still writing, and saves what it knew.
-        store.save_answer(answer, &parts, None).unwrap();
+        store
+            .save_answer(answer, &parts, None, Usage::NONE)
+            .unwrap();
         assert_eq!(
             states(),
             [
@@ -261,7 +265,9 @@ mod tests {
         );
 
         store.delete_conversation(conversation.id).unwrap();
-        store.save_answer(answer, &parts, None).unwrap();
+        store
+            .save_answer(answer, &parts, None, Usage::NONE)
+            .unwrap();
         let count = "SELECT count(*) FROM changes";
         let database = store.database();
         let left: i64 = database.query_row(count, [], |row| row.get(0)).unwrap();

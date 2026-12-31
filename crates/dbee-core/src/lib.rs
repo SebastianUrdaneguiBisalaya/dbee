@@ -39,7 +39,7 @@ mod transport;
 mod value;
 mod view;
 
-pub use ai::AiProvider;
+pub use ai::{AiProvider, Usage};
 pub use browse::{Condition, Filter, MatchMode, Sort, TableQuery};
 pub use changes::{ChangeSet, Field, PlannedStatement, RowChange};
 pub use connection::{ConnectionParams, SshParams, TlsMode};

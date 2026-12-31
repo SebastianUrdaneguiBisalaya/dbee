@@ -97,6 +97,22 @@ CREATE TRIGGER changes_end_with_their_message AFTER DELETE ON messages BEGIN
 END;",
     "ALTER TABLE connections ADD COLUMN analysis TEXT;
 ALTER TABLE messages ADD COLUMN analysis INTEGER NOT NULL DEFAULT 0;",
+    // Apart from the messages, since a replaced answer was paid too. Without
+    // numbers for the answers of before, whose tokens nobody counted.
+    "CREATE TABLE answer_usage (
+    message_id      INTEGER PRIMARY KEY,
+    conversation_id INTEGER NOT NULL,
+    input           INTEGER,
+    cached          INTEGER,
+    output          INTEGER,
+    complete        INTEGER NOT NULL
+);
+CREATE INDEX answer_usage_by_conversation ON answer_usage (conversation_id);
+INSERT INTO answer_usage (message_id, conversation_id, complete)
+    SELECT id, conversation_id, 0 FROM messages WHERE question IS NULL;
+CREATE TRIGGER usage_ends_with_its_conversation AFTER DELETE ON conversations BEGIN
+    DELETE FROM answer_usage WHERE conversation_id = OLD.id;
+END;",
 ];
 
 /// Handle to the local data of dbee.
@@ -174,7 +190,7 @@ pub(crate) fn storage_error(error: impl std::fmt::Display) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use dbee_core::PageRequest;
+    use dbee_core::{PageRequest, Usage};
 
     use super::{MIGRATIONS, Store};
     use crate::ConnectionId;
@@ -207,5 +223,31 @@ mod tests {
                 .unwrap();
             assert_eq!(name, "old");
         }
+    }
+
+    #[test]
+    fn answers_of_before_have_no_tokens_instead_of_zero() {
+        let before = MIGRATIONS
+            .iter()
+            .position(|migration| migration.contains("CREATE TABLE answer_usage"))
+            .unwrap();
+        let database = rusqlite::Connection::open_in_memory().unwrap();
+        for migration in &MIGRATIONS[..before] {
+            database.execute_batch(migration).unwrap();
+        }
+        let data = r#"INSERT INTO conversations VALUES (1, 'a', 'Hi', 'hi', '"groq"', 'm', 1, 1);
+            INSERT INTO messages VALUES (1, 1, 'Hi', '[]', NULL, 1, 0);
+            INSERT INTO messages VALUES (2, 1, NULL, '[]', '"finished"', 1, 0);"#;
+        database.execute_batch(data).unwrap();
+        database
+            .pragma_update(None, "user_version", before as u32)
+            .unwrap();
+        let store = Store::migrate(database).unwrap();
+        let page = PageRequest::default();
+        let messages = store.messages(1, page).unwrap();
+        assert_eq!(messages.len(), 2);
+        assert!(messages.iter().all(|message| message.usage.is_none()));
+        let conversations = store.conversations(None, "", page).unwrap();
+        assert_eq!(conversations[0].usage, Usage::UNKNOWN);
     }
 }

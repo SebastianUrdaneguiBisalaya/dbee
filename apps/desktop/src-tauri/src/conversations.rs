@@ -4,7 +4,7 @@
 use std::sync::{Arc, mpsc};
 
 use dbee_ai::{ChatEnd, ChatEvent, ChatMessage};
-use dbee_core::{ChangeState, ChartTheme, Error, PageRequest, Result};
+use dbee_core::{ChangeState, ChartTheme, Error, PageRequest, Result, Usage};
 use dbee_storage::{
     AnswerEnd, AnswerPart, Change, ConnectionId, Conversation, Message, MessageContent, Store,
 };
@@ -139,18 +139,19 @@ pub(crate) struct Recorder {
     parts: Vec<AnswerPart>,
     // Where each query is among the parts.
     queries: Vec<usize>,
-    pending: mpsc::Sender<Vec<AnswerPart>>,
+    usage: Usage,
+    pending: mpsc::Sender<(Vec<AnswerPart>, Usage)>,
     writer: JoinHandle<()>,
 }
 
 impl Recorder {
     pub(crate) fn new(store: Arc<Store>, answer: i64) -> Self {
-        let (pending, received) = mpsc::channel::<Vec<AnswerPart>>();
+        let (pending, received) = mpsc::channel::<(Vec<AnswerPart>, Usage)>();
         let target = store.clone();
         let writer = tauri::async_runtime::spawn_blocking(move || {
-            for parts in received {
+            for (parts, usage) in received {
                 // The last save tells whether the answer can be written.
-                let _ = target.save_answer(answer, &parts, None);
+                let _ = target.save_answer(answer, &parts, None, usage);
             }
         });
         Self {
@@ -158,6 +159,7 @@ impl Recorder {
             answer,
             parts: Vec::new(),
             queries: Vec::new(),
+            usage: Usage::NONE,
             pending,
             writer,
         }
@@ -225,9 +227,10 @@ impl Recorder {
                 },
             }),
             ChatEvent::Failed { .. } => {}
+            ChatEvent::Usage(usage) => self.usage = *usage,
         }
         // It only fails if the writer ended, and then the last save tells why.
-        let _ = self.pending.send(self.parts.clone());
+        let _ = self.pending.send((self.parts.clone(), self.usage));
     }
 
     /// Saves the whole answer with how it ended.
@@ -244,6 +247,7 @@ impl Recorder {
             store,
             answer,
             parts,
+            usage,
             pending,
             writer,
             ..
@@ -251,7 +255,7 @@ impl Recorder {
         // So that nothing older is written afterwards.
         drop(pending);
         let _ = writer.await;
-        blocking(move || store.save_answer(answer, &parts, Some(end))).await
+        blocking(move || store.save_answer(answer, &parts, Some(end), usage)).await
     }
 }
 
@@ -260,7 +264,7 @@ mod tests {
     use std::sync::Arc;
 
     use dbee_ai::{ChatEvent, ChatMessage};
-    use dbee_core::{AiProvider, Error, PageRequest, ResultPage, ResultView, Value};
+    use dbee_core::{AiProvider, Error, PageRequest, ResultPage, ResultView, Usage, Value};
     use dbee_storage::{
         AiChoice, AnswerEnd, AnswerPart, ConnectionId, MessageContent, NewQuestion, Store,
     };
@@ -327,6 +331,7 @@ mod tests {
             },
             ChatEvent::Text("\n\n".into()),
             ChatEvent::Text("They are".into()),
+            ChatEvent::Usage(Usage::UNKNOWN),
         ] {
             recorder.add(&event);
         }
@@ -341,6 +346,8 @@ mod tests {
             view,
             sent: worked,
         };
+        // It was cancelled before the provider reported any.
+        assert_eq!(saved[0].usage, Some(Usage::UNKNOWN));
         assert_eq!(
             saved[0].content,
             MessageContent::Assistant {

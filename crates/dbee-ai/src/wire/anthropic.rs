@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use dbee_core::{Error, Result};
+use dbee_core::{Error, Result, Usage};
 use serde_json::{Value, json};
 
-use super::{Call, Reader, Reply, Request, Stop, Turn, append, arguments, failure, text};
+use super::{Call, Reader, Reply, Request, Stop, Turn, append, arguments, count, failure, text};
 
 // Required by the API. Its reasoning also counts.
 const MAX_TOKENS: u32 = 16_000;
@@ -83,12 +83,27 @@ pub(super) struct Stream {
     blocks: BTreeMap<u64, (Value, String)>,
     stop: Option<String>,
     ended: bool,
+    usage: Option<Usage>,
 }
 
 impl Reader for Stream {
     fn read(&mut self, event: &Value, on_text: &mut dyn FnMut(&str) -> Result<()>) -> Result<()> {
         let index = event["index"].as_u64().unwrap_or_default();
         match text(event, "type") {
+            "message_start" => {
+                let usage = &event["message"]["usage"];
+                if let Some(input) = count(usage, "input_tokens") {
+                    let cached = count(usage, "cache_read_input_tokens");
+                    let written = count(usage, "cache_creation_input_tokens");
+                    self.usage = Some(Usage {
+                        // It leaves out what has to do with the cache.
+                        input: input + cached.unwrap_or(0) + written.unwrap_or(0),
+                        cached,
+                        output: count(usage, "output_tokens").unwrap_or(0),
+                        complete: false,
+                    });
+                }
+            }
             "content_block_start" => {
                 let block = event["content_block"].clone();
                 self.blocks.insert(index, (block, String::new()));
@@ -113,12 +128,23 @@ impl Reader for Stream {
                 if let Some(reason) = event["delta"]["stop_reason"].as_str() {
                     self.stop = Some(reason.to_owned());
                 }
+                // It counts from the start of the message.
+                if let (Some(usage), Some(output)) =
+                    (&mut self.usage, count(&event["usage"], "output_tokens"))
+                {
+                    usage.output = output;
+                    usage.complete = true;
+                }
             }
             "message_stop" => self.ended = true,
             "error" => return Err(failure(&event["error"])),
             _ => {}
         }
         Ok(())
+    }
+
+    fn usage(&self) -> Option<Usage> {
+        self.usage
     }
 
     fn finish(self: Box<Self>) -> Result<Reply> {

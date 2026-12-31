@@ -4,7 +4,7 @@ mod anthropic;
 mod completions;
 mod responses;
 
-use dbee_core::{AiProvider, Error, Result};
+use dbee_core::{AiProvider, Error, Result, Usage};
 use serde_json::Value;
 
 use crate::tools::Tool;
@@ -67,6 +67,9 @@ pub(crate) trait Reader: Send {
     /// Reads one event, passing on the text it adds.
     fn read(&mut self, event: &Value, text: &mut dyn FnMut(&str) -> Result<()>) -> Result<()>;
 
+    /// The tokens reported so far, or `None` if there are none yet.
+    fn usage(&self) -> Option<Usage>;
+
     /// The whole reply, or [`Error::AiUnreachable`] if the stream was cut.
     fn finish(self: Box<Self>) -> Result<Reply>;
 }
@@ -98,6 +101,12 @@ pub(crate) fn encode(
 
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or_default()
+}
+
+// A number that no request can reach is not one of tokens.
+fn count(usage: &Value, key: &str) -> Option<u64> {
+    let tokens = usage[key].as_u64()?;
+    u32::try_from(tokens).is_ok().then_some(tokens)
 }
 
 fn append(value: &mut Value, key: &str, more: &str) {

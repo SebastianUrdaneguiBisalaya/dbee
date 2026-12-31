@@ -106,6 +106,17 @@ export const chat: Messages["desktop"]["chat"] = {
     tooLong: "El SQL es demasiado largo para adjuntarlo. Selecciona una parte.",
     searchOlder: "Busca para encontrar las más antiguas.",
   },
+  tokens: {
+    counted: (input, output) => `${input} tokens de entrada, ${output} de salida`,
+    cached: (count) => `${count} de la entrada desde la caché`,
+    atLeast: (counted) => `Al menos ${counted}`,
+    unknown: "Tokens desconocidos",
+    hint: "Tokens que informó el proveedor, sumando todos los pasos.",
+    partialHint: "El proveedor no informó los tokens de todos los pasos.",
+    unknownHint: "El proveedor no informó los tokens de esta respuesta.",
+    total: (counted) => `Conversación: ${counted}`,
+    replaced: "También cuentan las respuestas que pediste de nuevo.",
+  },
   analysis: {
     title: "Modo análisis",
     on: "Análisis",

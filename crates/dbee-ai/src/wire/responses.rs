@@ -1,9 +1,9 @@
 //! The Responses API of OpenAI.
 
-use dbee_core::{Error, Result};
+use dbee_core::{Error, Result, Usage};
 use serde_json::{Value, json};
 
-use super::{Call, Reader, Reply, Request, Stop, Turn, arguments, failure, text};
+use super::{Call, Reader, Reply, Request, Stop, Turn, arguments, count, failure, text};
 
 pub(super) fn body(request: &Request) -> Value {
     let tools: Vec<_> = request
@@ -69,10 +69,21 @@ pub(super) struct Stream {
     text: String,
     stop: Stop,
     ended: bool,
+    usage: Option<Usage>,
 }
 
 impl Reader for Stream {
     fn read(&mut self, event: &Value, on_text: &mut dyn FnMut(&str) -> Result<()>) -> Result<()> {
+        // Only the events that end the answer have it, also if it failed.
+        let usage = &event["response"]["usage"];
+        if let Some(input) = count(usage, "input_tokens") {
+            self.usage = Some(Usage {
+                input,
+                cached: count(&usage["input_tokens_details"], "cached_tokens"),
+                output: count(usage, "output_tokens").unwrap_or(0),
+                complete: true,
+            });
+        }
         match text(event, "type") {
             kind @ ("response.output_text.delta" | "response.refusal.delta") => {
                 if kind == "response.refusal.delta" {
@@ -101,6 +112,10 @@ impl Reader for Stream {
             _ => {}
         }
         Ok(())
+    }
+
+    fn usage(&self) -> Option<Usage> {
+        self.usage
     }
 
     fn finish(self: Box<Self>) -> Result<Reply> {

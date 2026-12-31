@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use dbee_core::{AiProvider, Error, ExecutionContext, Result};
+use dbee_core::{AiProvider, Error, ExecutionContext, Result, Usage};
 use reqwest::{
     RequestBuilder, Response, StatusCode,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue},
@@ -104,7 +104,8 @@ impl Client {
             .await
     }
 
-    /// The next reply of a model, telling `on_text` its text as it arrives.
+    /// The next reply of a model, telling `on_text` its text as it arrives and
+    /// leaving in `usage` the tokens that are known, also if it fails.
     pub(crate) async fn reply(
         &self,
         provider: AiProvider,
@@ -112,7 +113,9 @@ impl Client {
         request: &Request<'_>,
         context: &ExecutionContext,
         on_text: &mut (dyn FnMut(&str) -> Result<()> + Send),
+        usage: &mut Usage,
     ) -> Result<Reply> {
+        *usage = Usage::UNKNOWN;
         let (path, body, mut reader) = wire::encode(provider, request);
         let request = self
             .http
@@ -121,7 +124,13 @@ impl Client {
             .body(body.to_string());
         context
             .run(async {
-                let mut response = send(provider, request, key).await?;
+                let mut response = send(provider, request, key).await.inspect_err(|error| {
+                    // What a provider rejects is free, but it can go on with
+                    // what it received before the connection was lost.
+                    if *error != Error::AiUnreachable {
+                        *usage = Usage::NONE;
+                    }
+                })?;
                 let mut events = Events::default();
                 let mut received = 0;
                 while let Some(chunk) = response.chunk().await.map_err(|_| Error::AiUnreachable)? {
@@ -136,7 +145,9 @@ impl Client {
                         }
                         let event = serde_json::from_slice(&data)
                             .map_err(|_| Error::AiFailed { status: None })?;
-                        reader.read(&event, on_text)?;
+                        let read = reader.read(&event, on_text);
+                        *usage = reader.usage().unwrap_or(*usage);
+                        read?;
                     }
                 }
                 reader.finish()

@@ -4,6 +4,7 @@ import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Composer } from "#components/chat/composer";
 import { MessageView } from "#components/chat/message";
 import { useAnalysis } from "#components/chat/mode";
+import { ConversationTokens } from "#components/chat/tokens";
 import { Spinner } from "#components/spinner";
 import { BesideContext } from "#lib/beside";
 import { Button } from "@dbee/ui/components/button";
@@ -145,6 +146,7 @@ export function ConversationView({ thread }: { thread: Thread }) {
           </p>
         )}
         <Composer thread={thread} />
+        {thread.conversation && <ConversationTokens usage={thread.conversation.usage} />}
         <p className="text-center text-xs text-muted-foreground">{c.mistakes}</p>
       </div>
     </div>

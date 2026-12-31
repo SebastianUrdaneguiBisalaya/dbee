@@ -5,6 +5,7 @@ import { ChangeCard } from "#components/chat/change";
 import { CopyButton } from "#components/chat/copy";
 import { Markdown } from "#components/chat/markdown";
 import { Query } from "#components/chat/query";
+import { AnswerTokens } from "#components/chat/tokens";
 import { Spinner } from "#components/spinner";
 import { Button } from "@dbee/ui/components/button";
 
@@ -37,7 +38,7 @@ function AnswerView({
 }) {
   const retry = useChat((state) => state.retry);
   const c = useMessages().chat;
-  const { key, parts, saved, end, error, activity } = answer;
+  const { key, parts, saved, end, error, usage, activity } = answer;
   const note = writing || end === "finished" ? null : (error ?? c.ends[end ?? "interrupted"]);
 
   return (
@@ -95,7 +96,7 @@ function AnswerView({
           {note}
         </p>
       )}
-      {!writing && (parts.length > 0 || last) && (
+      {!writing && (parts.length > 0 || last || usage) && (
         <footer className="-ml-1.5 flex items-center gap-0.5">
           {parts.length > 0 && <CopyButton text={plain(answer)} label={c.copyAnswer} />}
           {last && (
@@ -110,6 +111,7 @@ function AnswerView({
               <RotateCcw />
             </Button>
           )}
+          {usage && <AnswerTokens usage={usage} />}
         </footer>
       )}
     </article>
