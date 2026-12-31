@@ -5,6 +5,7 @@
 //! the operating system's credential store.
 //! The API is blocking; async callers must use a blocking task.
 
+mod ai;
 mod connections;
 mod credentials;
 mod diagram;
@@ -17,6 +18,7 @@ mod settings;
 mod store;
 mod url_import;
 
+pub use ai::AiChoice;
 pub use connections::{
     Connection, ConnectionDraft, ConnectionId, Environment, EnvironmentColor, SecretChange,
     SecretChanges,

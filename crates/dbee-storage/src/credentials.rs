@@ -112,30 +112,45 @@ impl Credentials {
     }
 
     fn set(&self, id: &ConnectionId, kind: &str, secret: &SecretString) -> Result<()> {
-        self.entry(id, kind)?
+        self.write(&entry(id, kind), secret)
+    }
+
+    fn get(&self, id: &ConnectionId, kind: &str) -> Result<Option<SecretString>> {
+        self.read(&entry(id, kind))
+    }
+
+    fn delete(&self, id: &ConnectionId, kind: &str) -> Result<()> {
+        self.remove(&entry(id, kind))
+    }
+
+    pub(crate) fn write(&self, entry: &str, secret: &SecretString) -> Result<()> {
+        self.open(entry)?
             .set_password(secret.expose_secret())
             .map_err(credential_error)
     }
 
-    fn get(&self, id: &ConnectionId, kind: &str) -> Result<Option<SecretString>> {
-        match self.entry(id, kind)?.get_password() {
+    pub(crate) fn read(&self, entry: &str) -> Result<Option<SecretString>> {
+        match self.open(entry)?.get_password() {
             Ok(secret) => Ok(Some(secret.into())),
             Err(keyring_core::Error::NoEntry) => Ok(None),
             Err(error) => Err(credential_error(error)),
         }
     }
 
-    fn delete(&self, id: &ConnectionId, kind: &str) -> Result<()> {
-        match self.entry(id, kind)?.delete_credential() {
+    pub(crate) fn remove(&self, entry: &str) -> Result<()> {
+        match self.open(entry)?.delete_credential() {
             Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
             Err(error) => Err(credential_error(error)),
         }
     }
 
-    fn entry(&self, id: &ConnectionId, kind: &str) -> Result<Entry> {
-        Entry::new_in_store(&self.store, SERVICE, &format!("{}:{kind}", id.0))
-            .map_err(credential_error)
+    fn open(&self, entry: &str) -> Result<Entry> {
+        Entry::new_in_store(&self.store, SERVICE, entry).map_err(credential_error)
     }
+}
+
+fn entry(id: &ConnectionId, kind: &str) -> String {
+    format!("{}:{kind}", id.0)
 }
 
 // Some variants carry the secret's bytes, so only known-safe details are kept.

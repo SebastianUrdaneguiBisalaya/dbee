@@ -78,6 +78,23 @@ pub enum Error {
         /// What Docker or the system reported.
         message: String,
     },
+    /// The AI provider does not accept the API key.
+    #[error("the AI provider rejected the API key")]
+    AiKeyRejected,
+    /// The account of the user reached a limit of the AI provider, or has no
+    /// credit left.
+    #[error("the AI provider reached a limit of the account")]
+    AiLimited,
+    /// The AI provider could not be reached.
+    #[error("the AI provider could not be reached")]
+    AiUnreachable,
+    /// The AI provider could not do what was asked. What it says is left out,
+    /// since it can quote the API key.
+    #[error("the AI provider failed")]
+    AiFailed {
+        /// Its HTTP status, or `None` if the answer made no sense.
+        status: Option<u16>,
+    },
     /// Several statements where only one can run, so none did.
     #[error("only one statement can run at a time")]
     MultipleStatements,

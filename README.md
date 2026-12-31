@@ -155,6 +155,7 @@ crates/               Rust business logic, no Tauri dependency
   dbee-redis/         Redis driver
   dbee-docker/        Local databases in Docker
   dbee-ssh/           SSH tunnels
+  dbee-ai/            AI providers
   dbee-storage/       Saved connections, query history, OS keychain
 packages/
   ui/                 Shared components and theme

@@ -264,7 +264,11 @@ message: string, } | { "kind": "fileExists" } | { "kind": "dockerNotInstalled" }
 /**
  * What Docker or the system reported.
  */
-message: string, } | { "kind": "multipleStatements" } | { "kind": "importRow", 
+message: string, } | { "kind": "aiKeyRejected" } | { "kind": "aiLimited" } | { "kind": "aiUnreachable" } | { "kind": "aiFailed", 
+/**
+ * Its HTTP status, or `None` if the answer made no sense.
+ */
+status: number | null, } | { "kind": "multipleStatements" } | { "kind": "importRow", 
 /**
  * Line of the file where the row starts.
  */
@@ -1034,3 +1038,39 @@ downloaded: number,
  * Size of the update, if the server says.
  */
 total: number | null, };
+
+export type AiProvider = "openai" | "anthropic" | "gemini" | "groq";
+
+export type AiModel = { 
+/**
+ * How the provider identifies it.
+ */
+id: string, 
+/**
+ * Name to show.
+ */
+name: string, 
+/**
+ * Whether it is a good choice to start with.
+ */
+recommended: boolean, };
+
+export type AiChoice = { 
+/**
+ * Its provider.
+ */
+provider: AiProvider, 
+/**
+ * How the provider identifies it.
+ */
+model: string, };
+
+export type AiSettings = { 
+/**
+ * Providers with a saved key.
+ */
+configured: Array<AiProvider>, 
+/**
+ * The model in use.
+ */
+choice: AiChoice | null, };

@@ -8,10 +8,12 @@
 //!   on this crate and never on each other.
 //! - `dbee-ssh`: tunnels that drivers reach through [`Dialer`].
 //! - `dbee-storage`: saved connections, history and credentials.
+//! - `dbee-ai`: the AI providers.
 //! - `dbee-desktop`: wires the crates together and exposes Tauri commands.
 //!
 //! Redis implements [`Driver`] only; its key-value API lives in its own crate.
 
+mod ai;
 mod browse;
 mod changes;
 mod connection;
@@ -33,6 +35,7 @@ mod statement;
 mod transport;
 mod value;
 
+pub use ai::AiProvider;
 pub use browse::{Condition, Filter, MatchMode, Sort, TableQuery};
 pub use changes::{ChangeSet, Field, PlannedStatement, RowChange};
 pub use connection::{ConnectionParams, SshParams, TlsMode};

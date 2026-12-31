@@ -67,6 +67,11 @@ const COMMANDS: &[&str] = &[
     "stop_docker_database",
     "plan_database_removal",
     "remove_local_database",
+    "ai_settings",
+    "save_ai_key",
+    "delete_ai_key",
+    "list_ai_models",
+    "choose_ai_model",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

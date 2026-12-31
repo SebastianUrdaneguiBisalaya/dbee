@@ -32,7 +32,7 @@ import {
   RotateCcw,
   Rows2,
   Search,
-  Settings,
+  Sparkles,
   Sun,
   Table2,
   Timer,
@@ -158,8 +158,8 @@ function Header({ t }: Copy) {
       <Button variant="ghost" size="icon-sm" aria-label={header.shortcuts}>
         <CircleQuestionMark />
       </Button>
-      <Button variant="ghost" size="icon-sm" aria-label={header.settings} disabled>
-        <Settings />
+      <Button variant="ghost" size="icon-sm" aria-label={header.ai}>
+        <Sparkles />
       </Button>
     </header>
   );

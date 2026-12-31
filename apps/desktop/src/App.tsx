@@ -12,6 +12,7 @@ import { closeTab, dialogOpen, newQuery } from "#lib/actions";
 import { toast, Toaster } from "@dbee/ui/components/sonner";
 
 import { guardWindowClose } from "./ipc";
+import { useAi } from "./stores/ai";
 import { useConnections } from "./stores/connections";
 import { useDocker, useLocalDatabases } from "./stores/docker";
 import { useHostKey } from "./stores/host-key";
@@ -59,6 +60,11 @@ const UpdatesDialog = lazy(async () => {
   return { default: dialog.UpdatesDialog };
 });
 
+const AiSettingsDialog = lazy(async () => {
+  const dialog = await import("#components/ai/settings");
+  return { default: dialog.AiSettingsDialog };
+});
+
 const idle = { enabled: () => !dialogOpen(), ignoreInputs: false, preventDefault: true };
 
 /** Window layout: header, connection rail, sidebar, content and status bar. */
@@ -85,6 +91,7 @@ export function App() {
   const searching = usePalette((state) => state.open);
   const updating = useUpdates((state) => state.open);
   const creating = useDocker((state) => state.open);
+  const configuring = useAi((state) => state.open);
   const managing = useLocalDatabases((state) => state.open);
   const history = usePanels((state) => state.history);
   const helping = usePanels((state) => state.shortcuts);
@@ -93,7 +100,7 @@ export function App() {
     () => usePalette.setState({ open: !searching }),
     // It must not cover a dialog that is waiting for an answer.
     {
-      enabled: !editing && !deleting && !asking && !creating && !managing,
+      enabled: !editing && !deleting && !asking && !creating && !managing && !configuring,
       ignoreInputs: false,
       preventDefault: true,
     },
@@ -135,6 +142,11 @@ export function App() {
       {managing && (
         <Suspense>
           <LocalDatabasesDialog />
+        </Suspense>
+      )}
+      {configuring && (
+        <Suspense>
+          <AiSettingsDialog />
         </Suspense>
       )}
       {searching && (

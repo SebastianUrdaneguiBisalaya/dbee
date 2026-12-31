@@ -16,16 +16,7 @@ impl Store {
     ///
     /// Returns [`dbee_core::Error::Storage`] if it cannot be read.
     pub fn docker_path(&self) -> Result<Option<PathBuf>> {
-        let value: Option<String> = self
-            .database()
-            .query_row(
-                "SELECT value FROM settings WHERE key = ?1",
-                [DOCKER_PATH],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(storage_error)?;
-        Ok(value.map(PathBuf::from))
+        Ok(self.setting(DOCKER_PATH)?.map(PathBuf::from))
     }
 
     /// Remembers `path` as the Docker CLI, replacing any other.
@@ -38,14 +29,7 @@ impl Store {
         let path = path
             .to_str()
             .ok_or_else(|| storage_error("the path is not valid Unicode"))?;
-        self.database()
-            .execute(
-                "INSERT INTO settings (key, value) VALUES (?1, ?2)
-                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                params![DOCKER_PATH, path],
-            )
-            .map_err(storage_error)?;
-        Ok(())
+        self.set_setting(DOCKER_PATH, path)
     }
 
     /// Forgets the path of the Docker CLI, so that it is searched for again.
@@ -54,8 +38,32 @@ impl Store {
     ///
     /// Returns [`dbee_core::Error::Storage`] if it cannot be removed.
     pub fn clear_docker_path(&self) -> Result<()> {
+        self.clear_setting(DOCKER_PATH)
+    }
+
+    pub(crate) fn setting(&self, key: &str) -> Result<Option<String>> {
         self.database()
-            .execute("DELETE FROM settings WHERE key = ?1", [DOCKER_PATH])
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(storage_error)
+    }
+
+    pub(crate) fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.database()
+            .execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            )
+            .map_err(storage_error)?;
+        Ok(())
+    }
+
+    pub(crate) fn clear_setting(&self, key: &str) -> Result<()> {
+        self.database()
+            .execute("DELETE FROM settings WHERE key = ?1", [key])
             .map_err(storage_error)?;
         Ok(())
     }
