@@ -3,6 +3,7 @@ import {
   CircleArrowUp,
   DatabaseZap,
   History,
+  MessagesSquare,
   Keyboard,
   Network,
   Plus,
@@ -30,7 +31,7 @@ import { useConnections } from "../stores/connections";
 import { useDocker, useLocalDatabases } from "../stores/docker";
 import { useMessages } from "../stores/locale";
 import { usePalette } from "../stores/palette";
-import { showShortcuts, toggleHistory } from "../stores/panels";
+import { showShortcuts, toggleHistory, usePanels } from "../stores/panels";
 import { useSaved } from "../stores/saved";
 import { useTabs } from "../stores/tabs";
 import { useTheme } from "../stores/theme";
@@ -123,6 +124,10 @@ export function CommandPalette() {
             <CommandItem onSelect={run(toggleHistory)}>
               <History />
               {t.history}
+            </CommandItem>
+            <CommandItem onSelect={run(() => usePanels.setState({ chat: true }))}>
+              <MessagesSquare />
+              {t.chat}
             </CommandItem>
             <CommandItem onSelect={run(showShortcuts)}>
               <Keyboard />

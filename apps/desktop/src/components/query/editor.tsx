@@ -5,31 +5,17 @@ import {
   completionKeymap,
 } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { MySQL, PostgreSQL, sql, SQLite, type SQLNamespace } from "@codemirror/lang-sql";
-import {
-  bracketMatching,
-  defaultHighlightStyle,
-  HighlightStyle,
-  syntaxHighlighting,
-} from "@codemirror/language";
+import { sql, type SQLNamespace } from "@codemirror/lang-sql";
+import { bracketMatching, syntaxHighlighting } from "@codemirror/language";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, placeholder } from "@codemirror/view";
 import { useEffect, useRef, type RefObject } from "react";
 
+import { dialects, highlight } from "#lib/sql-language";
+
 import type { Dialect, Metadata } from "../../ipc";
 import { useMessages } from "../../stores/locale";
-
-// The default colors are made for white, so dark mode lightens them.
-const highlight = HighlightStyle.define(
-  defaultHighlightStyle.specs.map((spec) =>
-    typeof spec.color === "string"
-      ? Object.assign({}, spec, {
-          color: `light-dark(${spec.color}, color-mix(in oklab, ${spec.color}, white 55%))`,
-        })
-      : spec,
-  ),
-);
 
 const theme = EditorView.theme({
   "&": { height: "100%", fontSize: "13px", backgroundColor: "var(--background)" },
@@ -64,8 +50,6 @@ const namespace = ({ schemas, tables }: Metadata): SQLNamespace => {
   }
   return root;
 };
-
-const dialects = { postgres: PostgreSQL, sqlite: SQLite, mysql: MySQL };
 
 const build = (dialect: Dialect, metadata: Metadata | null) => {
   const config = {

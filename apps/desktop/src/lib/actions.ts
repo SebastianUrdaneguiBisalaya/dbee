@@ -1,5 +1,6 @@
 import { useConnections } from "../stores/connections";
 import { useDefaultSchema } from "../stores/default-schema";
+import { usePanels } from "../stores/panels";
 import { activeTab, useTabs } from "../stores/tabs";
 
 /** The selected connection, if it is connected and speaks SQL. */
@@ -25,6 +26,8 @@ export const openDiagram = () => {
 
 /** Closes the shown tab, asking first if it would lose something. */
 export const closeTab = () => {
+  // The tabs are behind the chat.
+  if (usePanels.getState().chat) return;
   const connection = sqlConnection();
   const tabs = useTabs.getState();
   const tab = connection && activeTab(tabs, connection);

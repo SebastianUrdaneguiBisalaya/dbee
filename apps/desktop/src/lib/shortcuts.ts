@@ -5,6 +5,7 @@ export const keymap = {
   search: { keys: "mod+k", group: "general" },
   history: { keys: "mod+shift+h", group: "general" },
   shortcuts: { keys: "mod+.", group: "general" },
+  chat: { keys: "mod+j", group: "general" },
   newConnection: { keys: "mod+n", group: "connections" },
   newQuery: { keys: "mod+t", group: "tabs" },
   // `mod+w` belongs to the window.

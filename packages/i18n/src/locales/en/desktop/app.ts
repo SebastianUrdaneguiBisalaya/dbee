@@ -28,6 +28,7 @@ export const app = {
     updates: "Check for updates",
     theme: "Switch theme",
     ai: "AI providers",
+    chat: "Open the AI chat",
   },
   shortcuts: {
     title: "Keyboard shortcuts",
@@ -39,6 +40,7 @@ export const app = {
     actions: {
       search: "Search connections, saved queries and actions",
       history: "Show or hide the history",
+      chat: "Open or leave the AI chat",
       shortcuts: "Show the keyboard shortcuts",
       newConnection: "New connection",
       newQuery: "New query",

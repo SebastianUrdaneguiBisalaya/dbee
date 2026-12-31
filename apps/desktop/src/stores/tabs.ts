@@ -41,6 +41,7 @@ import { applySchema, followSchema, readSchema } from "./default-schema";
 import { schemaMayHaveChanged } from "./diagram";
 import { withHostKey } from "./host-key";
 import { messages } from "./locale";
+import { leaveChat } from "./panels";
 
 export const PAGE_SIZE = 500;
 
@@ -345,11 +346,14 @@ export const useTabs = create<State>()((set, get) => {
     if (editor) patch(id, { editor: { ...editor, ...change } });
   };
 
-  const add = (tab: Tab) =>
+  const add = (tab: Tab) => {
     set(({ tabs, active }) => ({
       tabs: [...tabs, tab],
       active: { ...active, [tab.connection]: tab.id },
     }));
+    // The chat would hide it.
+    leaveChat();
+  };
 
   // Statements can begin and end transactions too, so the server is asked.
   // Counted after the rows, for the number of pages. A failure only hides it.
@@ -617,7 +621,9 @@ export const useTabs = create<State>()((set, get) => {
 
     activate: (id) => {
       const tab = find(id);
-      if (tab) set(({ active }) => ({ active: { ...active, [tab.connection]: id } }));
+      if (!tab) return;
+      set(({ active }) => ({ active: { ...active, [tab.connection]: id } }));
+      leaveChat();
     },
 
     close: (id) => {

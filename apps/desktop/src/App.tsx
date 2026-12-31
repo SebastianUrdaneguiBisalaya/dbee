@@ -6,6 +6,7 @@ import { DeleteConnectionDialog, HostKeyDialog } from "#components/connections/d
 import { ConnectionRail } from "#components/connections/rail";
 import { Workspace } from "#components/connections/workspace";
 import { Sidebar } from "#components/schema/sidebar";
+import { Spinner } from "#components/spinner";
 import { StatusBar } from "#components/status-bar";
 import { DiscardDialog } from "#components/tabs/discard";
 import { closeTab, dialogOpen, newQuery } from "#lib/actions";
@@ -18,7 +19,7 @@ import { useDocker, useLocalDatabases } from "./stores/docker";
 import { useHostKey } from "./stores/host-key";
 import { messages, useMessages } from "./stores/locale";
 import { usePalette } from "./stores/palette";
-import { showShortcuts, toggleHistory, usePanels } from "./stores/panels";
+import { showShortcuts, toggleChat, toggleHistory, usePanels } from "./stores/panels";
 import { hasUnsaved, useTabs } from "./stores/tabs";
 import { useTheme } from "./stores/theme";
 import { useUpdates } from "./stores/updates";
@@ -65,6 +66,12 @@ const AiSettingsDialog = lazy(async () => {
   return { default: dialog.AiSettingsDialog };
 });
 
+// Markdown and highlighting load when the chat is first opened.
+const ChatPage = lazy(async () => {
+  const page = await import("#components/chat/page");
+  return { default: page.ChatPage };
+});
+
 const idle = { enabled: () => !dialogOpen(), ignoreInputs: false, preventDefault: true };
 
 /** Window layout: header, connection rail, sidebar, content and status bar. */
@@ -94,6 +101,7 @@ export function App() {
   const configuring = useAi((state) => state.open);
   const managing = useLocalDatabases((state) => state.open);
   const history = usePanels((state) => state.history);
+  const chat = usePanels((state) => state.chat);
   const helping = usePanels((state) => state.shortcuts);
   useHotkeyAction(
     "search",
@@ -107,6 +115,7 @@ export function App() {
   );
   useHotkeyAction("history", toggleHistory, idle);
   useHotkeyAction("shortcuts", showShortcuts, idle);
+  useHotkeyAction("chat", toggleChat, idle);
   useHotkeyAction("newConnection", () => useConnections.setState({ editing: "new" }), idle);
   useHotkeyAction("newQuery", newQuery, idle);
   useHotkeyAction("closeTab", closeTab, idle);
@@ -118,15 +127,23 @@ export function App() {
       <AppHeader />
       <div className="flex min-h-0 flex-1">
         <ConnectionRail />
-        <Sidebar />
-        <main className="flex min-w-0 flex-1 flex-col">
-          <Workspace />
-          <StatusBar />
-        </main>
-        {history && (
-          <Suspense>
-            <HistoryPanel />
+        {chat ? (
+          <Suspense fallback={<Spinner className="m-3" />}>
+            <ChatPage />
           </Suspense>
+        ) : (
+          <>
+            <Sidebar />
+            <main className="flex min-w-0 flex-1 flex-col">
+              <Workspace />
+              <StatusBar />
+            </main>
+            {history && (
+              <Suspense>
+                <HistoryPanel />
+              </Suspense>
+            )}
+          </>
         )}
       </div>
       {editing && (

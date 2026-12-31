@@ -6,6 +6,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 
 import type {
   AiChoice,
+  AiEvent,
   AiModel,
   AiProvider,
   AiSettings,
@@ -14,6 +15,7 @@ import type {
   Connection,
   ConnectionDraft,
   ConnectionId,
+  Conversation,
   CreationStage,
   CsvImport,
   DescriptionChange,
@@ -26,6 +28,7 @@ import type {
   ImageStatus,
   KeyPage,
   LocalDatabases,
+  Message,
   Metadata,
   NodePosition,
   PageRequest,
@@ -408,3 +411,35 @@ export const listAiModels = (args: { operation: string; provider: AiProvider }) 
   invoke<AiModel[]>("list_ai_models", args);
 
 export const chooseAiModel = (choice: AiChoice) => invoke<void>("choose_ai_model", { choice });
+
+/**
+ * Answers `text` about the database of the session, and saves both. Starts a
+ * conversation when it is null, and answers the last message again when `text` is.
+ */
+export const askAi = (
+  args: Call & { conversation: number | null; text: string | null },
+  onEvent: (event: AiEvent) => void,
+) => stream("ask_ai", args, onEvent, "onEvent");
+
+/** Runs a query the user did not write, which is refused unless it only reads. */
+export const readQuery = (
+  args: Call & { sql: string; page: PageRequest; timeoutSeconds: number | null },
+  onResult: (event: ResultEvent) => void,
+) => stream("read_query", args, onResult);
+
+/** The conversations of every connection whose title has `search`, the latest used first. */
+export const listConversations = (search: string, page: PageRequest) =>
+  invoke<Conversation[]>("list_conversations", { connection: null, search, page });
+
+/** The messages of a conversation, newest first. */
+export const listMessages = (conversation: number, page: PageRequest) =>
+  invoke<Message[]>("list_messages", { conversation, page });
+
+export const renameConversation = (conversation: number, title: string) =>
+  invoke<void>("rename_conversation", { conversation, title });
+
+export const deleteConversation = (conversation: number) =>
+  invoke<void>("delete_conversation", { conversation });
+
+/** Deletes the conversations of every connection. */
+export const clearConversations = () => invoke<void>("clear_conversations", { connection: null });
