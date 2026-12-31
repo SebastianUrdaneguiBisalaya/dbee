@@ -2,7 +2,7 @@ import { sql } from "@codemirror/lang-sql";
 import { syntaxHighlighting } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { dialects, highlight } from "#lib/sql-language";
 
@@ -22,7 +22,8 @@ export function SqlCode({ code, dialect }: { code: string; dialect: Dialect }) {
   // Kept in a ref so that more text does not create it again.
   const start = useRef(code);
 
-  useEffect(() => {
+  // Before the message is measured, or it would grow later and move the others.
+  useLayoutEffect(() => {
     if (!parent.current) return;
     const editor = new EditorView({
       parent: parent.current,

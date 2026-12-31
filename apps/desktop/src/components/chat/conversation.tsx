@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Composer } from "#components/chat/composer";
 import { MessageView } from "#components/chat/message";
@@ -19,6 +19,7 @@ const PADDING_OLDER = 64;
 /** A conversation and where to go on with it. */
 export function ConversationView({ thread }: { thread: Thread }) {
   const loadOlder = useChat((state) => state.loadOlder);
+  const setPlace = useChat((state) => state.setPlace);
   const kind = useConnections(
     (state) => state.connections.find(({ id }) => id === thread.connection)?.params.kind,
   );
@@ -28,6 +29,8 @@ export function ConversationView({ thread }: { thread: Thread }) {
   const { key, messages, more, loading, running, error } = thread;
   const dialect = kind === "mysql" || kind === "sqlite" ? kind : "postgres";
   const last = messages.at(-1)?.key;
+  // Where it was left, and the last message then.
+  const [left] = useState(() => (thread.place ? { ...thread.place, last } : null));
 
   // The React Compiler is not used, so nothing memoizes what it returns.
   // oxlint-disable-next-line react/incompatible-library
@@ -43,12 +46,25 @@ export function ConversationView({ thread }: { thread: Thread }) {
     // Follows an answer as it grows, and stays in place when older ones come.
     anchorTo: "end",
     scrollEndThreshold: NEAR,
+    initialOffset: left?.offset ?? 0,
+    initialMeasurementsCache: left?.sizes ?? [],
   });
 
-  // What was just asked or opened is always shown.
+  // A layout effect, since its cleanup can still read the scroll.
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    return () => {
+      const { scrollTop, scrollHeight, clientHeight } = element;
+      const atEnd = scrollHeight - scrollTop - clientHeight <= NEAR;
+      setPlace(key, atEnd ? null : { offset: scrollTop, sizes: virtualizer.takeSnapshot() });
+    };
+  }, [key, setPlace, virtualizer]);
+
+  // What was just asked or opened is always shown, unless it was left elsewhere.
   useEffect(() => {
-    if (last !== undefined) virtualizer.scrollToEnd();
-  }, [last, virtualizer]);
+    if (last !== undefined && last !== left?.last) virtualizer.scrollToEnd();
+  }, [last, left, virtualizer]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

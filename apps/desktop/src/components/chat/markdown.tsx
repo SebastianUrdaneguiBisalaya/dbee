@@ -1,8 +1,9 @@
-import { isValidElement, memo, type ReactNode } from "react";
+import { createContext, isValidElement, memo, use, useMemo, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { CopyButton } from "#components/chat/copy";
+import { OpenButton } from "#components/chat/open";
 import { SqlCode } from "#components/chat/sql";
 import {
   Table,
@@ -16,7 +17,28 @@ import {
 import type { Dialect } from "../../ipc";
 import { useMessages } from "../../stores/locale";
 
-function CodeBlock({ children, dialect }: { children?: ReactNode; dialect: Dialect }) {
+type Source = {
+  thread: string;
+  /** Identifies the text among those of the conversation. */
+  block: string;
+  /** Whether more text may come, so its SQL may be cut. */
+  writing: boolean;
+};
+
+// The components of the text are shared by every answer, so they read it here.
+const SourceContext = createContext<Source | null>(null);
+
+function CodeBlock({
+  children,
+  dialect,
+  start,
+}: {
+  children?: ReactNode;
+  dialect: Dialect;
+  /** Where it is in the text, which does not change as it grows. */
+  start: number;
+}) {
+  const source = use(SourceContext);
   const t = useMessages().chat;
   const code = isValidElement<{ className?: string; children?: ReactNode }>(children)
     ? children.props
@@ -32,6 +54,14 @@ function CodeBlock({ children, dialect }: { children?: ReactNode; dialect: Diale
           <pre className="font-mono text-xs leading-relaxed">{text}</pre>
         )}
       </div>
+      {isSql && source && (
+        <OpenButton
+          thread={source.thread}
+          block={`${source.block}:${start}`}
+          sql={text}
+          disabled={source.writing}
+        />
+      )}
       <CopyButton text={text} label={t.copyCode} />
     </div>
   );
@@ -55,7 +85,11 @@ const components = (dialect: Dialect): Components => ({
     <blockquote className="border-l-2 pl-3 text-muted-foreground">{children}</blockquote>
   ),
   hr: () => <hr />,
-  pre: ({ children }) => <CodeBlock dialect={dialect}>{children}</CodeBlock>,
+  pre: ({ children, node }) => (
+    <CodeBlock dialect={dialect} start={node?.position?.start.offset ?? 0}>
+      {children}
+    </CodeBlock>
+  ),
   code: ({ children }) => (
     <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em] break-words">
       {children}
@@ -96,15 +130,21 @@ const plugins = [remarkGfm];
 export const Markdown = memo(function Markdown({
   text,
   dialect,
+  thread,
+  block,
+  writing,
 }: {
   text: string;
   dialect: Dialect;
-}) {
+} & Source) {
+  const source = useMemo(() => ({ thread, block, writing }), [thread, block, writing]);
   return (
     <div className="flex min-w-0 flex-col gap-3 text-sm leading-relaxed break-words select-text">
-      <ReactMarkdown remarkPlugins={plugins} components={styles[dialect]}>
-        {text}
-      </ReactMarkdown>
+      <SourceContext value={source}>
+        <ReactMarkdown remarkPlugins={plugins} components={styles[dialect]}>
+          {text}
+        </ReactMarkdown>
+      </SourceContext>
     </div>
   );
 });

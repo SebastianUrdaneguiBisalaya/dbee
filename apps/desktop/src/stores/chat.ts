@@ -1,6 +1,8 @@
+import type { VirtualItem } from "@tanstack/react-virtual";
 import { create } from "zustand";
 
 import { errorMessage, isDbError } from "#lib/errors";
+import { toast } from "@dbee/ui/components/sonner";
 
 import {
   askAi,
@@ -19,7 +21,7 @@ import {
   type ResultEvent,
 } from "../ipc";
 import { useConnections } from "./connections";
-import { PAGE_SIZE, type Page } from "./tabs";
+import { PAGE_SIZE, useTabs, type ChatSource, type Page } from "./tabs";
 
 const CONVERSATIONS = 50;
 const MESSAGES = 30;
@@ -55,6 +57,9 @@ export type Answer = {
 
 export type ChatMessage = { key: string; role: "user"; text: string } | Answer;
 
+/** Where a conversation was left, with the sizes of the messages already drawn. */
+export type Place = { offset: number; sizes: VirtualItem[] };
+
 /** A conversation being shown, saved or not yet. */
 export type Thread = {
   key: string;
@@ -71,6 +76,8 @@ export type Thread = {
   /** What is being written. */
   draft: string;
   error: string | null;
+  /** Null if it was left at its end, which is where it opens. */
+  place: Place | null;
 };
 
 type State = {
@@ -100,6 +107,12 @@ type State = {
   stop: (key: string) => void;
   /** Runs a saved query again to see its rows. */
   runAgain: (key: string, message: string, part: number) => Promise<void>;
+  /**
+   * Shows an SQL block in the query editor, without running it. It goes back
+   * to the tab the block opened before, if there is one.
+   */
+  openSql: (source: ChatSource, sql: string) => Promise<void>;
+  setPlace: (key: string, place: Place | null) => void;
   rename: (conversation: number, title: string) => Promise<void>;
   remove: (conversation: number) => Promise<void>;
   clear: () => Promise<void>;
@@ -115,6 +128,7 @@ const blank = (connection: ConnectionId | null, conversation: Conversation | nul
   running: null,
   draft: "",
   error: null,
+  place: null,
 });
 
 const newQuery = (sql: string, status: QueryPart["status"]): QueryPart => ({
@@ -183,7 +197,11 @@ export const useChat = create<State>()((set, get) => {
     set(({ threads }) => {
       const others = threads.filter(({ key }) => key !== thread.key);
       // An answer goes on while another conversation is shown, and a draft waits.
-      const idle = others.filter(({ running, draft }) => !running && draft === "");
+      // Reading one again gives its blocks other keys, which would lose their tabs.
+      const opened = new Set(useTabs.getState().tabs.map(({ source }) => source?.thread));
+      const idle = others.filter(
+        ({ key, running, draft }) => !running && draft === "" && !opened.has(key),
+      );
       const dropped = new Set(idle.slice(0, Math.max(0, idle.length - KEPT)));
       return {
         threads: [...others.filter((other) => !dropped.has(other)), thread],
@@ -467,6 +485,28 @@ export const useChat = create<State>()((set, get) => {
         change({ running: null, error: isCancelled(error) ? null : errorMessage(error) });
       }
     },
+
+    openSql: async (source, sql) => {
+      const connection = find(source.thread)?.connection;
+      if (!connection) return;
+      // The chat stays until there is a database to show.
+      const link = await useConnections.getState().connect(connection);
+      if ("failure" in link) {
+        if (link.failure !== null) toast.error(link.failure);
+        return;
+      }
+      useConnections.setState({ selected: connection });
+      const { tabs, activate, arrange, newQuery: openTab } = useTabs.getState();
+      const known = tabs.find((tab) => tab.source?.block === source.block);
+      if (!known) {
+        void openTab(connection, sql, undefined, source);
+        return;
+      }
+      if (known.editor.split === "results") arrange(known.id, { split: "both" });
+      activate(known.id);
+    },
+
+    setPlace: (key, place) => patch(key, { place }),
 
     rename: async (conversation, title) => {
       await renameConversation(conversation, title);

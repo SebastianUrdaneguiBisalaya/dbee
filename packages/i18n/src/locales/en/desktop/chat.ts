@@ -38,6 +38,7 @@ export const chat = {
   copyAnswer: "Copy the answer",
   copyCode: "Copy the code",
   copyQuery: "Copy the query",
+  openSql: "Open in the query editor",
   retry: "Answer again",
   query: "Query",
   queryRunning: "Running the query…",

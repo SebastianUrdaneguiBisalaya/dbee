@@ -2,6 +2,7 @@ import { Check, Play, X } from "lucide-react";
 import { memo } from "react";
 
 import { CopyButton } from "#components/chat/copy";
+import { OpenButton } from "#components/chat/open";
 import { SqlCode } from "#components/chat/sql";
 import { Spinner } from "#components/spinner";
 import { Grid } from "#components/tabs/grid";
@@ -69,6 +70,7 @@ export const Query = memo(function Query({
             </Button>
           )
         )}
+        <OpenButton thread={thread} block={`${message}:${index}`} sql={sql} />
         <CopyButton text={sql} label={c.copyQuery} />
       </header>
       <div className="max-h-60 overflow-auto px-3 py-2">
