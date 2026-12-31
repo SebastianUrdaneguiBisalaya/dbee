@@ -1,4 +1,5 @@
 import type { Messages } from "../../../types";
+import { ai } from "./ai";
 import { app } from "./app";
 import { common } from "./common";
 import { connections } from "./connections";
@@ -20,4 +21,5 @@ export const desktop: Messages["desktop"] = {
   redis,
   diagram,
   docker,
+  ai,
 };

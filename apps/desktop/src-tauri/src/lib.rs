@@ -1,5 +1,6 @@
 //! Tauri shell of dbee: commands, state and wiring. Business logic lives in `crates/`.
 
+mod ai;
 mod commands;
 mod connect;
 mod docker;
@@ -104,6 +105,11 @@ pub fn run() -> tauri::Result<()> {
             docker::stop_docker_database,
             removal::plan_database_removal,
             removal::remove_local_database,
+            ai::ai_settings,
+            ai::save_ai_key,
+            ai::delete_ai_key,
+            ai::list_ai_models,
+            ai::choose_ai_model,
             updater::check_update,
             updater::install_update,
         ])

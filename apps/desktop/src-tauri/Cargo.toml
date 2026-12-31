@@ -13,6 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build.workspace = true
 
 [dependencies]
+dbee-ai = { path = "../../../crates/dbee-ai" }
 dbee-core.workspace = true
 dbee-docker = { path = "../../../crates/dbee-docker" }
 dbee-mysql = { path = "../../../crates/dbee-mysql" }

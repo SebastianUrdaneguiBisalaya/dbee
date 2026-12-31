@@ -8,7 +8,7 @@ export const app = {
     otherLanguage: "Español",
     updates: "Check for updates",
     shortcuts: "Keyboard shortcuts",
-    settings: "Settings",
+    ai: "AI providers",
   },
   palette: {
     title: "Command palette",
@@ -27,6 +27,7 @@ export const app = {
     shortcuts: "Keyboard shortcuts",
     updates: "Check for updates",
     theme: "Switch theme",
+    ai: "AI providers",
   },
   shortcuts: {
     title: "Keyboard shortcuts",
@@ -100,6 +101,12 @@ export const app = {
     dockerNotInstalled: "Docker is not installed.",
     dockerNotRunning: "Docker is not running. Start it and try again.",
     docker: (detail: string) => `Docker reported an error: ${detail}`,
+    aiKeyRejected: "The provider rejected the API key. Check it or create another one.",
+    aiLimited:
+      "The provider reached a limit of your account. Check its credit, or wait and try again.",
+    aiUnreachable: "The provider could not be reached. Check your internet connection.",
+    aiFailed: (status: number | null) =>
+      `The provider could not answer${status === null ? "" : ` (code ${status})`}. Try again later.`,
     multipleStatements: "Nothing was run: run one statement at a time. Select one and run it.",
     hostKeyChanged: (host: string) => `The SSH host key of ${host} changed.`,
     unknownHostKey: (host: string) => `The SSH host key of ${host} was not approved.`,

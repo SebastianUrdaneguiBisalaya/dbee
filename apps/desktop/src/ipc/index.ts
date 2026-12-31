@@ -5,6 +5,10 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
 import type {
+  AiChoice,
+  AiModel,
+  AiProvider,
+  AiSettings,
   ChangeSet,
   CommandReply,
   Connection,
@@ -380,3 +384,17 @@ export const planDatabaseRemoval = (operation: string, id: ConnectionId) =>
 /** Resolves with what was left if a step fails. */
 export const removeLocalDatabase = (operation: string, id: ConnectionId, confirmed: boolean) =>
   invoke<RemovalReport>("remove_local_database", { operation, id, confirmed });
+
+export const aiSettings = () => invoke<AiSettings>("ai_settings");
+
+/** Saves the key only if the provider accepts it, and returns its models. */
+export const saveAiKey = (args: { operation: string; provider: AiProvider; key: string }) =>
+  invoke<AiModel[]>("save_ai_key", args);
+
+export const deleteAiKey = (provider: AiProvider) => invoke<void>("delete_ai_key", { provider });
+
+/** The models the saved key can use, which also tests it. */
+export const listAiModels = (args: { operation: string; provider: AiProvider }) =>
+  invoke<AiModel[]>("list_ai_models", args);
+
+export const chooseAiModel = (choice: AiChoice) => invoke<void>("choose_ai_model", { choice });

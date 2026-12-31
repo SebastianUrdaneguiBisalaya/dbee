@@ -21,6 +21,14 @@ export const errorMessage = (error: unknown): string => {
       return t.dockerNotRunning;
     case "docker":
       return t.docker(error.message);
+    case "aiKeyRejected":
+      return t.aiKeyRejected;
+    case "aiLimited":
+      return t.aiLimited;
+    case "aiUnreachable":
+      return t.aiUnreachable;
+    case "aiFailed":
+      return t.aiFailed(error.status);
     case "multipleStatements":
       return t.multipleStatements;
     case "hostKeyChanged":

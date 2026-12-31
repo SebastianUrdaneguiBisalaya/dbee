@@ -7,6 +7,7 @@ import {
   Network,
   Plus,
   Server,
+  Sparkles,
   SquareTerminal,
   SunMoon,
 } from "lucide-react";
@@ -24,6 +25,7 @@ import {
   CommandList,
 } from "@dbee/ui/components/command";
 
+import { useAi } from "../stores/ai";
 import { useConnections } from "../stores/connections";
 import { useDocker, useLocalDatabases } from "../stores/docker";
 import { useMessages } from "../stores/locale";
@@ -129,6 +131,10 @@ export function CommandPalette() {
             <CommandItem onSelect={run(() => void useUpdates.getState().check())}>
               <CircleArrowUp />
               {t.updates}
+            </CommandItem>
+            <CommandItem onSelect={run(() => void useAi.getState().show())}>
+              <Sparkles />
+              {t.ai}
             </CommandItem>
             <CommandItem onSelect={run(() => useTheme.getState().toggle())}>
               <SunMoon />

@@ -1,8 +1,9 @@
 //! Generates the TypeScript types of the commands, and fails when the committed
 //! file is out of date. To write it: `UPDATE_BINDINGS=1 cargo test -p dbee-desktop`.
 
+use dbee_ai::AiModel;
 use dbee_core::{
-    ChangeSet, Column, ColumnInfo, Condition, ConnectionParams, CsvImport, Destructive,
+    AiProvider, ChangeSet, Column, ColumnInfo, Condition, ConnectionParams, CsvImport, Destructive,
     DestructiveStatement, Error, ExportFormat, ExportSource, Field, Filter, ForeignKey, IndexInfo,
     MatchMode, Metadata, MetadataColumn, MetadataFunction, MetadataTable, PageRequest,
     PlannedStatement, ReferencingKey, RowChange, Sort, SshParams, TableKind, TableQuery, TableRef,
@@ -15,12 +16,13 @@ use dbee_redis::{
     StreamEntry, Ttl, ValueEdit, ValuePage,
 };
 use dbee_storage::{
-    Connection, ConnectionDraft, ConnectionId, Environment, EnvironmentColor, HistoryEntry,
-    NodePosition, SavedQuery,
+    AiChoice, Connection, ConnectionDraft, ConnectionId, Environment, EnvironmentColor,
+    HistoryEntry, NodePosition, SavedQuery,
 };
 use ts_rs::{Config, TS};
 
 use crate::{
+    ai::AiSettings,
     commands::{SavedSecrets, SecretInput},
     docker::{CreationStage, ImageStatus, PasswordInput},
     local::{ContainerStatus, DockerEntry, FileEntry, LocalDatabases},
@@ -113,6 +115,10 @@ fn generate() -> String {
         RemovalReport::decl(&config),
         UpdateStatus::decl(&config),
         DownloadProgress::decl(&config),
+        AiProvider::decl(&config),
+        AiModel::decl(&config),
+        AiChoice::decl(&config),
+        AiSettings::decl(&config),
     ];
     let mut file = String::from("// Generated from Rust by `bindings.rs`. Do not edit.\n");
     for declaration in declarations {

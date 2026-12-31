@@ -5,7 +5,7 @@ import {
   Languages,
   Moon,
   Search,
-  Settings,
+  Sparkles,
   Sun,
 } from "lucide-react";
 
@@ -17,6 +17,7 @@ import { Kbd } from "@dbee/ui/components/kbd";
 import { cn } from "@dbee/ui/lib/utils";
 
 import logo from "../../src-tauri/icons/128x128.png";
+import { useAi } from "../stores/ai";
 import { useLocale, useMessages } from "../stores/locale";
 import { usePalette } from "../stores/palette";
 import { showShortcuts, toggleHistory, usePanels } from "../stores/panels";
@@ -95,9 +96,14 @@ export function AppHeader() {
       >
         <CircleQuestionMark />
       </Button>
-      {/* Enabled by the settings feature. */}
-      <Button variant="ghost" size="icon-sm" aria-label={t.settings} disabled>
-        <Settings />
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={t.ai}
+        title={t.ai}
+        onClick={() => void useAi.getState().show()}
+      >
+        <Sparkles />
       </Button>
     </header>
   );

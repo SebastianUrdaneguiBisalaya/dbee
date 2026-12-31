@@ -10,7 +10,7 @@ export const app: Messages["desktop"]["app"] = {
     otherLanguage: "English",
     updates: "Buscar actualizaciones",
     shortcuts: "Atajos de teclado",
-    settings: "Ajustes",
+    ai: "Proveedores de IA",
   },
   palette: {
     title: "Paleta de comandos",
@@ -29,6 +29,7 @@ export const app: Messages["desktop"]["app"] = {
     shortcuts: "Atajos de teclado",
     updates: "Buscar actualizaciones",
     theme: "Cambiar tema",
+    ai: "Proveedores de IA",
   },
   shortcuts: {
     title: "Atajos de teclado",
@@ -102,6 +103,12 @@ export const app: Messages["desktop"]["app"] = {
     dockerNotInstalled: "Docker no está instalado.",
     dockerNotRunning: "Docker no se está ejecutando. Inícialo y vuelve a intentarlo.",
     docker: (detail) => `Docker devolvió un error: ${detail}`,
+    aiKeyRejected: "El proveedor rechazó la API key. Revísala o crea otra.",
+    aiLimited:
+      "El proveedor alcanzó un límite de tu cuenta. Revisa tu saldo, o espera e inténtalo de nuevo.",
+    aiUnreachable: "No se pudo conectar con el proveedor. Revisa tu conexión a internet.",
+    aiFailed: (status) =>
+      `El proveedor no pudo responder${status === null ? "" : ` (código ${status})`}. Inténtalo más tarde.`,
     multipleStatements:
       "No se ejecutó nada: solo una sentencia a la vez. Selecciona una y ejecútala.",
     hostKeyChanged: (host) => `La clave SSH del host ${host} cambió.`,
