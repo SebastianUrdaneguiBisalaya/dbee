@@ -19,6 +19,7 @@ import {
   type Conversation,
   type Message,
   type ResultEvent,
+  type ResultView,
 } from "../ipc";
 import { useConnections } from "./connections";
 import { PAGE_SIZE, useTabs, type ChatSource, type Page } from "./tabs";
@@ -40,6 +41,10 @@ export type QueryPart = {
   page: Page | null;
   /** The operation that runs it again. */
   running: string | null;
+  /** The table or chart the model chose for its rows. */
+  view: ResultView | null;
+  /** Whether the user prefers the table of its chart. */
+  asTable: boolean;
 };
 
 export type Part = { type: "text"; text: string } | QueryPart;
@@ -107,6 +112,8 @@ type State = {
   stop: (key: string) => void;
   /** Runs a saved query again to see its rows. */
   runAgain: (key: string, message: string, part: number) => Promise<void>;
+  /** Chooses between a chart and its table. */
+  showAsTable: (key: string, message: string, part: number, asTable: boolean) => void;
   /**
    * Shows an SQL block in the query editor, without running it. It goes back
    * to the tab the block opened before, if there is one.
@@ -131,13 +138,19 @@ const blank = (connection: ConnectionId | null, conversation: Conversation | nul
   place: null,
 });
 
-const newQuery = (sql: string, status: QueryPart["status"]): QueryPart => ({
+const newQuery = (
+  sql: string,
+  status: QueryPart["status"],
+  view: ResultView | null = null,
+): QueryPart => ({
   type: "query",
   sql,
   status,
   error: null,
   page: null,
   running: null,
+  view,
+  asTable: false,
 });
 
 const restored = ({ id, content }: Message): ChatMessage => {
@@ -147,7 +160,9 @@ const restored = ({ id, content }: Message): ChatMessage => {
     key,
     role: "assistant",
     parts: content.parts.map((part) =>
-      part.type === "text" ? part : newQuery(part.sql, part.worked ? "worked" : "failed"),
+      part.type === "text"
+        ? part
+        : newQuery(part.sql, part.worked ? "worked" : "failed", part.view),
     ),
     end: content.end,
     error: null,
@@ -192,6 +207,14 @@ export const useChat = create<State>()((set, get) => {
       ),
     });
   };
+
+  const patchQuery = (key: string, message: string, part: number, change: Partial<QueryPart>) =>
+    patchAnswer(key, message, (answer) => ({
+      ...answer,
+      parts: answer.parts.map((item, index) =>
+        index === part && item.type === "query" ? Object.assign({}, item, change) : item,
+      ),
+    }));
 
   const show = (thread: Thread) =>
     set(({ threads }) => {
@@ -294,6 +317,8 @@ export const useChat = create<State>()((set, get) => {
         const page = results[event.query]?.(event.result);
         if (!page) return;
         settle(event.query, { status: "worked", page });
+      } else if (event.type === "view") {
+        settle(event.query, { view: event.view });
       } else if (event.type === "failed") {
         settle(event.query, { status: "failed", error: errorMessage(event.error) });
       }
@@ -451,13 +476,7 @@ export const useChat = create<State>()((set, get) => {
       const answered = thread?.messages.find((item) => item.key === message);
       const query = answered?.role === "assistant" ? answered.parts[part] : undefined;
       if (!thread?.connection || query?.type !== "query" || query.running) return;
-      const change = (next: Partial<QueryPart>) =>
-        patchAnswer(key, message, (shown) => ({
-          ...shown,
-          parts: shown.parts.map((item, index) =>
-            index === part && item.type === "query" ? { ...item, ...next } : item,
-          ),
-        }));
+      const change = (next: Partial<QueryPart>) => patchQuery(key, message, part, next);
       const operation = crypto.randomUUID();
       change({ running: operation, error: null });
       try {
@@ -485,6 +504,8 @@ export const useChat = create<State>()((set, get) => {
         change({ running: null, error: isCancelled(error) ? null : errorMessage(error) });
       }
     },
+
+    showAsTable: (key, message, part, asTable) => patchQuery(key, message, part, { asTable }),
 
     openSql: async (source, sql) => {
       const connection = find(source.thread)?.connection;

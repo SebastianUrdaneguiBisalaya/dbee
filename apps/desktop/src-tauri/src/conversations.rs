@@ -88,7 +88,9 @@ pub(crate) fn told(
                 for part in parts {
                     match part {
                         AnswerPart::Text { text } => texts.push(text),
-                        AnswerPart::Query { sql, worked: true } => queries.push(sql),
+                        AnswerPart::Query {
+                            sql, worked: true, ..
+                        } => queries.push(sql),
                         AnswerPart::Query { worked: false, .. } => {}
                     }
                 }
@@ -155,6 +157,7 @@ impl Recorder {
                 self.parts.push(AnswerPart::Query {
                     sql: sql.clone(),
                     worked: false,
+                    view: None,
                 });
             }
             ChatEvent::Result { query, .. } => {
@@ -163,6 +166,17 @@ impl Recorder {
                     part.and_then(|part| self.parts.get_mut(part))
                 {
                     *worked = true;
+                }
+            }
+            ChatEvent::View {
+                query,
+                view: chosen,
+            } => {
+                let part = self.queries.get(*query).copied();
+                if let Some(AnswerPart::Query { view, .. }) =
+                    part.and_then(|part| self.parts.get_mut(part))
+                {
+                    *view = Some(chosen.clone());
                 }
             }
             ChatEvent::Failed { .. } => {}
@@ -201,7 +215,7 @@ mod tests {
     use std::sync::Arc;
 
     use dbee_ai::{ChatEvent, ChatMessage};
-    use dbee_core::{AiProvider, Error, PageRequest, ResultPage, Value};
+    use dbee_core::{AiProvider, Error, PageRequest, ResultPage, ResultView, Value};
     use dbee_storage::{
         AiChoice, AnswerEnd, AnswerPart, ConnectionId, MessageContent, NewQuestion, Store,
     };
@@ -233,6 +247,10 @@ mod tests {
             query,
             sql: sql.into(),
         };
+        let view = ResultView::Table {
+            title: Some("Names".into()),
+            columns: Vec::new(),
+        };
         for event in [
             ChatEvent::Schema(Vec::new()),
             ChatEvent::Text("Let me".into()),
@@ -253,6 +271,10 @@ mod tests {
                     ..ResultPage::default()
                 },
             },
+            ChatEvent::View {
+                query: 1,
+                view: view.clone(),
+            },
             ChatEvent::Text("\n\n".into()),
             ChatEvent::Text("They are".into()),
         ] {
@@ -263,17 +285,18 @@ mod tests {
         let page = PageRequest::default();
         let saved = store.messages(conversation.id, page).unwrap();
         let text = |text: &str| AnswerPart::Text { text: text.into() };
-        let part = |sql: &str, worked| AnswerPart::Query {
+        let part = |sql: &str, worked, view| AnswerPart::Query {
             sql: sql.into(),
             worked,
+            view,
         };
         assert_eq!(
             saved[0].content,
             MessageContent::Assistant {
                 parts: vec![
                     text("Let me look."),
-                    part("SELECT bad", false),
-                    part("SELECT name", true),
+                    part("SELECT bad", false, None),
+                    part("SELECT name", true, Some(view)),
                     text("They are"),
                 ],
                 end: Some(AnswerEnd::Cancelled),

@@ -6,8 +6,8 @@
 use std::time::{Duration, Instant};
 
 use dbee_core::{
-    AiProvider, Description, Error, ExecutionContext, PageRequest, Result, ResultPage, SqlDialect,
-    SqlDriver, TableRef, Value,
+    AiProvider, Column, Description, Error, ExecutionContext, PageRequest, Result, ResultPage,
+    ResultView, SqlDialect, SqlDriver, TableRef, Value,
 };
 use secrecy::SecretString;
 use serde::Serialize;
@@ -84,6 +84,13 @@ pub enum ChatEvent {
         /// Its columns and rows.
         page: ResultPage,
     },
+    /// The model chose how to show a result, in place of any earlier choice.
+    View {
+        /// Position of the query.
+        query: usize,
+        /// The table or chart, whose columns are in the result.
+        view: ResultView,
+    },
     /// A query failed. The model does not see this error either.
     Failed {
         /// Position of the query.
@@ -136,7 +143,7 @@ impl Client {
         };
         let system = instructions(driver, &limits.left()?).await?;
         let tools = tools::all();
-        let mut queries = 0;
+        let mut results = Vec::new();
         let mut written = false;
         for step in 1..=MAX_STEPS {
             let request = Request {
@@ -176,7 +183,7 @@ impl Client {
             let mut outcomes = Vec::new();
             for (index, call) in reply.calls.iter().enumerate() {
                 outcomes.push(if index < MAX_CALLS {
-                    use_tool(question, call, &limits, &mut queries, on_event).await?
+                    use_tool(question, call, &limits, &mut results, on_event).await?
                 } else {
                     tools::outcome(call, Err("Too many calls at once. Repeat it.".into()))
                 });
@@ -212,7 +219,8 @@ async fn use_tool(
     question: &Question<'_>,
     call: &Call,
     limits: &Limits<'_>,
-    queries: &mut usize,
+    // The columns of each query, or `None` if it failed.
+    results: &mut Vec<Option<Vec<Column>>>,
     on_event: OnEvent<'_>,
 ) -> Result<Outcome> {
     let driver = question.driver;
@@ -228,8 +236,8 @@ async fn use_tool(
             Ok(tools::describe(driver, &tables, question.descriptions, &context).await?)
         }
         Ok(Action::Query { sql }) => {
-            let query = *queries;
-            *queries += 1;
+            let query = results.len();
+            results.push(None);
             context.timeout = context.timeout.min(question.query_timeout);
             on_event(ChatEvent::Query {
                 query,
@@ -237,7 +245,8 @@ async fn use_tool(
             })?;
             match tools::query(driver, &sql, &context).await {
                 Ok(page) => {
-                    let told = tools::result(&page);
+                    let told = tools::result(query, &page);
+                    results[query] = Some(page.columns.clone());
                     on_event(ChatEvent::Result { query, page })?;
                     Ok(told)
                 }
@@ -251,6 +260,23 @@ async fn use_tool(
                 }
             }
         }
+        Ok(Action::Show { result, view }) => match results.get(result) {
+            Some(Some(columns)) => match tools::check(&view, columns) {
+                Ok(()) => {
+                    on_event(ChatEvent::View {
+                        query: result,
+                        view,
+                    })?;
+                    Ok(json!({ "shown": true }))
+                }
+                Err(message) => Err(message),
+            },
+            _ => Err(
+                "There is no such result in this answer. Run the query first, also if it ran in \
+                 an earlier one."
+                    .into(),
+            ),
+        },
     };
     Ok(tools::outcome(call, told))
 }
@@ -323,6 +349,11 @@ async fn instructions(driver: &dyn SqlDriver, context: &ExecutionContext) -> Res
          - The user sees the rows of each query as a table next to your answer. You never see \
          them: you only learn whether the query worked and its columns. Never make up results \
          or say what they show. Explain what the query calculates and how to read it.\n\
+         - If the user asks for a chart, or one shows the answer better, call show_chart after \
+         the query. Call show_table to give a table a title and readable headers. Never draw \
+         tables or charts in your text.\n\
+         - A chart needs few points: group the data and order it in the query. If the chart does \
+         not fit the rows, dbee shows the table and tells the user why, not you.\n\
          - Prefer queries that already answer the question, with totals, order and a limit, and \
          clear column names.\n\
          - If a query fails, correct it and try again. If the reason can be a value you cannot \
@@ -351,8 +382,8 @@ mod tests {
     use std::{path::PathBuf, time::Duration};
 
     use dbee_core::{
-        AiProvider, ConnectionParams, Description, Error, ExecutionContext, PageRequest, Result,
-        SqlDriver, TableRef, TlsMode, Value,
+        AiProvider, ChartKind, ConnectionParams, Description, Error, ExecutionContext, PageRequest,
+        Result, ResultView, SqlDriver, TableRef, TlsMode, Value, ViewColumn,
     };
     use dbee_mysql::MysqlConnector;
     use dbee_postgres::PostgresConnector;
@@ -581,6 +612,69 @@ mod tests {
                 assert!(last.contains(told), "{provider:?} {told}: {last}");
             }
             assert_eq!(last.matches("signed").count(), 6, "{provider:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_view_is_shown_once_its_columns_are_right() {
+        let (_file, driver) = database("views").await;
+        let show = |result: usize, series: &str| {
+            json!({
+                "result": result,
+                "kind": "bar",
+                "title": "Users",
+                "x": { "name": "name", "header": "Name" },
+                "series": [{ "name": series, "header": null }],
+                "split": null,
+            })
+            .to_string()
+        };
+        for provider in AiProvider::ALL {
+            let chart = |result, series| call(provider, "show_chart", &show(result, series));
+            let (client, received) = serve(vec![
+                chart(0, "total"),
+                call(provider, "run_query", r#"{"sql":"SELECT nam FROM users"}"#),
+                chart(0, "total"),
+                call(
+                    provider,
+                    "run_query",
+                    r#"{"sql":"SELECT name, count(*) AS total FROM main.users GROUP BY 1"}"#,
+                ),
+                chart(1, "amount"),
+                chart(1, "total"),
+                say(provider, "Done."),
+            ])
+            .await;
+            let context = ExecutionContext::default();
+            let (end, events) = ask(&client, provider, &driver, &[user("Draw")], &context).await;
+            assert_eq!(end, Ok(ChatEnd::Finished), "{provider:?}");
+            let views: Vec<_> = events
+                .iter()
+                .filter_map(|event| match event {
+                    ChatEvent::View { query, view } => Some((*query, view)),
+                    _ => None,
+                })
+                .collect();
+            let column = |name: &str, header: Option<&str>| ViewColumn {
+                name: name.into(),
+                header: header.map(Into::into),
+            };
+            let expected = ResultView::Chart {
+                title: Some("Users".into()),
+                kind: ChartKind::Bar,
+                x: column("name", Some("Name")),
+                series: vec![column("total", None)],
+                split: None,
+            };
+            assert_eq!(views, [(1, &expected)]);
+            let requests = received.await.unwrap();
+            let last = &requests[6];
+            assert!(!last.contains("secret"), "{last}");
+            // Before any query, and for the one that failed.
+            assert_eq!(last.matches("There is no such result").count(), 2);
+            for told in [r#"\"result\":1"#, "no column", r#"\"shown\":true"#] {
+                assert!(last.contains(told), "{provider:?} {told}: {last}");
+            }
         }
     }
 

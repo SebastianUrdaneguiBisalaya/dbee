@@ -4,8 +4,9 @@
 //! a database is written here, and nothing here writes a row.
 
 use dbee_core::{
-    ColumnInfo, Description, DescriptionChange, Error, ExecutionContext, PageRequest, Result,
-    ResultPage, SqlDialect, SqlDriver, TableKind, TableRef, TableStructure, TableSummary, run_read,
+    ChartKind, Column, ColumnInfo, Description, DescriptionChange, Error, ExecutionContext,
+    PageRequest, Result, ResultPage, ResultView, SqlDialect, SqlDriver, TableKind, TableRef,
+    TableStructure, TableSummary, ViewColumn, run_read,
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -18,6 +19,9 @@ pub(crate) const RUN_QUERY: &str = "run_query";
 const MAX_LISTED: usize = 500;
 const MAX_DESCRIBED: usize = 20;
 const MAX_COLUMNS: usize = 300;
+// As many as there are colors that can be told apart.
+const MAX_SERIES: usize = 8;
+const MAX_LABEL_CHARS: usize = 200;
 const MAX_COMMENT_CHARS: usize = DescriptionChange::MAX_CHARS;
 
 /// A tool as it is offered to the model.
@@ -28,7 +32,7 @@ pub(crate) struct Tool {
     pub(crate) parameters: Value,
 }
 
-pub(crate) fn all() -> [Tool; 3] {
+pub(crate) fn all() -> [Tool; 5] {
     let object = |properties: Value, required: &[&str]| {
         json!({
             "type": "object",
@@ -47,6 +51,35 @@ pub(crate) fn all() -> [Tool; 3] {
         }),
         &["schema", "name"],
     );
+    let column = |description: &str| {
+        let mut column = object(
+            json!({
+                "name": {
+                    "type": "string",
+                    "description": "Name of the column as run_query returned it",
+                },
+                "header": {
+                    "type": ["string", "null"],
+                    "description": "Readable name to show, in the language of the user",
+                },
+            }),
+            &["name", "header"],
+        );
+        column["description"] = description.into();
+        column
+    };
+    let result = json!({
+        "type": "integer",
+        "description": "The result number that run_query returned in this answer",
+    });
+    let title = json!({
+        "type": ["string", "null"],
+        "description": "Short title, in the language of the user",
+    });
+    let mut split = column(
+        "Column whose values name the series, when the numbers are in one column. Null otherwise.",
+    );
+    split["type"] = json!(["object", "null"]);
     [
         Tool {
             name: "list_tables",
@@ -73,10 +106,52 @@ pub(crate) fn all() -> [Tool; 3] {
         Tool {
             name: RUN_QUERY,
             description: "Runs one SQL statement that only reads and shows its rows to the user. \
-                          Returns whether it worked and the columns of the result, never its rows.",
+                          Returns whether it worked, the number of the result and its columns, \
+                          never its rows.",
             parameters: object(
                 json!({ "sql": { "type": "string", "description": "A single SQL statement" } }),
                 &["sql"],
+            ),
+        },
+        Tool {
+            name: "show_table",
+            description: "Shows a result to the user as a table with a title, only some columns \
+                          and readable headers.",
+            parameters: object(
+                json!({
+                    "result": result,
+                    "title": title,
+                    "columns": {
+                        "type": "array",
+                        "items": column("A column to show"),
+                        "description": "The columns to show, in order",
+                    },
+                }),
+                &["result", "title", "columns"],
+            ),
+        },
+        Tool {
+            name: "show_chart",
+            description: "Shows a result to the user as a chart. The user can also see its table. \
+                          Use bar to compare categories, line or area to follow a value over \
+                          time, and pie for the few parts of a whole.",
+            parameters: object(
+                json!({
+                    "result": result,
+                    "kind": { "type": "string", "enum": ["bar", "line", "area", "pie"] },
+                    "title": title,
+                    "x": column(
+                        "Column of the categories or moments, or of the names of the slices",
+                    ),
+                    "series": {
+                        "type": "array",
+                        "items": column("A column with numbers"),
+                        "description": "One series for each column, all in the same unit. A pie \
+                                        and a chart with split take only one.",
+                    },
+                    "split": split,
+                }),
+                &["result", "kind", "title", "x", "series", "split"],
             ),
         },
     ]
@@ -100,11 +175,31 @@ struct RunQuery {
     sql: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShowTable {
+    result: usize,
+    title: Option<String>,
+    columns: Vec<ViewColumn>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShowChart {
+    result: usize,
+    kind: ChartKind,
+    title: Option<String>,
+    x: ViewColumn,
+    series: Vec<ViewColumn>,
+    split: Option<ViewColumn>,
+}
+
 /// A valid use of a tool.
 pub(crate) enum Action {
     List { search: Option<String> },
     Describe { tables: Vec<TableRef> },
     Query { sql: String },
+    Show { result: usize, view: ResultView },
 }
 
 impl Action {
@@ -125,6 +220,34 @@ impl Action {
                     return Err("The statement is empty.".into());
                 }
                 Ok(Self::Query { sql })
+            }
+            "show_table" => read(call).map(
+                |ShowTable {
+                     result,
+                     title,
+                     columns,
+                 }| Self::Show {
+                    result,
+                    view: ResultView::Table { title, columns },
+                },
+            ),
+            "show_chart" => {
+                let ShowChart {
+                    result,
+                    kind,
+                    title,
+                    x,
+                    series,
+                    split,
+                } = read(call)?;
+                let view = ResultView::Chart {
+                    title,
+                    kind,
+                    x,
+                    series,
+                    split,
+                };
+                Ok(Self::Show { result, view })
             }
             _ => Err("There is no such tool.".into()),
         }
@@ -283,14 +406,81 @@ pub(crate) async fn query(
     run_read(driver, sql, PageRequest::default(), context).await
 }
 
-/// What the model learns of a result: its columns and nothing else.
-pub(crate) fn result(page: &ResultPage) -> Value {
+/// Checks a view against the columns of its result, or tells the model what is
+/// wrong. Whether the values fit a chart is not told, since that is about rows.
+pub(crate) fn check(view: &ResultView, columns: &[Column]) -> std::result::Result<(), String> {
+    let (title, used): (_, Vec<&ViewColumn>) = match view {
+        ResultView::Table { title, columns } => {
+            if columns.is_empty() || columns.len() > MAX_COLUMNS {
+                return Err(format!("Choose 1 to {MAX_COLUMNS} columns."));
+            }
+            (title, columns.iter().collect())
+        }
+        ResultView::Chart {
+            title,
+            kind,
+            x,
+            series,
+            split,
+        } => {
+            if series.is_empty() || series.len() > MAX_SERIES {
+                return Err(format!("A chart takes 1 to {MAX_SERIES} series."));
+            }
+            if *kind == ChartKind::Pie && (series.len() > 1 || split.is_some()) {
+                return Err("A pie takes one series and no split.".into());
+            }
+            if split.is_some() && series.len() > 1 {
+                return Err("A chart with split takes one series.".into());
+            }
+            (
+                title,
+                std::iter::once(x).chain(series).chain(split).collect(),
+            )
+        }
+    };
+    let labels = used.iter().filter_map(|column| column.header.as_ref());
+    if labels
+        .chain(title)
+        .any(|label| label.chars().count() > MAX_LABEL_CHARS)
+    {
+        return Err(format!(
+            "Titles and headers take up to {MAX_LABEL_CHARS} characters."
+        ));
+    }
+    for (index, ViewColumn { name, .. }) in used.iter().enumerate() {
+        match columns.iter().filter(|column| column.name == *name).count() {
+            0 => {
+                let known: Vec<_> = columns.iter().map(|column| &column.name).collect();
+                return Err(format!(
+                    "The result has no column {}. Its columns are: {}.",
+                    json!(name),
+                    json!(known)
+                ));
+            }
+            1 => {}
+            _ => {
+                return Err(format!(
+                    "The result has several columns named {}. Run the query again with an alias \
+                     for each one.",
+                    json!(name)
+                ));
+            }
+        }
+        if used[..index].iter().any(|other| other.name == *name) {
+            return Err(format!("The column {} is used twice.", json!(name)));
+        }
+    }
+    Ok(())
+}
+
+/// What the model learns of a result: its number, to show it, and its columns.
+pub(crate) fn result(number: usize, page: &ResultPage) -> Value {
     let columns: Vec<_> = page
         .columns
         .iter()
         .map(|column| json!({ "name": column.name, "type": type_name(&column.type_name) }))
         .collect();
-    json!({ "worked": true, "columns": columns })
+    json!({ "worked": true, "result": number, "columns": columns })
 }
 
 /// What the model learns of a failed query, or `None` for a failure that is not
@@ -398,9 +588,10 @@ fn sqlite_failure(message: &str) -> Option<(&'static str, bool)> {
 
 #[cfg(test)]
 mod tests {
-    use dbee_core::{Error, SqlDialect};
+    use dbee_core::{Column, Error, ResultView, SqlDialect};
+    use serde_json::{Value, json};
 
-    use super::{Action, query_failure, type_name};
+    use super::{Action, check, query_failure, type_name};
     use crate::wire::Call;
 
     fn parse(name: &str, arguments: &str) -> std::result::Result<Action, String> {
@@ -428,9 +619,80 @@ mod tests {
             ("describe_tables", r#"{"tables":["t"]}"#),
             ("describe_tables", r#"{"tables":[]}"#),
             ("describe_tables", &many),
+            ("show_table", r#"{"result":-1,"title":null,"columns":[]}"#),
+            ("show_table", r#"{"result":0,"title":null}"#),
+            (
+                "show_chart",
+                r#"{"result":0,"kind":"radar","title":null,"x":{"name":"a"},"series":[]}"#,
+            ),
             ("drop_table", "{}"),
         ] {
             assert!(parse(name, arguments).is_err(), "{name} {arguments}");
+        }
+    }
+
+    #[test]
+    fn views_have_to_fit_the_columns_of_the_result() {
+        let columns = ["month", "area", "total", "cost", "same", "same"].map(|name| Column {
+            name: name.into(),
+            type_name: String::new(),
+        });
+        let checked = |view: Value| {
+            let view: ResultView = serde_json::from_value(view).unwrap();
+            check(&view, &columns)
+        };
+        let named = |names: &[&str]| -> Vec<_> {
+            let column = |name: &&str| json!({ "name": name, "header": null });
+            names.iter().map(column).collect()
+        };
+        let table =
+            |names: &[&str]| json!({ "type": "table", "title": "Sales", "columns": named(names) });
+        let chart = |kind: &str, x: &str, series: &[&str], split: Option<&str>| {
+            json!({
+                "type": "chart",
+                "title": null,
+                "kind": kind,
+                "x": named(&[x])[0],
+                "series": named(series),
+                "split": split.map(|name| named(&[name])[0].clone()),
+            })
+        };
+        for view in [
+            table(&["total", "month"]),
+            chart("bar", "month", &["total"], None),
+            chart("line", "month", &["total", "cost"], None),
+            chart("area", "month", &["total"], Some("area")),
+            chart("pie", "area", &["total"], None),
+        ] {
+            assert_eq!(checked(view.clone()), Ok(()), "{view}");
+        }
+        let long = "x".repeat(201);
+        let many = vec!["total"; 9];
+        for (view, reason) in [
+            (table(&[]), "Choose 1 to"),
+            (table(&["month", "secret"]), "no column \"secret\""),
+            // Names are compared as they are.
+            (table(&["Month"]), "\"month\",\"area\""),
+            (table(&["same"]), "several columns"),
+            (table(&["month", "month"]), "used twice"),
+            (
+                json!({ "type": "table", "title": long, "columns": named(&["month"]) }),
+                "up to 200",
+            ),
+            (chart("bar", "month", &[], None), "1 to 8 series"),
+            (chart("bar", "month", &many, None), "1 to 8 series"),
+            (chart("bar", "other", &["total"], None), "no column"),
+            (chart("bar", "month", &["month"], None), "used twice"),
+            (chart("line", "month", &["total"], Some("no")), "no column"),
+            (
+                chart("line", "month", &["total", "cost"], Some("area")),
+                "takes one series",
+            ),
+            (chart("pie", "area", &["total", "cost"], None), "A pie"),
+            (chart("pie", "month", &["total"], Some("area")), "A pie"),
+        ] {
+            let told = checked(view.clone()).unwrap_err();
+            assert!(told.contains(reason), "{view}: {told}");
         }
     }
 

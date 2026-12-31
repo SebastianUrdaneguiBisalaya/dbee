@@ -31,7 +31,9 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-hook-form": "catalog:",
+    "react-is": "catalog:",
     "react-markdown": "catalog:",
+    "recharts": "catalog:",
     "remark-gfm": "catalog:",
     "zustand": "catalog:"
   },

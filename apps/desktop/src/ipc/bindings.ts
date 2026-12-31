@@ -1097,6 +1097,48 @@ configured: Array<AiProvider>,
  */
 choice: AiChoice | null, };
 
+export type ViewColumn = { 
+/**
+ * Its name in the result.
+ */
+name: string, 
+/**
+ * What to show instead of the name.
+ */
+header: string | null, };
+
+export type ChartKind = "bar" | "line" | "area" | "pie";
+
+export type ResultView = { "type": "table", 
+/**
+ * What the table is about.
+ */
+title: string | null, 
+/**
+ * The columns to show.
+ */
+columns: Array<ViewColumn>, } | { "type": "chart", 
+/**
+ * What the chart is about.
+ */
+title: string | null, 
+/**
+ * Its shape.
+ */
+kind: ChartKind, 
+/**
+ * The categories or moments, the names of the slices in a pie.
+ */
+x: ViewColumn, 
+/**
+ * The columns with the numbers, one series each.
+ */
+series: Array<ViewColumn>, 
+/**
+ * Splits the only series into one for each value of this column.
+ */
+split: ViewColumn | null, };
+
 export type AnswerPart = { "type": "text", 
 /**
  * The text.
@@ -1109,7 +1151,11 @@ sql: string,
 /**
  * Whether the database accepted it.
  */
-worked: boolean, };
+worked: boolean, 
+/**
+ * How its rows are shown, or `None` for a plain table.
+ */
+view: ResultView | null, };
 
 export type AnswerEnd = "finished" | "length" | "refused" | "steps" | "cancelled" | "failed";
 
@@ -1169,4 +1215,4 @@ updatedAt: number, };
 
 export type ChatEnd = "finished" | "length" | "refused" | "steps";
 
-export type AiEvent = { "type": "started", conversation: Conversation, } | { "type": "text", text: string, } | { "type": "schema", tables: Array<TableRef>, } | { "type": "query", query: number, sql: string, } | { "type": "result", query: number, result: ResultEvent, } | { "type": "failed", query: number, error: Error, } | { "type": "done", end: ChatEnd, };
+export type AiEvent = { "type": "started", conversation: Conversation, } | { "type": "text", text: string, } | { "type": "schema", tables: Array<TableRef>, } | { "type": "query", query: number, sql: string, } | { "type": "result", query: number, result: ResultEvent, } | { "type": "view", query: number, view: ResultView, } | { "type": "failed", query: number, error: Error, } | { "type": "done", end: ChatEnd, };
