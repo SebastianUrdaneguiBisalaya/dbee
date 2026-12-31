@@ -271,6 +271,7 @@ mod tests {
 
     fn structure() -> TableStructure {
         TableStructure {
+            comment: None,
             columns: ["id", "name"]
                 .map(|name| ColumnInfo {
                     name: name.into(),
@@ -278,6 +279,7 @@ mod tests {
                     nullable: false,
                     default: None,
                     primary_key_position: (name == "id").then_some(1),
+                    comment: None,
                 })
                 .into(),
             indexes: Vec::new(),

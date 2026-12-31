@@ -751,6 +751,12 @@ impl SqlDriver for PostgresDriver {
         })
     }
 
+    async fn database_comment(&self, context: &ExecutionContext) -> Result<Option<String>> {
+        let client = self.client(context).await?;
+        self.supervise(&client, context, schema::database_comment(open(&client)?))
+            .await
+    }
+
     async fn referencing_keys(
         &self,
         table: &TableRef,
@@ -1133,6 +1139,76 @@ mod tests {
 
         let missing = driver.describe_table(&table("nope"), &context).await;
         assert!(matches!(missing, Err(Error::InvalidInput { .. })));
+        driver.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn reads_the_comments_of_the_user() {
+        let context = ExecutionContext::default();
+        let driver = connect(TlsMode::Prefer, "dbee").await.unwrap();
+        let run = async |driver: &PostgresDriver, sql: &str| {
+            let client = driver.client.lock().await;
+            client.as_ref().unwrap().batch_execute(sql).await.unwrap();
+        };
+        // A database of its own, so that no other test sees its comment.
+        run(&driver, "DROP DATABASE IF EXISTS dbee_comments").await;
+        run(&driver, "CREATE DATABASE dbee_comments").await;
+        let params = ConnectionParams::Postgres {
+            host: "localhost".into(),
+            port: 55432,
+            database: "dbee_comments".into(),
+            user: "postgres".into(),
+            tls: TlsMode::Prefer,
+            root_certificate: None,
+        };
+        let commented = PostgresConnector::new(&params, Some(&"dbee".into()), false)
+            .unwrap()
+            .connect(&context)
+            .await
+            .unwrap();
+        assert_eq!(commented.database_comment(&context).await, Ok(None));
+        run(
+            &commented,
+            r#"COMMENT ON DATABASE dbee_comments IS 'The shop';
+            CREATE TABLE users (gone int, id int, active boolean, plain int);
+            ALTER TABLE users DROP COLUMN gone;
+            COMMENT ON TABLE users IS E'It\'s "quoted"\nin two lines';
+            COMMENT ON COLUMN users.active IS 'False once the account is closed';
+            COMMENT ON COLUMN users.plain IS '';
+            CREATE VIEW names AS SELECT id FROM users;
+            COMMENT ON VIEW names IS 'A view';
+            COMMENT ON COLUMN names.id IS 'Of the user';
+            CREATE TABLE bare (id int);"#,
+        )
+        .await;
+        let read = async |name: &str| {
+            let table = TableRef {
+                schema: None,
+                name: name.into(),
+            };
+            let found = commented.describe_table(&table, &context).await.unwrap();
+            let columns: Vec<_> = found.columns.into_iter().map(|c| c.comment).collect();
+            (found.comment, columns)
+        };
+        let some = |text: &str| Some(text.to_owned());
+        let database = commented.database_comment(&context).await;
+        assert_eq!(database, Ok(some("The shop")));
+        let active = some("False once the account is closed");
+        assert_eq!(
+            read("users").await,
+            (
+                some("It's \"quoted\"\nin two lines"),
+                vec![None, active, None]
+            )
+        );
+        assert_eq!(
+            read("names").await,
+            (some("A view"), vec![some("Of the user")])
+        );
+        assert_eq!(read("bare").await, (None, vec![None]));
+        commented.close().await.unwrap();
+        run(&driver, "DROP DATABASE dbee_comments WITH (FORCE)").await;
         driver.close().await.unwrap();
     }
 

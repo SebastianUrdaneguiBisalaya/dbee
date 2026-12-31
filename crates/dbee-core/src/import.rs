@@ -320,8 +320,10 @@ mod tests {
             nullable: true,
             default: None,
             primary_key_position: None,
+            comment: None,
         };
         let structure = TableStructure {
+            comment: None,
             columns: vec![column("a", "varbinary(8)"), column("b", "varchar(8)")],
             indexes: Vec::new(),
             foreign_keys: Vec::new(),

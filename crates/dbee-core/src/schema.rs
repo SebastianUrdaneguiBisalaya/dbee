@@ -45,6 +45,8 @@ pub struct ColumnInfo {
     pub default: Option<String>,
     /// Position within the primary key, starting at 1.
     pub primary_key_position: Option<u32>,
+    /// What the user wrote about it in the database, never empty.
+    pub comment: Option<String>,
 }
 
 /// A table index.
@@ -94,6 +96,8 @@ pub struct ReferencingKey {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct TableStructure {
+    /// What the user wrote about the table in the database, never empty.
+    pub comment: Option<String>,
     /// Columns in table order.
     pub columns: Vec<ColumnInfo>,
     /// Indexes.

@@ -184,6 +184,16 @@ pub trait SqlDriver: Driver {
         context: &ExecutionContext,
     ) -> Result<TableStructure>;
 
+    /// Reads what the user wrote about the database in use. `None` if there is
+    /// nothing, or the database cannot hold it, as in MySQL and SQLite.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the catalog cannot be read within `context`.
+    async fn database_comment(&self, _context: &ExecutionContext) -> Result<Option<String>> {
+        Ok(None)
+    }
+
     /// Lists the foreign keys that point at a table. Apart from
     /// [`SqlDriver::describe_table`], because reading rows does not need them.
     ///

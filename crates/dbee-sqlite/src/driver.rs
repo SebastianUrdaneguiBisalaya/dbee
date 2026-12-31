@@ -428,6 +428,8 @@ mod tests {
             .collect();
         assert_eq!(keys, [("a", Some(2)), ("b", Some(1)), ("author_id", None)]);
         assert_eq!(odd.columns[1].default.as_deref(), Some("'x'"));
+        assert_eq!((&odd.comment, &odd.columns[0].comment), (&None, &None));
+        assert_eq!(driver.database_comment(&context).await, Ok(None));
         let index = odd
             .indexes
             .iter()
