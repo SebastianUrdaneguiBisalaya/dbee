@@ -137,7 +137,11 @@ export function StructurePanel({ tab }: { tab: Tab }) {
   return (
     <section aria-label={t.title} className="flex max-h-[45%] min-h-0 flex-col border-t">
       <h2 className="px-3 pt-2 text-sm font-medium">{t.title}</h2>
-      <p className="truncate px-3 pb-1 text-xs text-muted-foreground" title={fullName(table)}>
+      {/* `truncate` hides overflow, so without `shrink-0` a tall summary squashes the name. */}
+      <p
+        className="shrink-0 truncate px-3 pb-1 text-xs text-muted-foreground"
+        title={fullName(table)}
+      >
         {table.name}
       </p>
       <div className="min-h-0 overflow-auto pb-2">
