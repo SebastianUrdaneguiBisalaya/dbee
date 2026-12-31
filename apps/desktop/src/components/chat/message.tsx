@@ -32,7 +32,7 @@ function AnswerView({
 }) {
   const retry = useChat((state) => state.retry);
   const c = useMessages().chat;
-  const { key, parts, end, error, activity } = answer;
+  const { key, parts, saved, end, error, activity } = answer;
   const note = writing || end === "finished" ? null : (error ?? c.ends[end ?? "interrupted"]);
 
   return (
@@ -57,6 +57,7 @@ function AnswerView({
             message={key}
             index={index}
             part={part}
+            saved={saved !== null}
             dialect={dialect}
           />
         ),

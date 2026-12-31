@@ -62,4 +62,4 @@ pub use statement::{Destructive, DestructiveStatement};
 pub use tokio_util::sync::CancellationToken;
 pub use transport::{Dialer, Transport};
 pub use value::Value;
-pub use view::{ChartKind, ResultView, ViewColumn};
+pub use view::{ChartKind, ChartTheme, ResultView, ViewColumn};

@@ -1107,7 +1107,9 @@ name: string,
  */
 header: string | null, };
 
-export type ChartKind = "bar" | "line" | "area" | "pie";
+export type ChartKind = "bar" | "groupedBar" | "stackedBar" | "line" | "area" | "rangeArea" | "pie" | "donut" | "scatter" | "heatmap" | "calendar" | "histogram" | "boxPlot" | "waterfall" | "radar" | "pyramid" | "candlestick";
+
+export type ChartTheme = "dbee" | "economist" | "nyt" | "bbc" | "nature" | "mckinsey" | "datawrapper" | "powerbi" | "powerbiLight" | "apple" | "material" | "swiss" | "deStijl" | "pop" | "cartoon";
 
 export type ResultView = { "type": "table", 
 /**
@@ -1123,21 +1125,27 @@ columns: Array<ViewColumn>, } | { "type": "chart",
  */
 title: string | null, 
 /**
- * Its shape.
+ * Its type.
  */
 kind: ChartKind, 
 /**
- * The categories or moments, the names of the slices in a pie.
+ * The categories, moments or names of the slices. The numbers in a
+ * histogram.
  */
 x: ViewColumn, 
 /**
- * The columns with the numbers, one series each.
+ * The columns with the numbers, one series each. Low and high in a range
+ * area; open, high, low and close in a candlestick.
  */
 series: Array<ViewColumn>, 
 /**
  * Splits the only series into one for each value of this column.
  */
-split: ViewColumn | null, };
+split: ViewColumn | null, 
+/**
+ * Its look, or `None` for the one of dbee.
+ */
+theme: ChartTheme | null, };
 
 export type AnswerPart = { "type": "text", 
 /**
@@ -1215,4 +1223,4 @@ updatedAt: number, };
 
 export type ChatEnd = "finished" | "length" | "refused" | "steps";
 
-export type AiEvent = { "type": "started", conversation: Conversation, } | { "type": "text", text: string, } | { "type": "schema", tables: Array<TableRef>, } | { "type": "query", query: number, sql: string, } | { "type": "result", query: number, result: ResultEvent, } | { "type": "view", query: number, view: ResultView, } | { "type": "failed", query: number, error: Error, } | { "type": "done", end: ChatEnd, };
+export type AiEvent = { "type": "started", conversation: Conversation, answer: number, } | { "type": "text", text: string, } | { "type": "schema", tables: Array<TableRef>, } | { "type": "query", query: number, sql: string, } | { "type": "result", query: number, result: ResultEvent, } | { "type": "view", query: number, view: ResultView, } | { "type": "failed", query: number, error: Error, } | { "type": "done", end: ChatEnd, };

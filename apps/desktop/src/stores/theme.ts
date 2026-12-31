@@ -7,26 +7,35 @@ export type Theme = "light" | "dark";
 
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 
-/** `theme` is null until the user picks one, and then the system's is followed. */
-export const useTheme = create<{ theme: Theme | null; toggle: () => void }>()(
+type State = {
+  /** Null until the user picks one, and then the system's is followed. */
+  theme: Theme | null;
+  systemDark: boolean;
+  toggle: () => void;
+};
+
+export const useTheme = create<State>()(
   persist(
     (set, get) => ({
       theme: null,
-      toggle: () => set({ theme: resolve(get().theme) === "dark" ? "light" : "dark" }),
+      systemDark: systemDark.matches,
+      toggle: () => set({ theme: isDark(get()) ? "light" : "dark" }),
     }),
-    { name: "dbee-theme" },
+    { name: "dbee-theme", partialize: ({ theme }) => ({ theme }) },
   ),
 );
 
-const resolve = (theme: Theme | null): Theme => theme ?? (systemDark.matches ? "dark" : "light");
+/** Whether the app is shown dark. */
+export const isDark = (state: State) =>
+  state.theme === null ? state.systemDark : state.theme === "dark";
 
 const apply = () => {
-  const { theme } = useTheme.getState();
-  document.documentElement.classList.toggle("dark", resolve(theme) === "dark");
+  const state = useTheme.getState();
+  document.documentElement.classList.toggle("dark", isDark(state));
   // The native title bar follows; failing to do so is only cosmetic.
-  setWindowTheme(theme).catch(console.warn);
+  setWindowTheme(state.theme).catch(console.warn);
 };
 
 useTheme.subscribe(apply);
-systemDark.addEventListener("change", apply);
+systemDark.addEventListener("change", ({ matches }) => useTheme.setState({ systemDark: matches }));
 apply();

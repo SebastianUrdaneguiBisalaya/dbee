@@ -78,6 +78,7 @@ const COMMANDS: &[&str] = &[
     "list_conversations",
     "list_messages",
     "rename_conversation",
+    "set_chart_theme",
     "delete_conversation",
     "clear_conversations",
 ];

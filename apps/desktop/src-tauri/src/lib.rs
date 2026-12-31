@@ -118,6 +118,7 @@ pub fn run() -> tauri::Result<()> {
             conversations::list_conversations,
             conversations::list_messages,
             conversations::rename_conversation,
+            conversations::set_chart_theme,
             conversations::delete_conversation,
             conversations::clear_conversations,
             updater::check_update,

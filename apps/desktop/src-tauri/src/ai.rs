@@ -119,9 +119,11 @@ async fn saved_key(state: &AppState, provider: AiProvider) -> Result<SecretStrin
     rename_all_fields = "camelCase"
 )]
 pub(crate) enum AiEvent {
-    /// The question was saved in this conversation, which may be a new one.
+    /// The question was saved in this conversation, which may be a new one,
+    /// and the answer will be the message `answer`.
     Started {
         conversation: Conversation,
+        answer: i64,
     },
     /// More text of the answer.
     Text {
@@ -232,7 +234,10 @@ pub(crate) async fn ask_ai(
             ChatEvent::Failed { query, error } => send(AiEvent::Failed { query, error }),
         }
     };
-    let outcome = match send(AiEvent::Started { conversation }) {
+    let outcome = match send(AiEvent::Started {
+        conversation,
+        answer,
+    }) {
         Ok(()) => {
             client
                 .answer(&question, &running.context, &mut on_event)

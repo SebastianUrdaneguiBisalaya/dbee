@@ -4,9 +4,9 @@
 //! a database is written here, and nothing here writes a row.
 
 use dbee_core::{
-    ChartKind, Column, ColumnInfo, Description, DescriptionChange, Error, ExecutionContext,
-    PageRequest, Result, ResultPage, ResultView, SqlDialect, SqlDriver, TableKind, TableRef,
-    TableStructure, TableSummary, ViewColumn, run_read,
+    ChartKind, ChartTheme, Column, ColumnInfo, Description, DescriptionChange, Error,
+    ExecutionContext, PageRequest, Result, ResultPage, ResultView, SqlDialect, SqlDriver,
+    TableKind, TableRef, TableStructure, TableSummary, ViewColumn, run_read,
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -23,6 +23,21 @@ const MAX_COLUMNS: usize = 300;
 const MAX_SERIES: usize = 8;
 const MAX_LABEL_CHARS: usize = 200;
 const MAX_COMMENT_CHARS: usize = DescriptionChange::MAX_CHARS;
+
+const KINDS: &str = "\
+    What each kind takes:\n\
+    - bar: one series. waterfall: one series with the changes, in order.\n\
+    - pie, donut: one series, for up to 8 parts of a whole.\n\
+    - groupedBar, stackedBar, line, area, radar: up to 8 series, or one series and split. \
+    Several areas are stacked. Each axis of a radar has its own scale.\n\
+    - rangeArea: two series, low and high.\n\
+    - scatter: a number or date in x and one series, optionally with split.\n\
+    - heatmap: one series for the color and split for the rows.\n\
+    - calendar: a day in x and one series.\n\
+    - histogram: the numbers in x and no series, one row for each value.\n\
+    - boxPlot: one series, with one row for each value and not grouped.\n\
+    - pyramid: two series, or one series and split with two values.\n\
+    - candlestick: a date in x and four series, open, high, low and close.";
 
 /// A tool as it is offered to the model.
 pub(crate) struct Tool {
@@ -132,26 +147,43 @@ pub(crate) fn all() -> [Tool; 5] {
         },
         Tool {
             name: "show_chart",
-            description: "Shows a result to the user as a chart. The user can also see its table. \
-                          Use bar to compare categories, line or area to follow a value over \
-                          time, and pie for the few parts of a whole.",
+            description: "Shows a result to the user as a chart. The user can also see its table \
+                          and change the theme. Choose the kind that answers the question best.",
             parameters: object(
                 json!({
                     "result": result,
-                    "kind": { "type": "string", "enum": ["bar", "line", "area", "pie"] },
+                    "kind": {
+                        "type": "string",
+                        "enum": [
+                            "bar", "groupedBar", "stackedBar", "line", "area", "rangeArea", "pie",
+                            "donut", "scatter", "heatmap", "calendar", "histogram", "boxPlot",
+                            "waterfall", "radar", "pyramid", "candlestick",
+                        ],
+                        "description": KINDS,
+                    },
+                    "theme": {
+                        "type": ["string", "null"],
+                        "enum": [
+                            "dbee", "economist", "nyt", "bbc", "nature", "mckinsey", "datawrapper",
+                            "powerbi", "powerbiLight", "apple", "material", "swiss", "deStijl",
+                            "pop", "cartoon", null,
+                        ],
+                        "description": "The look. Null unless the user asks for one.",
+                    },
                     "title": title,
                     "x": column(
-                        "Column of the categories or moments, or of the names of the slices",
+                        "Column of the categories, moments or names of the slices, or of the numbers \
+                         of a histogram",
                     ),
                     "series": {
                         "type": "array",
                         "items": column("A column with numbers"),
-                        "description": "One series for each column, all in the same unit. A pie \
-                                        and a chart with split take only one.",
+                        "description": "One series for each column, all in the same unit. How \
+                                        many depends on the kind.",
                     },
                     "split": split,
                 }),
-                &["result", "kind", "title", "x", "series", "split"],
+                &["result", "kind", "theme", "title", "x", "series", "split"],
             ),
         },
     ]
@@ -192,6 +224,7 @@ struct ShowChart {
     x: ViewColumn,
     series: Vec<ViewColumn>,
     split: Option<ViewColumn>,
+    theme: Option<ChartTheme>,
 }
 
 /// A valid use of a tool.
@@ -239,6 +272,7 @@ impl Action {
                     x,
                     series,
                     split,
+                    theme,
                 } = read(call)?;
                 let view = ResultView::Chart {
                     title,
@@ -246,6 +280,7 @@ impl Action {
                     x,
                     series,
                     split,
+                    theme,
                 };
                 Ok(Self::Show { result, view })
             }
@@ -406,6 +441,34 @@ pub(crate) async fn query(
     run_read(driver, sql, PageRequest::default(), context).await
 }
 
+fn takes(kind: ChartKind, series: usize, split: bool) -> bool {
+    match kind {
+        ChartKind::Bar
+        | ChartKind::Pie
+        | ChartKind::Donut
+        | ChartKind::Calendar
+        | ChartKind::BoxPlot
+        | ChartKind::Waterfall => series == 1 && !split,
+        ChartKind::GroupedBar
+        | ChartKind::StackedBar
+        | ChartKind::Line
+        | ChartKind::Area
+        | ChartKind::Radar => {
+            if split {
+                series == 1
+            } else {
+                (1..=MAX_SERIES).contains(&series)
+            }
+        }
+        ChartKind::RangeArea => series == 2 && !split,
+        ChartKind::Scatter => series == 1,
+        ChartKind::Heatmap => series == 1 && split,
+        ChartKind::Histogram => series == 0 && !split,
+        ChartKind::Pyramid => series == if split { 1 } else { 2 },
+        ChartKind::Candlestick => series == 4 && !split,
+    }
+}
+
 /// Checks a view against the columns of its result, or tells the model what is
 /// wrong. Whether the values fit a chart is not told, since that is about rows.
 pub(crate) fn check(view: &ResultView, columns: &[Column]) -> std::result::Result<(), String> {
@@ -422,15 +485,12 @@ pub(crate) fn check(view: &ResultView, columns: &[Column]) -> std::result::Resul
             x,
             series,
             split,
+            ..
         } => {
-            if series.is_empty() || series.len() > MAX_SERIES {
-                return Err(format!("A chart takes 1 to {MAX_SERIES} series."));
-            }
-            if *kind == ChartKind::Pie && (series.len() > 1 || split.is_some()) {
-                return Err("A pie takes one series and no split.".into());
-            }
-            if split.is_some() && series.len() > 1 {
-                return Err("A chart with split takes one series.".into());
+            if !takes(*kind, series.len(), split.is_some()) {
+                return Err(format!(
+                    "This kind does not take these series and split. {KINDS}"
+                ));
             }
             (
                 title,
@@ -623,12 +683,24 @@ mod tests {
             ("show_table", r#"{"result":0,"title":null}"#),
             (
                 "show_chart",
-                r#"{"result":0,"kind":"radar","title":null,"x":{"name":"a"},"series":[]}"#,
+                r#"{"result":0,"kind":"gauge","title":null,"x":{"name":"a"},"series":[]}"#,
             ),
             ("drop_table", "{}"),
         ] {
             assert!(parse(name, arguments).is_err(), "{name} {arguments}");
         }
+    }
+
+    #[test]
+    fn every_offered_kind_and_theme_is_known() {
+        let tools = super::all();
+        let chart = tools.iter().find(|tool| tool.name == "show_chart").unwrap();
+        let offered = |name: &str| chart.parameters["properties"][name]["enum"].clone();
+        let kinds: Vec<dbee_core::ChartKind> = serde_json::from_value(offered("kind")).unwrap();
+        assert_eq!(kinds.len(), 17);
+        let themes: Vec<Option<dbee_core::ChartTheme>> =
+            serde_json::from_value(offered("theme")).unwrap();
+        assert_eq!(themes.len(), 16);
     }
 
     #[test]
@@ -663,6 +735,12 @@ mod tests {
             chart("line", "month", &["total", "cost"], None),
             chart("area", "month", &["total"], Some("area")),
             chart("pie", "area", &["total"], None),
+            chart("groupedBar", "month", &["total"], Some("area")),
+            chart("scatter", "cost", &["total"], None),
+            chart("heatmap", "month", &["total"], Some("area")),
+            chart("histogram", "total", &[], None),
+            chart("rangeArea", "month", &["cost", "total"], None),
+            chart("pyramid", "area", &["cost", "total"], None),
         ] {
             assert_eq!(checked(view.clone()), Ok(()), "{view}");
         }
@@ -679,17 +757,36 @@ mod tests {
                 json!({ "type": "table", "title": long, "columns": named(&["month"]) }),
                 "up to 200",
             ),
-            (chart("bar", "month", &[], None), "1 to 8 series"),
-            (chart("bar", "month", &many, None), "1 to 8 series"),
+            (chart("bar", "month", &[], None), "does not take"),
+            (chart("line", "month", &many, None), "does not take"),
             (chart("bar", "other", &["total"], None), "no column"),
             (chart("bar", "month", &["month"], None), "used twice"),
             (chart("line", "month", &["total"], Some("no")), "no column"),
             (
                 chart("line", "month", &["total", "cost"], Some("area")),
-                "takes one series",
+                "does not take",
             ),
-            (chart("pie", "area", &["total", "cost"], None), "A pie"),
-            (chart("pie", "month", &["total"], Some("area")), "A pie"),
+            (
+                chart("pie", "area", &["total", "cost"], None),
+                "does not take",
+            ),
+            (
+                chart("pie", "month", &["total"], Some("area")),
+                "does not take",
+            ),
+            (
+                chart("bar", "month", &["total"], Some("area")),
+                "does not take",
+            ),
+            (chart("heatmap", "month", &["total"], None), "does not take"),
+            (
+                chart("histogram", "total", &["cost"], None),
+                "does not take",
+            ),
+            (
+                chart("candlestick", "month", &["total", "cost"], None),
+                "does not take",
+            ),
         ] {
             let told = checked(view.clone()).unwrap_err();
             assert!(told.contains(reason), "{view}: {told}");

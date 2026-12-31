@@ -382,8 +382,8 @@ mod tests {
     use std::{path::PathBuf, time::Duration};
 
     use dbee_core::{
-        AiProvider, ChartKind, ConnectionParams, Description, Error, ExecutionContext, PageRequest,
-        Result, ResultView, SqlDriver, TableRef, TlsMode, Value, ViewColumn,
+        AiProvider, ChartKind, ChartTheme, ConnectionParams, Description, Error, ExecutionContext,
+        PageRequest, Result, ResultView, SqlDriver, TableRef, TlsMode, Value, ViewColumn,
     };
     use dbee_mysql::MysqlConnector;
     use dbee_postgres::PostgresConnector;
@@ -622,6 +622,7 @@ mod tests {
             json!({
                 "result": result,
                 "kind": "bar",
+                "theme": "economist",
                 "title": "Users",
                 "x": { "name": "name", "header": "Name" },
                 "series": [{ "name": series, "header": null }],
@@ -665,6 +666,7 @@ mod tests {
                 x: column("name", Some("Name")),
                 series: vec![column("total", None)],
                 split: None,
+                theme: Some(ChartTheme::Economist),
             };
             assert_eq!(views, [(1, &expected)]);
             let requests = received.await.unwrap();
