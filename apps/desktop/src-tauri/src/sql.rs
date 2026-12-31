@@ -399,6 +399,23 @@ pub(crate) async fn export_rows(
         .await
 }
 
+/// Exports a query of a conversation in the read-only session.
+#[tauri::command]
+pub(crate) async fn export_query(
+    state: State<'_, AppState>,
+    operation: String,
+    session: String,
+    sql: String,
+    format: ExportFormat,
+    path: PathBuf,
+) -> Result<u64> {
+    let session = state.session(&session)?;
+    let running = state.begin(&operation, ExecutionContext::with_timeout(None));
+    session
+        .export(&state, &sql, format, &path, &running.context)
+        .await
+}
+
 #[tauri::command]
 pub(crate) async fn import_csv(
     state: State<'_, AppState>,

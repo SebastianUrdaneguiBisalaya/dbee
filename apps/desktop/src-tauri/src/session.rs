@@ -1,9 +1,10 @@
 //! Open database sessions, one per tab, and what their commands share.
 
-use std::{sync::Arc, time::Instant};
+use std::{path::Path, sync::Arc, time::Instant};
 
 use dbee_core::{
-    Error, ExecutionContext, MetadataCache, PageRequest, Result, ResultPage, run_read,
+    Error, ExecutionContext, ExportFormat, MetadataCache, PageRequest, Result, ResultPage,
+    export_read, run_read,
 };
 use dbee_storage::{ConnectionDraft, ConnectionId, Credentials, NewHistoryEntry};
 use tauri::State;
@@ -50,6 +51,27 @@ impl Session {
     ) -> Result<ResultPage> {
         let database = self.reader(state, context).await?;
         let outcome = run_read(database.sql()?, sql, page, context).await;
+        self.check_reader(&database, &outcome).await;
+        outcome
+    }
+
+    /// Writes every row of `sql` to a file, under the same rules as
+    /// [`Session::read`].
+    pub(crate) async fn export(
+        &self,
+        state: &AppState,
+        sql: &str,
+        format: ExportFormat,
+        path: &Path,
+        context: &ExecutionContext,
+    ) -> Result<u64> {
+        // Only the rows can take any time, not the connection.
+        let opening = ExecutionContext {
+            cancellation: context.cancellation.clone(),
+            ..ExecutionContext::default()
+        };
+        let database = self.reader(state, &opening).await?;
+        let outcome = export_read(database.sql()?, sql, format, path, context).await;
         self.check_reader(&database, &outcome).await;
         outcome
     }
@@ -227,7 +249,9 @@ pub(crate) async fn close_session(state: State<'_, AppState>, session: String) -
 
 #[cfg(test)]
 mod tests {
-    use dbee_core::{ConnectionParams, Error, ExecutionContext, MetadataCache, PageRequest, Value};
+    use dbee_core::{
+        ConnectionParams, Error, ExecutionContext, ExportFormat, MetadataCache, PageRequest, Value,
+    };
     use dbee_storage::{ConnectionDraft, ConnectionId};
 
     use super::{Reader, Session, connect};
@@ -280,6 +304,24 @@ mod tests {
             read("SELECT 1; DELETE FROM t").await,
             Err(Error::MultipleStatements)
         );
+        let file = path.with_extension("csv");
+        let export = async |sql| {
+            session
+                .export(&state, sql, ExportFormat::Csv, &file, &context)
+                .await
+        };
+        assert_eq!(
+            export("DELETE FROM t RETURNING n").await,
+            Err(Error::ReadOnly)
+        );
+        assert_eq!(
+            export("SELECT 1; DELETE FROM t").await,
+            Err(Error::MultipleStatements)
+        );
+        assert!(!file.exists());
+        assert_eq!(export("SELECT n FROM t").await, Ok(1));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "n\r\n1\r\n");
+        std::fs::remove_file(file).unwrap();
         // Without the check of the text, the session itself still refuses.
         let reader = session.reader(&state, &context).await.unwrap();
         let driver = reader.sql().unwrap();

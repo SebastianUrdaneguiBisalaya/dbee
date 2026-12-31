@@ -90,6 +90,13 @@ export const chat: Messages["desktop"]["chat"] = {
     failed: "Se muestra como tabla: no se pudo dibujar el gráfico.",
   },
   firstRows: (count) => `Primeras ${count} filas`,
+  firstColumns: (count) => `Primeras ${count} columnas`,
+  copyImage: "Copiar como imagen",
+  saveAs: (format) => `Guardar como ${format}`,
+  imageOf: (what) => `La imagen tiene: ${what}`,
+  allRows: "Todas las filas",
+  imageSaved: "Imagen guardada",
+  imageFailed: "No se pudo crear la imagen",
   ends: {
     length: "La respuesta se cortó porque era demasiado larga.",
     refused: "El modelo se negó a responder.",

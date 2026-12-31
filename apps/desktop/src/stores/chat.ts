@@ -2,6 +2,7 @@ import type { VirtualItem } from "@tanstack/react-virtual";
 import { create } from "zustand";
 
 import { errorMessage, isDbError } from "#lib/errors";
+import { fileName } from "#lib/image";
 import { toast } from "@dbee/ui/components/sonner";
 
 import {
@@ -9,21 +10,25 @@ import {
   cancelOperation,
   clearConversations,
   deleteConversation,
+  exportQuery,
   listConversations,
   listMessages,
   readQuery,
   renameConversation,
+  saveFile,
   setChartTheme,
   type AiEvent,
   type AnswerEnd,
   type ChartTheme,
   type ConnectionId,
   type Conversation,
+  type ExportFormat,
   type Message,
   type ResultEvent,
   type ResultView,
 } from "../ipc";
 import { useConnections } from "./connections";
+import { messages as texts } from "./locale";
 import { PAGE_SIZE, useTabs, type ChatSource, type Page } from "./tabs";
 
 const CONVERSATIONS = 50;
@@ -41,7 +46,7 @@ export type QueryPart = {
   error: string | null;
   /** Its rows, which are not saved either. */
   page: Page | null;
-  /** The operation that runs it again. */
+  /** The operation that runs it again, or exports its rows. */
   running: string | null;
   /** The table or chart the model chose for its rows. */
   view: ResultView | null;
@@ -116,6 +121,8 @@ type State = {
   stop: (key: string) => void;
   /** Runs a saved query again to see its rows. */
   runAgain: (key: string, message: string, part: number) => Promise<void>;
+  /** Writes every row of a query to a file that the user picks. */
+  exportRows: (key: string, message: string, part: number, format: ExportFormat) => Promise<void>;
   /** Chooses between a chart and its table. */
   showAsTable: (key: string, message: string, part: number, asTable: boolean) => void;
   /** Changes the look of a chart, and saves it with its answer. */
@@ -510,6 +517,40 @@ export const useChat = create<State>()((set, get) => {
         change({ running: null, page });
       } catch (error) {
         change({ running: null, error: isCancelled(error) ? null : errorMessage(error) });
+      }
+    },
+
+    exportRows: async (key, message, part, format) => {
+      const locate = () => {
+        const answered = find(key)?.messages.find((item) => item.key === message);
+        const query = answered?.role === "assistant" ? answered.parts[part] : undefined;
+        return query?.type === "query" && !query.running ? query : null;
+      };
+      const connection = find(key)?.connection;
+      const query = locate();
+      if (!connection || !query) return;
+      const t = texts().tabs.export;
+      try {
+        const name = fileName(query.view?.title ?? null) ?? t.fileName;
+        const path = await saveFile(`${name}.${format}`, format);
+        // It could have run again while the dialog was open.
+        if (!path || !locate()) return;
+        const operation = crypto.randomUUID();
+        patchQuery(key, message, part, { running: operation });
+        try {
+          const link = await useConnections.getState().connect(connection);
+          if ("failure" in link) {
+            if (link.failure !== null) toast.error(link.failure);
+            return;
+          }
+          const { session } = link;
+          const count = await exportQuery({ operation, session, sql: query.sql, format, path });
+          toast.success(t.exported(count));
+        } finally {
+          patchQuery(key, message, part, { running: null });
+        }
+      } catch (error) {
+        if (!isCancelled(error)) toast.error(errorMessage(error));
       }
     },
 

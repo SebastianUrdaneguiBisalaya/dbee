@@ -1,5 +1,5 @@
 import { FlintChart } from "flint-chart/react/vegalite";
-import { useMemo } from "react";
+import { useMemo, type Ref } from "react";
 import { expressionInterpreter } from "vega-interpreter";
 
 import type { ChartData } from "#lib/chart";
@@ -18,12 +18,15 @@ export function Chart({
   title,
   theme,
   onError,
+  ref,
 }: {
   kind: ChartKind;
   data: ChartData;
   title: string | null;
   theme: ChartTheme;
   onError: () => void;
+  /** Where it is drawn, to make an image of it. */
+  ref: Ref<HTMLElement>;
 }) {
   const c = useMessages().chat;
   const dark = useTheme(isDark);
@@ -34,6 +37,7 @@ export function Chart({
   );
   return (
     <figure
+      ref={ref}
       className="min-h-72 min-w-0 overflow-x-auto p-3"
       style={{ backgroundColor: paperOf(theme) ?? undefined }}
     >

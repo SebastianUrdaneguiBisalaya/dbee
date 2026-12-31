@@ -2,22 +2,11 @@ import { ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 
 import { fromHex, MAX_TYPED_BYTES, toHex } from "#lib/bytes";
+import { display } from "#lib/value";
 import { cn } from "@dbee/ui/lib/utils";
 
 import type { Value } from "../../ipc";
 import { useMessages } from "../../stores/locale";
-
-// Longer values are cut, so a huge one cannot freeze the layout.
-const MAX_TEXT = 1000;
-
-const display = (value: Value) => {
-  if (value.type === "null") return "NULL";
-  if (value.type === "bytes") {
-    const hex = value.value.slice(0, 32).map((byte) => byte.toString(16).padStart(2, "0"));
-    return `\\x${hex.join("")}${value.value.length > 32 ? "…" : ""}`;
-  }
-  return String(value.value).slice(0, MAX_TEXT);
-};
 
 // What the editor starts with: the whole value, never the cut one.
 const editable = (value: Value | undefined) => {

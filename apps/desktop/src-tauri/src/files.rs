@@ -1,4 +1,4 @@
-//! Files the user picks: to fill a cell, or to save a diagram image in.
+//! Files the user picks: to fill a cell, or to save an image in.
 
 use std::{fs::File, io::Read, path::Path};
 
@@ -45,35 +45,40 @@ fn read(path: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-// A diagram of the largest schema, rendered at twice its size, stays below it.
+// A diagram of the largest schema, the largest image, rendered at twice its size
+// stays below it.
 const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 
-// Bytes come as the raw body, not as a list of numbers, and the format in a
-// header. The path is picked here, so the interface cannot write anywhere.
-/// Saves a diagram image where the user picks. False if dismissed.
+// Bytes come as the raw body, not as a list of numbers, and the format and
+// the suggested name in headers. The path is picked here, so the interface cannot write anywhere.
+/// Saves an image where the user picks. False if dismissed.
 #[tauri::command]
-pub(crate) async fn save_diagram_image(app: AppHandle, request: Request<'_>) -> Result<bool> {
+pub(crate) async fn save_image(app: AppHandle, request: Request<'_>) -> Result<bool> {
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err(invalid_image());
     };
     if bytes.len() > MAX_IMAGE_BYTES {
         return Err(invalid_image());
     }
-    let extension = match request
-        .headers()
-        .get("x-format")
-        .and_then(|value| value.to_str().ok())
-    {
+    let header = |name| {
+        let value = request.headers().get(name)?;
+        value.to_str().ok()
+    };
+    let extension = match header("x-format") {
         Some("svg") => "svg",
         Some("png") => "png",
         _ => return Err(invalid_image()),
     };
+    let name = header("x-name")
+        .filter(|name| is_plain(name))
+        .ok_or_else(invalid_image)?
+        .to_owned();
     let bytes = bytes.clone();
     blocking(move || {
         let mut dialog = app
             .dialog()
             .file()
-            .set_file_name(format!("diagram.{extension}"))
+            .set_file_name(format!("{name}.{extension}"))
             .add_filter(extension.to_uppercase(), &[extension]);
         if let Some(window) = app.get_webview_window("main") {
             dialog = dialog.set_parent(&window);
@@ -88,9 +93,17 @@ pub(crate) async fn save_diagram_image(app: AppHandle, request: Request<'_>) -> 
     .await
 }
 
+// Whether a name cannot lead to another folder or hide its extension.
+fn is_plain(name: &str) -> bool {
+    (1..=80).contains(&name.len())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
 fn invalid_image() -> Error {
     Error::InvalidInput {
-        message: "the diagram image is not valid".into(),
+        message: "the image is not valid".into(),
     }
 }
 
@@ -108,7 +121,15 @@ fn unreadable() -> Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_BYTES, read};
+    use super::{MAX_BYTES, is_plain, read};
+
+    #[test]
+    fn suggested_names_stay_in_their_folder() {
+        assert!(is_plain("sales-2026"));
+        for name in ["", "..", "a/b", "a\\b", "a.exe", "ñ", &"a".repeat(81)] {
+            assert!(!is_plain(name), "{name}");
+        }
+    }
 
     #[test]
     fn files_are_read_whole_or_not_at_all() {
