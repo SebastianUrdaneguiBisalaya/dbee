@@ -97,6 +97,29 @@ export const chat: Messages["desktop"]["chat"] = {
   allRows: "Todas las filas",
   imageSaved: "Imagen guardada",
   imageFailed: "No se pudo crear la imagen",
+  change: {
+    title: "Cambio propuesto",
+    running: "Trabajando…",
+    states: {
+      pending: "Cambio propuesto: no se ha ejecutado nada",
+      started: "No se sabe si se aplicó",
+      applied: "Cambio aplicado",
+      rejected: "Cambio rechazado",
+      failed: "El cambio falló: no se aplicó nada",
+    },
+    warnings: {
+      allRows: "Afecta a todas las filas de una tabla, porque no tiene WHERE.",
+      structure: "Cambia la estructura de la base de datos.",
+    },
+    parameters: "Completa los valores. No se envían al proveedor de IA.",
+    countHint: "Para contar las filas, dbee ejecuta el cambio y lo deshace.",
+    count: "Contar las filas",
+    apply: "Aplicar",
+    reject: "Rechazar",
+    locked: "Esta conexión es de solo lectura, así que no admite cambios.",
+    unknownHint:
+      "Empezó, pero su resultado no llegó. Revisa tus datos: no se puede volver a ejecutar desde aquí.",
+  },
   ends: {
     length: "La respuesta se cortó porque era demasiado larga.",
     refused: "El modelo se negó a responder.",

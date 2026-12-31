@@ -6,6 +6,7 @@
 //! The API is blocking; async callers must use a blocking task.
 
 mod ai;
+mod changes;
 mod connections;
 mod conversations;
 mod credentials;
@@ -21,12 +22,13 @@ mod store;
 mod url_import;
 
 pub use ai::AiChoice;
+pub use changes::ChangeId;
 pub use connections::{
     Connection, ConnectionDraft, ConnectionId, Environment, EnvironmentColor, SecretChange,
     SecretChanges,
 };
 pub use conversations::{
-    AnswerEnd, AnswerPart, Conversation, Message, MessageContent, NewQuestion,
+    AnswerEnd, AnswerPart, Change, Conversation, Message, MessageContent, NewQuestion,
 };
 pub use credentials::Credentials;
 pub use diagram::NodePosition;

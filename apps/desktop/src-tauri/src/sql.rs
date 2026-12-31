@@ -9,8 +9,8 @@ use std::{
 use dbee_core::{
     ChangeSet, Column, CsvImport, Error, ExecutionContext, ExportFormat, ExportSource, Metadata,
     PageRequest, PlannedStatement, ReferencingKey, Result, ResultPage, SchemaDiagram,
-    ScriptOutcome, ScriptStatement, SqlDialect, StatementRun, TableQuery, TableRef, TableStructure,
-    TableSummary, TransactionState, Value, run_script,
+    ScriptOutcome, ScriptStatement, SqlDialect, SqlDriver, StatementRun, TableQuery, TableRef,
+    TableStructure, TableSummary, TransactionState, Value, run_script,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{State, ipc::Channel};
@@ -31,11 +31,62 @@ const CHUNK: usize = 500;
 // meanwhile, and the user can decide without the number.
 const COUNT_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Runs `sql` in `driver`. Refuses a destructive statement that the user has not confirmed, and
+/// sends the values of its named parameters apart from it. An update or
+/// delete confirmed for `expected_rows` is undone and asked about again if
+/// it affects another number.
+pub(crate) async fn execute_confirmed(
+    driver: &dyn SqlDriver,
+    sql: &str,
+    parameters: &BTreeMap<String, String>,
+    page: PageRequest,
+    confirmed: bool,
+    expected_rows: Option<u64>,
+    context: &ExecutionContext,
+) -> Result<ResultPage> {
+    let dialect = driver.dialect();
+    // The checks below only see the first one.
+    if dialect.statements(sql).len() > 1 {
+        return Err(Error::MultipleStatements);
+    }
+    let (bound, params) = dialect.bind_parameters(sql, parameters)?;
+    let Some(reason) = dialect.destructive(sql) else {
+        return driver.execute(&bound, &params, page, context).await;
+    };
+    let countable = dialect.counts_changes(sql);
+    if !confirmed {
+        let mut rows = None;
+        if countable {
+            let brief = ExecutionContext {
+                cancellation: context.cancellation.clone(),
+                timeout: context.timeout.min(COUNT_TIMEOUT),
+            };
+            let counted = driver
+                .execute_expecting(&bound, &params, page, None, &brief)
+                .await;
+            rows = match counted {
+                Ok(result) => result.rows_affected,
+                Err(Error::Timeout) => None,
+                // It would fail the same way once confirmed.
+                Err(error) => return Err(error),
+            };
+        }
+        return Err(Error::Unconfirmed { reason, rows });
+    }
+    if !countable || expected_rows.is_none() {
+        return driver.execute(&bound, &params, page, context).await;
+    }
+    let result = driver
+        .execute_expecting(&bound, &params, page, expected_rows, context)
+        .await?;
+    if result.rows_affected != expected_rows {
+        let rows = result.rows_affected;
+        return Err(Error::Unconfirmed { reason, rows });
+    }
+    Ok(result)
+}
+
 impl Session {
-    // Refuses a destructive statement that the user has not confirmed, and
-    // sends the values of its named parameters apart from it. An update or
-    // delete confirmed for `expected_rows` is undone and asked about again if
-    // it affects another number.
     async fn execute(
         &self,
         sql: &str,
@@ -46,46 +97,16 @@ impl Session {
         context: &ExecutionContext,
     ) -> Result<ResultPage> {
         let driver = self.database.sql()?;
-        let dialect = driver.dialect();
-        // The checks below only see the first one.
-        if dialect.statements(sql).len() > 1 {
-            return Err(Error::MultipleStatements);
-        }
-        let (bound, params) = dialect.bind_parameters(sql, parameters)?;
-        let Some(reason) = dialect.destructive(sql) else {
-            return driver.execute(&bound, &params, page, context).await;
-        };
-        let countable = dialect.counts_changes(sql);
-        if !confirmed {
-            let mut rows = None;
-            if countable {
-                let brief = ExecutionContext {
-                    cancellation: context.cancellation.clone(),
-                    timeout: context.timeout.min(COUNT_TIMEOUT),
-                };
-                let counted = driver
-                    .execute_expecting(&bound, &params, page, None, &brief)
-                    .await;
-                rows = match counted {
-                    Ok(result) => result.rows_affected,
-                    Err(Error::Timeout) => None,
-                    // It would fail the same way once confirmed.
-                    Err(error) => return Err(error),
-                };
-            }
-            return Err(Error::Unconfirmed { reason, rows });
-        }
-        if !countable || expected_rows.is_none() {
-            return driver.execute(&bound, &params, page, context).await;
-        }
-        let result = driver
-            .execute_expecting(&bound, &params, page, expected_rows, context)
-            .await?;
-        if result.rows_affected != expected_rows {
-            let rows = result.rows_affected;
-            return Err(Error::Unconfirmed { reason, rows });
-        }
-        Ok(result)
+        execute_confirmed(
+            driver,
+            sql,
+            parameters,
+            page,
+            confirmed,
+            expected_rows,
+            context,
+        )
+        .await
     }
 
     // The statements of `script`, once the user has confirmed those that

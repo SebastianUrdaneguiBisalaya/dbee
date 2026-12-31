@@ -3,13 +3,16 @@
 //! The text and the queries are saved, never the rows of a query nor the error
 //! of a failed one, which can quote a value.
 
-use dbee_core::{AiProvider, ChartTheme, Error, PageRequest, Result, ResultView};
+use dbee_core::{
+    AiProvider, ChangeState, ChartTheme, Error, PageRequest, Proposal, Result, ResultView,
+};
 use rusqlite::{Connection as Database, OptionalExtension, Row, params, types::Type};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::{
     AiChoice, ConnectionId, Store,
+    changes::{add_change, refresh},
     redact::{redact, redact_blocks},
     store::{now, storage_error},
 };
@@ -59,6 +62,25 @@ pub enum AnswerPart {
         #[serde(default)]
         view: Option<ResultView>,
     },
+    /// A change that the model proposed.
+    Change {
+        /// The change and where it stands.
+        change: Change,
+    },
+}
+
+/// A proposed change of an answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Change {
+    /// Its position among the changes of the answer.
+    pub number: u32,
+    /// The statement and what to warn about.
+    pub proposal: Proposal,
+    /// Where it stands.
+    pub state: ChangeState,
+    /// Rows it affected once applied, if the database tells.
+    pub rows: Option<u64>,
 }
 
 /// How a saved answer ended.
@@ -216,7 +238,8 @@ impl Store {
     }
 
     /// Replaces what is saved of an answer. `end` is `None` while the model
-    /// writes. Does nothing if the answer was deleted meanwhile.
+    /// writes. Does nothing if the answer was deleted meanwhile. A change that
+    /// was already saved keeps its state, whatever `parts` says.
     ///
     /// # Errors
     ///
@@ -238,17 +261,28 @@ impl Store {
                     worked: *worked,
                     view: view.clone(),
                 },
+                // A proposal carries no credentials.
+                AnswerPart::Change { .. } => part.clone(),
             })
             .collect();
-        let parts = serde_json::to_string(&parts).map_err(storage_error)?;
+        let written = serde_json::to_string(&parts).map_err(storage_error)?;
         let end = end.map(|end| serde_json::to_string(&end)).transpose();
-        self.database()
+        let mut database = self.database();
+        let transaction = database.transaction().map_err(storage_error)?;
+        let changed = transaction
             .execute(
                 "UPDATE messages SET parts = ?2, ended = ?3 WHERE id = ?1 AND question IS NULL",
-                params![answer, parts, end.map_err(storage_error)?],
+                params![answer, written, end.map_err(storage_error)?],
             )
             .map_err(storage_error)?;
-        Ok(())
+        if changed > 0 {
+            for part in &parts {
+                if let AnswerPart::Change { change } = part {
+                    add_change(&transaction, answer, change)?;
+                }
+            }
+        }
+        transaction.commit().map_err(storage_error)
     }
 
     /// Changes the look of a chart, which is the part `part` of an answer.
@@ -357,7 +391,20 @@ impl Store {
                 })
             })
             .map_err(storage_error)?;
-        rows.map(|row| row.map_err(storage_error)).collect()
+        let mut messages: Vec<Message> = rows
+            .collect::<std::result::Result<_, _>>()
+            .map_err(storage_error)?;
+        for Message { id, content, .. } in &mut messages {
+            let MessageContent::Assistant { parts, .. } = content else {
+                continue;
+            };
+            for part in parts {
+                if let AnswerPart::Change { change } = part {
+                    refresh(&database, *id, change)?;
+                }
+            }
+        }
+        Ok(messages)
     }
 
     /// Changes the title of a conversation.
@@ -448,7 +495,7 @@ fn conversation(row: &Row<'_>) -> rusqlite::Result<Conversation> {
     })
 }
 
-fn json<'a, T: Deserialize<'a>>(column: usize, text: &'a str) -> rusqlite::Result<T> {
+pub(crate) fn json<'a, T: Deserialize<'a>>(column: usize, text: &'a str) -> rusqlite::Result<T> {
     serde_json::from_str(text).map_err(|error| {
         rusqlite::Error::FromSqlConversionFailure(column, Type::Text, Box::new(error))
     })
@@ -475,7 +522,7 @@ fn missing() -> Error {
     invalid("the conversation does not exist")
 }
 
-fn invalid(message: &str) -> Error {
+pub(crate) fn invalid(message: &str) -> Error {
     Error::InvalidInput {
         message: message.into(),
     }

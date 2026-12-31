@@ -6,19 +6,24 @@ import { fileName } from "#lib/image";
 import { toast } from "@dbee/ui/components/sonner";
 
 import {
+  applyChange,
   askAi,
   cancelOperation,
   clearConversations,
+  countChange,
   deleteConversation,
   exportQuery,
   listConversations,
   listMessages,
   readQuery,
+  rejectChange,
   renameConversation,
   saveFile,
   setChartTheme,
   type AiEvent,
+  type Approval,
   type AnswerEnd,
+  type Change,
   type ChartTheme,
   type ConnectionId,
   type Conversation,
@@ -28,6 +33,7 @@ import {
   type ResultView,
 } from "../ipc";
 import { useConnections } from "./connections";
+import { schemaMayHaveChanged } from "./diagram";
 import { messages as texts } from "./locale";
 import { PAGE_SIZE, useTabs, type ChatSource, type Page } from "./tabs";
 
@@ -54,7 +60,21 @@ export type QueryPart = {
   asTable: boolean;
 };
 
-export type Part = { type: "text"; text: string } | QueryPart;
+export type ChangePart = {
+  type: "change";
+  change: Change;
+  /** What the user typed for its parameters. Never saved. */
+  values: Record<string, string>;
+  /** Rows it would affect: undefined until counted, and null if that is not known. */
+  affected: number | null | undefined;
+  /** Whether that number is not the one that the user approved. */
+  moved: boolean;
+  error: string | null;
+  /** The operation that counts its rows or applies it. */
+  running: string | null;
+};
+
+export type Part = { type: "text"; text: string } | QueryPart | ChangePart;
 
 export type Answer = {
   key: string;
@@ -127,6 +147,12 @@ type State = {
   showAsTable: (key: string, message: string, part: number, asTable: boolean) => void;
   /** Changes the look of a chart, and saves it with its answer. */
   setTheme: (key: string, message: string, part: number, theme: ChartTheme) => Promise<void>;
+  /** Gives a value to a parameter of a proposed change. */
+  fillChange: (key: string, message: string, part: number, name: string, value: string) => void;
+  countChange: (key: string, message: string, part: number) => Promise<void>;
+  /** Applies a change, which is what approving it means. */
+  applyChange: (key: string, message: string, part: number) => Promise<void>;
+  rejectChange: (key: string, message: string, part: number) => Promise<void>;
   /**
    * Shows an SQL block in the query editor, without running it. It goes back
    * to the tab the block opened before, if there is one.
@@ -166,6 +192,16 @@ const newQuery = (
   asTable: false,
 });
 
+const newChange = (change: Change): ChangePart => ({
+  type: "change",
+  change,
+  values: {},
+  affected: undefined,
+  moved: false,
+  error: null,
+  running: null,
+});
+
 const restored = ({ id, content }: Message): ChatMessage => {
   const key = String(id);
   if (content.role === "user") return { key, role: "user", text: content.text };
@@ -175,7 +211,9 @@ const restored = ({ id, content }: Message): ChatMessage => {
     parts: content.parts.map((part) =>
       part.type === "text"
         ? part
-        : newQuery(part.sql, part.worked ? "worked" : "failed", part.view),
+        : part.type === "change"
+          ? newChange(part.change)
+          : newQuery(part.sql, part.worked ? "worked" : "failed", part.view),
     ),
     saved: id,
     end: content.end,
@@ -229,6 +267,52 @@ export const useChat = create<State>()((set, get) => {
         index === part && item.type === "query" ? Object.assign({}, item, change) : item,
       ),
     }));
+
+  const patchChange = (key: string, message: string, part: number, change: Partial<ChangePart>) =>
+    patchAnswer(key, message, (answer) => ({
+      ...answer,
+      parts: answer.parts.map((item, index) =>
+        index === part && item.type === "change" ? Object.assign({}, item, change) : item,
+      ),
+    }));
+
+  // Runs `action` for a change that is not running yet, in a session of its connection.
+  const decide = async (
+    key: string,
+    message: string,
+    part: number,
+    action: (
+      call: { operation: string; session: string; approval: Approval },
+      change: ChangePart,
+    ) => Promise<Partial<ChangePart>>,
+  ) => {
+    const thread = find(key);
+    const answered = thread?.messages.find((item) => item.key === message);
+    if (!thread?.connection || answered?.role !== "assistant" || answered.saved === null) return;
+    const change = answered.parts[part];
+    if (change?.type !== "change" || change.running) return;
+    const operation = crypto.randomUUID();
+    const patchIt = (next: Partial<ChangePart>) => patchChange(key, message, part, next);
+    patchIt({ running: operation, error: null, moved: false });
+    try {
+      const link = await useConnections.getState().connect(thread.connection);
+      if ("failure" in link) {
+        patchIt({ running: null, error: link.failure });
+        return;
+      }
+      const { number, proposal } = change.change;
+      const approval = {
+        answer: answered.saved,
+        number,
+        sql: proposal.sql,
+        parameters: change.values,
+      };
+      const next = await action({ operation, session: link.session, approval }, change);
+      patchIt({ ...next, running: null });
+    } catch (error) {
+      patchIt({ running: null, error: isCancelled(error) ? null : errorMessage(error) });
+    }
+  };
 
   const show = (thread: Thread) =>
     set(({ threads }) => {
@@ -328,6 +412,9 @@ export const useChat = create<State>()((set, get) => {
         results[event.query] = collector();
         parts = [...parts, newQuery(event.sql, "running")];
         activity = null;
+      } else if (event.type === "change") {
+        parts = [...parts, newChange(event.change)];
+        activity = "thinking";
       } else if (event.type === "result") {
         const page = results[event.query]?.(event.result);
         if (!page) return;
@@ -570,6 +657,50 @@ export const useChat = create<State>()((set, get) => {
         toast.error(errorMessage(error));
       }
     },
+
+    // The number of rows was for the values it had.
+    fillChange: (key, message, part, name, value) =>
+      patchAnswer(key, message, (current) => ({
+        ...current,
+        parts: current.parts.map((item, index) =>
+          index === part && item.type === "change"
+            ? {
+                ...item,
+                values: { ...item.values, [name]: value },
+                affected: undefined,
+                moved: false,
+              }
+            : item,
+        ),
+      })),
+
+    countChange: (key, message, part) =>
+      decide(key, message, part, async (call) => ({ affected: await countChange(call) })),
+
+    applyChange: (key, message, part) =>
+      decide(key, message, part, async (call, { change, affected }) => {
+        const { state, rows, error } = await applyChange({
+          ...call,
+          expectedRows: affected ?? null,
+        });
+        const connection = find(key)?.connection;
+        if (state === "applied" && change.proposal.warning === "structure" && connection) {
+          schemaMayHaveChanged(connection);
+        }
+        const next = { change: { ...change, state, rows } };
+        if (error?.kind === "unconfirmed") return { ...next, affected: error.rows, moved: true };
+        return {
+          ...next,
+          affected: undefined,
+          error: error && !isCancelled(error) ? errorMessage(error) : null,
+        };
+      }),
+
+    rejectChange: (key, message, part) =>
+      decide(key, message, part, async ({ session, approval }, { change }) => {
+        await rejectChange(session, approval);
+        return { change: { ...change, state: "rejected" }, values: {} };
+      }),
 
     openSql: async (source, sql) => {
       const connection = find(source.thread)?.connection;

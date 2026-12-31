@@ -1147,6 +1147,82 @@ split: ViewColumn | null,
  */
 theme: ChartTheme | null, };
 
+export type ChangeState = "pending" | "started" | "applied" | "rejected" | "failed";
+
+export type ChangeWarning = "allRows" | "structure";
+
+export type Proposal = { 
+/**
+ * The statement, whose named parameters the user fills.
+ */
+sql: string, 
+/**
+ * The names of its parameters, in order.
+ */
+parameters: Array<string>, 
+/**
+ * What it would destroy, if anything.
+ */
+destroys: Destructive | null, 
+/**
+ * Why it needs more care, if it does.
+ */
+warning: ChangeWarning | null, 
+/**
+ * Whether the rows it affects can be known before keeping them.
+ */
+counted: boolean, };
+
+export type Change = { 
+/**
+ * Its position among the changes of the answer.
+ */
+number: number, 
+/**
+ * The statement and what to warn about.
+ */
+proposal: Proposal, 
+/**
+ * Where it stands.
+ */
+state: ChangeState, 
+/**
+ * Rows it affected once applied, if the database tells.
+ */
+rows: number | null, };
+
+export type Approval = { 
+/**
+ * The answer that proposed it.
+ */
+answer: number, 
+/**
+ * Its position among the changes of the answer.
+ */
+number: number, 
+/**
+ * The statement that the user saw.
+ */
+sql: string, 
+/**
+ * The value of each named parameter.
+ */
+parameters: { [key in string]: string }, };
+
+export type Applied = { 
+/**
+ * Where the change stands now.
+ */
+state: ChangeState, 
+/**
+ * Rows it affected, if the database tells.
+ */
+rows: number | null, 
+/**
+ * Why it was not applied, or why that is not known.
+ */
+error: Error | null, };
+
 export type AnswerPart = { "type": "text", 
 /**
  * The text.
@@ -1163,7 +1239,11 @@ worked: boolean,
 /**
  * How its rows are shown, or `None` for a plain table.
  */
-view: ResultView | null, };
+view: ResultView | null, } | { "type": "change", 
+/**
+ * The change and where it stands.
+ */
+change: Change, };
 
 export type AnswerEnd = "finished" | "length" | "refused" | "steps" | "cancelled" | "failed";
 
@@ -1223,4 +1303,4 @@ updatedAt: number, };
 
 export type ChatEnd = "finished" | "length" | "refused" | "steps";
 
-export type AiEvent = { "type": "started", conversation: Conversation, answer: number, } | { "type": "text", text: string, } | { "type": "schema", tables: Array<TableRef>, } | { "type": "query", query: number, sql: string, } | { "type": "result", query: number, result: ResultEvent, } | { "type": "view", query: number, view: ResultView, } | { "type": "failed", query: number, error: Error, } | { "type": "done", end: ChatEnd, };
+export type AiEvent = { "type": "started", conversation: Conversation, answer: number, } | { "type": "text", text: string, } | { "type": "schema", tables: Array<TableRef>, } | { "type": "query", query: number, sql: string, } | { "type": "result", query: number, result: ResultEvent, } | { "type": "view", query: number, view: ResultView, } | { "type": "change", change: Change, } | { "type": "failed", query: number, error: Error, } | { "type": "done", end: ChatEnd, };
