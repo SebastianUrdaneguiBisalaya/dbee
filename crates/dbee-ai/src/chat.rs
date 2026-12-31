@@ -6,8 +6,8 @@
 use std::time::{Duration, Instant};
 
 use dbee_core::{
-    AiProvider, Error, ExecutionContext, PageRequest, Result, ResultPage, SqlDialect, SqlDriver,
-    TableRef, Value,
+    AiProvider, Description, Error, ExecutionContext, PageRequest, Result, ResultPage, SqlDialect,
+    SqlDriver, TableRef, Value,
 };
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
@@ -53,6 +53,8 @@ pub struct Question<'a> {
     pub key: &'a SecretString,
     /// A read-only session, the only one the model reaches.
     pub driver: &'a dyn SqlDriver,
+    /// What dbee stores about a database that cannot hold comments.
+    pub descriptions: &'a [Description],
     /// The conversation, which ends with a message of the user.
     pub messages: &'a [ChatMessage],
     /// Longest time each query may take.
@@ -222,7 +224,7 @@ async fn use_tool(
         }
         Ok(Action::Describe { tables }) => {
             on_event(ChatEvent::Schema(tables.clone()))?;
-            Ok(tools::describe(driver, &tables, &context).await?)
+            Ok(tools::describe(driver, &tables, question.descriptions, &context).await?)
         }
         Ok(Action::Query { sql }) => {
             let query = *queries;
@@ -348,8 +350,8 @@ mod tests {
     use std::{path::PathBuf, time::Duration};
 
     use dbee_core::{
-        AiProvider, ConnectionParams, Error, ExecutionContext, PageRequest, Result, SqlDriver,
-        TlsMode, Value,
+        AiProvider, ConnectionParams, Description, Error, ExecutionContext, PageRequest, Result,
+        SqlDriver, TableRef, TlsMode, Value,
     };
     use dbee_mysql::MysqlConnector;
     use dbee_postgres::PostgresConnector;
@@ -475,6 +477,15 @@ mod tests {
             model: "model",
             key: &"key".into(),
             driver,
+            // Only SQLite needs them, and only its tables have these names.
+            descriptions: &[None, Some("PLAN")].map(|column| Description {
+                table: TableRef {
+                    schema: Some("main".into()),
+                    name: "Users".into(),
+                },
+                column: column.map(Into::into),
+                text: format!("About {}", column.unwrap_or("them")),
+            }),
             messages,
             query_timeout: Duration::from_secs(5),
         };
@@ -557,6 +568,8 @@ mod tests {
             let last = &requests[6];
             for told in [
                 r#"\"name\":\"users\""#,
+                r#"\"comment\":\"About them\""#,
+                r#"\"comment\":\"About PLAN\""#,
                 r#"\"type\":\"enum\""#,
                 "The table does not exist or cannot be read.",
                 "a column does not exist, about: nam.",
@@ -697,6 +710,7 @@ mod tests {
             model: "model",
             key: &"key".into(),
             driver: &driver,
+            descriptions: &[],
             messages: &[user("Count")],
             query_timeout: Duration::MAX,
         };
@@ -736,6 +750,7 @@ mod tests {
             model: "model",
             key: &"key".into(),
             driver: &driver,
+            descriptions: &[],
             messages: &[user("Count")],
             query_timeout: Duration::from_millis(50),
         };

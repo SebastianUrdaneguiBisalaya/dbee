@@ -44,6 +44,30 @@ impl SqlDialect {
         }
     }
 
+    /// Writes `text` as a literal of a statement that takes no parameters, such
+    /// as `COMMENT`. Everything else has to use parameters. In MySQL it is only
+    /// right while `sql_mode` lacks `NO_BACKSLASH_ESCAPES`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidInput`] if it holds a NUL byte.
+    pub fn quote_text(self, text: &str) -> Result<String> {
+        if text.contains('\0') {
+            return Err(Error::InvalidInput {
+                message: "invalid text".into(),
+            });
+        }
+        let quoted = text.replace('\'', "''");
+        Ok(match self {
+            // Whether a plain one escapes backslashes depends on the session.
+            Self::Postgres if text.contains('\\') => {
+                format!("E'{}'", quoted.replace('\\', "\\\\"))
+            }
+            Self::Postgres | Self::Sqlite => format!("'{quoted}'"),
+            Self::Mysql => format!("'{}'", quoted.replace('\\', "\\\\")),
+        })
+    }
+
     /// Placeholder of the parameter at `position`, starting at 1. MySQL has no
     /// numbers: its placeholders take the parameters in order.
     pub fn placeholder(self, position: usize) -> String {
@@ -178,6 +202,20 @@ mod tests {
         assert_eq!(Mysql.quote_table(&table).unwrap(), "`s`.`a``b\"; --`");
         assert!(Mysql.quote_identifier("").is_err());
         assert!(Mysql.quote_identifier("a\0b").is_err());
+    }
+
+    #[test]
+    fn text_never_leaves_its_literal() {
+        use super::SqlDialect::{Postgres, Sqlite};
+        let text = r"\'; DROP TABLE t; --";
+        assert_eq!(Mysql.quote_text(text).unwrap(), r"'\\''; DROP TABLE t; --'");
+        assert_eq!(
+            Postgres.quote_text(text).unwrap(),
+            r"E'\\''; DROP TABLE t; --'"
+        );
+        assert_eq!(Postgres.quote_text("it's").unwrap(), "'it''s'");
+        assert_eq!(Sqlite.quote_text(text).unwrap(), r"'\''; DROP TABLE t; --'");
+        assert!(Postgres.quote_text("a\0b").is_err());
     }
 
     #[test]

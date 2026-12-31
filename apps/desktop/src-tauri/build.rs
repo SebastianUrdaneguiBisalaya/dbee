@@ -29,6 +29,8 @@ const COMMANDS: &[&str] = &[
     "csv_sample",
     "plan_changes",
     "apply_changes",
+    "plan_description",
+    "save_description",
     "list_databases",
     "list_schemas",
     "current_schema",

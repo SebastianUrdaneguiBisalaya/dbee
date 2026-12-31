@@ -618,6 +618,20 @@ preview: string,
  */
 targetsOneRow: boolean, };
 
+export type DescriptionChange = { 
+/**
+ * The table or view.
+ */
+table: TableRef, 
+/**
+ * The column, or `None` for the table itself.
+ */
+column: string | null, 
+/**
+ * The new text. `None` or a blank one removes the description.
+ */
+description: string | null, };
+
 export type ExportFormat = "csv" | "json";
 
 export type ExportSource = { "kind": "query", 

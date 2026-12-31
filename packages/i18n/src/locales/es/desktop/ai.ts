@@ -5,7 +5,7 @@ export const ai: Messages["desktop"]["ai"] = {
   title: "Proveedores de IA",
   description:
     "Usa tu propia API key. Se guarda en el almacén de credenciales de tu sistema y solo se envía a su proveedor.",
-  sent: "Cuando preguntas sobre una base de datos, el proveedor recibe tus mensajes, los nombres y tipos de sus tablas y columnas, y los comentarios escritos en ellas. No recibe sus filas.",
+  sent: "Cuando preguntas sobre una base de datos, el proveedor recibe tus mensajes, los nombres y tipos de sus tablas y columnas, y los comentarios y descripciones escritos en ellas. No recibe sus filas.",
   provider: "Proveedor",
   configured: "Configurado",
   key: (provider) => `API key de ${provider}`,

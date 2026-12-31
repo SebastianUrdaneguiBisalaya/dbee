@@ -21,6 +21,17 @@ export const schema: Messages["desktop"]["schema"] = {
     empty: "No hay tablas ni vistas.",
     view: (name) => `${name} (vista)`,
   },
+  description: {
+    title: (name) => `Descripción de ${name}`,
+    edit: (name) => `Editar la descripción de ${name}`,
+    none: "Sin descripción.",
+    comment: "Se guarda como comentario en la base de datos, así que la ve todo el que la usa.",
+    kept: "dbee la guarda en este equipo. El archivo de la base de datos no cambia.",
+    empty: "Déjala vacía para quitarla.",
+    review: "Revisar el SQL",
+    back: "Atrás",
+    run: "Ejecutar",
+  },
   structure: {
     title: "Estructura",
     loading: "Cargando estructura",
@@ -47,6 +58,7 @@ export const schema: Messages["desktop"]["schema"] = {
       properties: "Propiedades",
       references: "Referencia",
       from: "Desde",
+      description: "Descripción",
     },
   },
 };

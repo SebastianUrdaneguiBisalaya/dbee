@@ -19,6 +19,17 @@ export const schema = {
     empty: "No tables or views.",
     view: (name: string) => `${name} (view)`,
   },
+  description: {
+    title: (name: string) => `Description of ${name}`,
+    edit: (name: string) => `Edit the description of ${name}`,
+    none: "No description.",
+    comment: "It is saved as a comment in the database, so everyone who uses it sees it.",
+    kept: "dbee saves it on this computer. The database file does not change.",
+    empty: "Leave it empty to remove it.",
+    review: "Review the SQL",
+    back: "Back",
+    run: "Run",
+  },
   structure: {
     title: "Structure",
     loading: "Loading structure",
@@ -45,6 +56,7 @@ export const schema = {
       properties: "Properties",
       references: "References",
       from: "From",
+      description: "Description",
     },
   },
 };

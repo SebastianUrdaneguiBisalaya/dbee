@@ -30,10 +30,17 @@ export function TabView({ tab }: { tab: Tab }) {
   const readOnly = useConnections(
     (state) => state.connections.find(({ id }) => id === tab.connection)?.readOnly ?? true,
   );
+  const driver = useConnections(
+    (state) => state.connections.find(({ id }) => id === tab.connection)?.params.kind,
+  );
   const { id, table, kind, view, session, query, page, pending, loading, error, structure } = tab;
   const t = useMessages();
   const v = t.tabs.view;
   const canEdit = !readOnly && kind === "table" && session !== null && page !== null;
+  // dbee keeps the descriptions of SQLite, and MySQL has none for views.
+  const canDescribe =
+    session !== null &&
+    (driver === "sqlite" || (!readOnly && (driver === "postgres" || kind === "table")));
   const details = structure?.status === "ready" ? structure.data : null;
 
   // The relations make foreign keys and the row numbers links to other rows.
@@ -89,7 +96,22 @@ export function TabView({ tab }: { tab: Tab }) {
         </Button>
       </div>
       {view === "structure" && structure ? (
-        <Structure key={id} structure={structure} retry={() => void describe(id)} />
+        <Structure
+          key={id}
+          structure={structure}
+          retry={() => void describe(id)}
+          target={
+            canDescribe
+              ? {
+                  connection: tab.connection,
+                  session,
+                  table,
+                  name: fullName(table),
+                  saved: () => void describe(id, true),
+                }
+              : null
+          }
+        />
       ) : (
         <>
           <Filters

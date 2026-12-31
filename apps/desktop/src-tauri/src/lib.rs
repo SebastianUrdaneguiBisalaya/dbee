@@ -3,6 +3,7 @@
 mod ai;
 mod commands;
 mod connect;
+mod descriptions;
 mod docker;
 mod files;
 mod local;
@@ -69,6 +70,8 @@ pub fn run() -> tauri::Result<()> {
             sql::csv_sample,
             sql::plan_changes,
             sql::apply_changes,
+            descriptions::plan_description,
+            descriptions::save_description,
             sql::list_databases,
             sql::list_schemas,
             sql::current_schema,

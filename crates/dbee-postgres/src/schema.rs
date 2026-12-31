@@ -213,6 +213,27 @@ pub(crate) async fn database_comment(client: &Client) -> Result<Option<String>, 
     rows.first().map_or(Ok(None), |row| row.try_get(0))
 }
 
+/// What `COMMENT ON` calls the relation. `None` if it does not exist.
+pub(crate) async fn relation_kind(
+    client: &Client,
+    table: &TableRef,
+) -> Result<Option<String>, Error> {
+    let sql = format!(
+        "SELECT CASE c.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW'
+                               WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END
+         FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         WHERE {RELATIONS} AND c.relname = $2
+           AND CASE WHEN $1 IS NULL THEN pg_catalog.pg_table_is_visible(c.oid)
+                    ELSE n.nspname = $1 END"
+    );
+    let params = [
+        (&table.schema as _, Type::TEXT),
+        (&table.name as _, Type::TEXT),
+    ];
+    let found = client.query_typed(&sql, &params).await?;
+    found.first().map(|row| row.try_get(0)).transpose()
+}
+
 // The identifier of a relation and its comment.
 async fn relation(
     client: &Client,

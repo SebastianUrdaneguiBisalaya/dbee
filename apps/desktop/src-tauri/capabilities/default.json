@@ -31,6 +31,8 @@
     "allow-csv-sample",
     "allow-plan-changes",
     "allow-apply-changes",
+    "allow-plan-description",
+    "allow-save-description",
     "allow-list-databases",
     "allow-list-schemas",
     "allow-current-schema",

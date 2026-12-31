@@ -13,9 +13,9 @@ use async_trait::async_trait;
 use serde::Serialize;
 
 use crate::{
-    ChangeSet, CsvImport, Error, ExecutionContext, ExportFormat, ExportSource, Metadata,
-    PageRequest, PlannedStatement, ReferencingKey, Result, ResultPage, SchemaDiagram, SqlDialect,
-    TableQuery, TableRef, TableStructure, TableSummary, Value,
+    ChangeSet, CsvImport, DescriptionChange, Error, ExecutionContext, ExportFormat, ExportSource,
+    Metadata, PageRequest, PlannedStatement, ReferencingKey, Result, ResultPage, SchemaDiagram,
+    SqlDialect, TableQuery, TableRef, TableStructure, TableSummary, Value,
 };
 
 /// What every database connection can do.
@@ -192,6 +192,44 @@ pub trait SqlDriver: Driver {
     /// Fails if the catalog cannot be read within `context`.
     async fn database_comment(&self, _context: &ExecutionContext) -> Result<Option<String>> {
         Ok(None)
+    }
+
+    /// Generates the statement that saves a description as a comment, without
+    /// running it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidInput`] if the database cannot hold it, as in
+    /// SQLite, or the table or column does not exist, and [`Error::ReadOnly`]
+    /// on a read-only connection.
+    async fn plan_description(
+        &self,
+        _change: &DescriptionChange,
+        _context: &ExecutionContext,
+    ) -> Result<String> {
+        Err(invalid("this database has no comments"))
+    }
+
+    /// Runs the statement of a description only if it is still `approved`, the
+    /// one that the user saw. In PostgreSQL it becomes part of an open
+    /// transaction.
+    ///
+    /// # Errors
+    ///
+    /// See [`SqlDriver::plan_description`]; also fails if the statement is
+    /// another one by now, or the database rejects it.
+    async fn apply_description(
+        &self,
+        change: &DescriptionChange,
+        approved: &str,
+        context: &ExecutionContext,
+    ) -> Result<()> {
+        if self.plan_description(change, context).await? != approved {
+            return Err(invalid("the table changed, so review the SQL again"));
+        }
+        self.execute(approved, &[], PageRequest::default(), context)
+            .await?;
+        Ok(())
     }
 
     /// Lists the foreign keys that point at a table. Apart from

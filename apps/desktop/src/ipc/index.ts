@@ -16,6 +16,7 @@ import type {
   ConnectionId,
   CreationStage,
   CsvImport,
+  DescriptionChange,
   Detection,
   DownloadProgress,
   Engine,
@@ -202,6 +203,15 @@ export const planChanges = (args: Call & { changes: ChangeSet }) =>
 
 export const applyChanges = (args: Call & { changes: ChangeSet }) =>
   invoke<number>("apply_changes", args);
+
+/** The SQL that saves a description, to review it. Null if dbee keeps it itself, as in SQLite. */
+export const planDescription = (args: Call & { change: DescriptionChange }) =>
+  invoke<string | null>("plan_description", args);
+
+/** `approved` is the SQL that was reviewed: no other one runs. */
+export const saveDescription = (
+  args: Call & { change: DescriptionChange; approved: string | null },
+) => invoke<void>("save_description", args);
 
 export const listDatabases = (args: Call) => invoke<string[]>("list_databases", args);
 

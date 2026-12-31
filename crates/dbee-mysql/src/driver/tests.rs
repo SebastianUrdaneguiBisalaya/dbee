@@ -4,9 +4,10 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use dbee_core::{
-    ChangeSet, ConnectionParams, CsvImport, Dialer, Driver, Error, ExecutionContext, ExportFormat,
-    ExportSource, Field, PageRequest, Result, ResultPage, RowChange, SqlDriver, TableKind,
-    TableRef, TlsMode, TransactionState, Transport, Value, run_script,
+    ChangeSet, ConnectionParams, CsvImport, DescriptionChange, Dialer, Driver, Error,
+    ExecutionContext, ExportFormat, ExportSource, Field, PageRequest, Result, ResultPage,
+    RowChange, SqlDriver, TableKind, TableRef, TlsMode, TransactionState, Transport, Value,
+    run_script,
 };
 use secrecy::SecretString;
 use tokio::net::TcpStream;
@@ -663,4 +664,131 @@ async fn a_script_renumbers_ids_in_a_transaction() {
     let outcome = run_script(&reader, &bound, 10, &context(), |_| {}).await;
     assert_eq!(outcome.failure, Some((1, Error::ReadOnly)));
     assert_eq!(count(&driver, "renumbered").await, Value::Int(3));
+}
+
+#[tokio::test]
+#[ignore = "needs make db-up"]
+async fn a_new_description_keeps_the_rest_of_the_column() {
+    let driver = connect().await;
+    run(&driver, "DROP TABLE IF EXISTS described")
+        .await
+        .unwrap();
+    let table = create(
+        &driver,
+        "described",
+        r"(
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            `odd``,'name` VARCHAR(20) CHARACTER SET latin1 COLLATE latin1_bin NOT NULL
+                DEFAULT 'a''b\\c, COMMENT ''x''',
+            total DECIMAL(10,2) GENERATED ALWAYS AS (n * 2) STORED,
+            size INT GENERATED ALWAYS AS (LENGTH('COMMENT ''é''')) VIRTUAL NOT NULL,
+            changed TIMESTAMP(3) NULL DEFAULT CURRENT_TIMESTAMP(3)
+                ON UPDATE CURRENT_TIMESTAMP(3),
+            kind ENUM('a', 'b,c', 'é)') DEFAULT 'é)',
+            hidden INT DEFAULT NULL INVISIBLE,
+            raw VARBINARY(4) DEFAULT 0x00FFAA,
+            doc JSON DEFAULT (JSON_OBJECT('a', 1)),
+            place GEOMETRY NOT NULL SRID 4326,
+            n INT NOT NULL CHECK (n > 0),
+            parent INT UNSIGNED,
+            PRIMARY KEY (id), KEY by_n (n) COMMENT 'index', SPATIAL KEY (place),
+            FOREIGN KEY (parent) REFERENCES described (id)
+        )",
+    )
+    .await;
+    run(
+        &driver,
+        "INSERT INTO described (n, place) VALUES (3, ST_SRID(POINT(1, 2), 4326))",
+    )
+    .await
+    .unwrap();
+    let shown = async || {
+        let page = run(&driver, "SHOW CREATE TABLE described").await.unwrap();
+        page.rows[0][1].clone()
+    };
+    let change = |column: Option<&str>, text: Option<&str>| DescriptionChange {
+        table: table.clone(),
+        column: column.map(Into::into),
+        description: text.map(Into::into),
+    };
+    let write = async |change: &DescriptionChange| {
+        let sql = driver.plan_description(change, &context()).await.unwrap();
+        let applied = driver.apply_description(change, &sql, &context()).await;
+        assert_eq!(applied, Ok(()), "{sql}");
+    };
+    let before = shown().await;
+    let columns = driver.describe_table(&table, &context()).await.unwrap();
+    let mut targets = vec![None];
+    targets.extend(columns.columns.iter().map(|column| Some(&*column.name)));
+    assert_eq!(targets.len(), 13);
+    // Twice, so that a comment is also replaced.
+    for text in [
+        "first COMMENT 'x', y",
+        "It's\n\\'; DROP TABLE described; -- ? é",
+    ] {
+        for target in &targets {
+            write(&change(*target, Some(text))).await;
+        }
+        let found = driver.describe_table(&table, &context()).await.unwrap();
+        assert_eq!(found.comment.as_deref(), Some(text));
+        for column in found.columns {
+            assert_eq!(column.comment.as_deref(), Some(text), "{}", column.name);
+        }
+    }
+    for target in &targets {
+        write(&change(*target, None)).await;
+    }
+    assert_eq!(shown().await, before);
+    assert_eq!(count(&driver, "described").await, Value::Int(1));
+
+    // What was approved for another definition does not run.
+    let stale = change(Some("hidden"), Some("x"));
+    let sql = driver.plan_description(&stale, &context()).await.unwrap();
+    run(&driver, "ALTER TABLE described MODIFY hidden BIGINT")
+        .await
+        .unwrap();
+    let refused = driver.apply_description(&stale, &sql, &context()).await;
+    assert!(matches!(refused, Err(Error::InvalidInput { .. })));
+
+    let refused = async |change: DescriptionChange| {
+        let planned = driver.plan_description(&change, &context()).await;
+        assert!(
+            matches!(planned, Err(Error::InvalidInput { .. })),
+            "{planned:?}"
+        );
+    };
+    refused(change(Some("missing"), None)).await;
+    let view = "CREATE OR REPLACE VIEW described_view AS SELECT 1 AS n";
+    run(&driver, view).await.unwrap();
+    let mut view = change(None, None);
+    view.table.name = "described_view".into();
+    refused(view).await;
+    run(&driver, "DROP VIEW described_view").await.unwrap();
+    // It would be committed.
+    driver.begin(&context()).await.unwrap();
+    refused(change(None, Some("x"))).await;
+    driver.rollback(&context()).await.unwrap();
+    for setting in [
+        "sql_mode = 'NO_BACKSLASH_ESCAPES'",
+        "character_set_client = latin1",
+    ] {
+        let other = connect().await;
+        run(&other, &format!("SET SESSION {setting}"))
+            .await
+            .unwrap();
+        let change = change(None, None);
+        let planned = other.plan_description(&change, &context()).await;
+        assert!(matches!(planned, Err(Error::InvalidInput { .. })));
+        other.close().await.unwrap();
+    }
+    let reader = connector("localhost", TlsMode::Prefer, None, true)
+        .connect(&context())
+        .await
+        .unwrap();
+    let planned = reader
+        .plan_description(&change(None, None), &context())
+        .await;
+    assert_eq!(planned, Err(Error::ReadOnly));
+    reader.close().await.unwrap();
+    driver.close().await.unwrap();
 }
