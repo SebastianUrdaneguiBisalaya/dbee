@@ -13,6 +13,7 @@ rustls-platform-verifier.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tokio = { workspace = true, features = ["time"] }
 ts-rs.workspace = true
 
 [dev-dependencies]

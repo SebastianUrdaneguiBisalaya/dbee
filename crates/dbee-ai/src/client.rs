@@ -1,11 +1,11 @@
 //! Requests to the providers.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use dbee_core::{AiProvider, Error, ExecutionContext, Result, Usage};
 use reqwest::{
     RequestBuilder, Response, StatusCode,
-    header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue},
+    header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue, RETRY_AFTER},
     redirect::Policy,
 };
 use rustls::{ClientConfig, crypto::ring};
@@ -23,8 +23,37 @@ const ANTHROPIC_VERSION: &str = "2026-10-21";
 // The longest list, of a provider with hundreds of models, is far smaller.
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
+// Where Groq puts a call of the model that it could not read.
+const BAD_CALL: &str = "failed_generation";
+
 // The same for an answer, where each word comes with an event around it.
 const MAX_REPLY_BYTES: usize = 64 * 1024 * 1024;
+
+/// Why there is no reply, and whether the same request can work later.
+#[derive(Debug)]
+pub(crate) struct Refusal {
+    pub(crate) error: Error,
+    pub(crate) retry: Retry,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Retry {
+    Never,
+    /// At once: the model wrote a call that its provider could not read, which
+    /// another try usually solves.
+    Now,
+    /// After this time, if the provider told it.
+    Later(Option<Duration>),
+}
+
+impl From<Error> for Refusal {
+    fn from(error: Error) -> Self {
+        Self {
+            error,
+            retry: Retry::Never,
+        }
+    }
+}
 
 /// Talks to the providers over HTTPS.
 pub struct Client {
@@ -93,7 +122,8 @@ impl Client {
         let request = self.http.get(self.url(provider, path));
         context
             .run(async {
-                let response = send(provider, request, key).await.map_err(|error| {
+                let response = send(provider, request, key).await.map_err(|refusal| {
+                    let error = refusal.error;
                     // There is nothing else in this request to be wrong.
                     let refused = provider == AiProvider::Gemini
                         && matches!(error, Error::AiFailed { status: Some(400) });
@@ -114,8 +144,9 @@ impl Client {
         context: &ExecutionContext,
         on_text: &mut (dyn FnMut(&str) -> Result<()> + Send),
         usage: &mut Usage,
-    ) -> Result<Reply> {
+    ) -> std::result::Result<Reply, Refusal> {
         *usage = Usage::UNKNOWN;
+        let mut retry = Retry::Never;
         let (path, body, mut reader) = wire::encode(provider, request);
         let request = self
             .http
@@ -124,12 +155,14 @@ impl Client {
             .body(body.to_string());
         context
             .run(async {
-                let mut response = send(provider, request, key).await.inspect_err(|error| {
+                let mut response = send(provider, request, key).await.map_err(|refusal| {
                     // What a provider rejects is free, but it can go on with
                     // what it received before the connection was lost.
-                    if *error != Error::AiUnreachable {
+                    if refusal.error != Error::AiUnreachable && refusal.retry != Retry::Now {
                         *usage = Usage::NONE;
                     }
+                    retry = refusal.retry;
+                    refusal.error
                 })?;
                 let mut events = Events::default();
                 let mut received = 0;
@@ -143,8 +176,11 @@ impl Client {
                         if data == b"[DONE]" {
                             continue;
                         }
-                        let event = serde_json::from_slice(&data)
+                        let event: serde_json::Value = serde_json::from_slice(&data)
                             .map_err(|_| Error::AiFailed { status: None })?;
+                        if !event["error"][BAD_CALL].is_null() {
+                            retry = Retry::Now;
+                        }
                         let read = reader.read(&event, on_text);
                         *usage = reader.usage().unwrap_or(*usage);
                         read?;
@@ -153,6 +189,7 @@ impl Client {
                 reader.finish()
             })
             .await
+            .map_err(|error| Refusal { error, retry })
     }
 
     fn url(&self, provider: AiProvider, path: &str) -> String {
@@ -170,7 +207,7 @@ async fn send(
     provider: AiProvider,
     request: RequestBuilder,
     key: &SecretString,
-) -> Result<Response> {
+) -> std::result::Result<Response, Refusal> {
     let mut authorization = HeaderValue::from_str(&format!("Bearer {}", key.expose_secret()))
         .map_err(|_| Error::InvalidInput {
             message: "the API key has characters that cannot be sent".into(),
@@ -182,17 +219,57 @@ async fn send(
         request = request.header("anthropic-version", ANTHROPIC_VERSION);
     }
     let response = request.send().await.map_err(|_| Error::AiUnreachable)?;
-    let Some(error) = failure(response.status()) else {
+    let status = response.status();
+    let Some(error) = failure(status) else {
         return Ok(response);
     };
     // Gemini does not tell a wrong key from a wrong request by the status.
-    if provider == AiProvider::Gemini && response.status() == StatusCode::BAD_REQUEST {
+    if provider == AiProvider::Gemini && status == StatusCode::BAD_REQUEST {
         let said = body(response).await?;
         if String::from_utf8_lossy(&said).contains("API key") {
-            return Err(Error::AiKeyRejected);
+            return Err(Error::AiKeyRejected.into());
         }
+        return Err(error.into());
     }
-    Err(error)
+    let retry = match status.as_u16() {
+        // Too many requests or tokens in a minute, or too much work.
+        429 | 503 | 529 => {
+            let told = seconds(response.headers());
+            let said = body(response).await.unwrap_or_default();
+            retry(told, &String::from_utf8_lossy(&said))
+        }
+        400 if provider == AiProvider::Groq => {
+            let said = body(response).await.unwrap_or_default();
+            if String::from_utf8_lossy(&said).contains(BAD_CALL) {
+                Retry::Now
+            } else {
+                Retry::Never
+            }
+        }
+        _ => Retry::Never,
+    };
+    Err(Refusal { error, retry })
+}
+
+fn seconds(headers: &HeaderMap) -> Option<f64> {
+    headers.get(RETRY_AFTER)?.to_str().ok()?.trim().parse().ok()
+}
+
+// Only these marks are read from what the provider says.
+fn retry(told: Option<f64>, said: &str) -> Retry {
+    // No credit, and the daily limit of Gemini: a minute changes nothing.
+    if said.contains("insufficient_quota") || said.contains("PerDay") {
+        return Retry::Never;
+    }
+    // Gemini tells the time in the body, such as `"retryDelay": "12s"`.
+    let written = || {
+        let (_, rest) = said.split_once("\"retryDelay\"")?;
+        let rest = rest.trim_start_matches(|character: char| !character.is_ascii_digit());
+        let end = rest.find(|character: char| !character.is_ascii_digit() && character != '.')?;
+        rest[..end].parse().ok()
+    };
+    let wait = told.or_else(written);
+    Retry::Later(wait.and_then(|wait| Duration::try_from_secs_f64(wait).ok()))
 }
 
 // What the provider says is left out: it can quote part of the key.
@@ -226,7 +303,7 @@ mod tests {
     use secrecy::SecretString;
     use tokio::task::JoinHandle;
 
-    use super::Client;
+    use super::{Client, Retry, retry};
     use crate::{
         AiModel,
         testing::{Answer, serve},
@@ -292,6 +369,27 @@ mod tests {
         let client = Client::with_base("http://127.0.0.1:1".into()).unwrap();
         let outcome = list(&client, AiProvider::Openai).await;
         assert_eq!(outcome, Err(Error::AiUnreachable));
+    }
+
+    #[test]
+    fn only_limits_that_pass_soon_are_retried() {
+        let after = |seconds| Retry::Later(Some(Duration::from_secs(seconds)));
+        let gemini = r#"[{"error":{"details":[{"retryDelay": "12s"}]}}]"#;
+        for (told, said, expected) in [
+            (Some(7.0), "", after(7)),
+            (None, gemini, after(12)),
+            (None, "{}", Retry::Later(None)),
+            (Some(-1.0), "", Retry::Later(None)),
+            (None, r#"{"retryDelay":"#, Retry::Later(None)),
+            (Some(1.0), r#"{"code":"insufficient_quota"}"#, Retry::Never),
+            (
+                None,
+                r#"{"quotaId":"RequestsPerDay","retryDelay":"9s"}"#,
+                Retry::Never,
+            ),
+        ] {
+            assert_eq!(retry(told, said), expected, "{told:?} {said}");
+        }
     }
 
     #[tokio::test]

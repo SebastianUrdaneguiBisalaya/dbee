@@ -178,7 +178,7 @@ impl Recorder {
                 // Too often to save it each time.
                 return;
             }
-            ChatEvent::Schema(_) => {}
+            ChatEvent::Schema(_) | ChatEvent::Waiting(_) => {}
             ChatEvent::Query { sql, .. } => {
                 self.queries.push(self.parts.len());
                 self.parts.push(AnswerPart::Query {

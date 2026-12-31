@@ -107,7 +107,7 @@ export type Answer = {
   /** Its tokens, or null if it was written before they were counted. */
   usage: Usage | null;
   /** What the model is doing, when nothing else shows it. */
-  activity: "thinking" | "schema" | null;
+  activity: "thinking" | "schema" | { wait: number } | null;
 };
 
 export type ChatMessage = { key: string; role: "user"; text: string } | Answer;
@@ -164,6 +164,10 @@ type State = {
   showOnPage: (key: string) => void;
   loadOlder: (key: string) => Promise<void>;
   setDraft: (key: string, draft: string) => void;
+  /**
+   * Chooses the database to ask about. A conversation is about one, so once it
+   * started this goes on in a new one, with what was being written.
+   */
   setConnection: (key: string, connection: ConnectionId) => void;
   /** Sends what was written. */
   send: (key: string) => Promise<void>;
@@ -451,6 +455,10 @@ export const useChat = create<State>()((set, get) => {
         usage = event.usage;
         const saved = find(key)?.conversation;
         if (saved) patch(key, { conversation: { ...saved, usage: event.total } });
+        // It comes before each request, so the wait is over.
+        if (activity === null || typeof activity === "string") return;
+        activity = "thinking";
+        update();
         return;
       }
       if (event.type === "text") {
@@ -463,6 +471,8 @@ export const useChat = create<State>()((set, get) => {
         activity = null;
       } else if (event.type === "schema") {
         activity = "schema";
+      } else if (event.type === "waiting") {
+        activity = { wait: event.seconds };
       } else if (event.type === "query") {
         queries[event.query] = parts.length;
         results[event.query] = collector();
@@ -634,10 +644,17 @@ export const useChat = create<State>()((set, get) => {
     setDraft: (key, draft) => patch(key, { draft }),
     setConnection: (key, connection) => {
       const thread = find(key);
-      // A conversation is about one database.
-      if (thread && !thread.conversation && !thread.running) {
+      if (!thread || thread.connection === connection) return;
+      if (!thread.conversation && !thread.running) {
         patch(key, { connection, error: null });
+        return;
       }
+      get().start(connection);
+      const next = get().current;
+      if (next === null || next === key || thread.draft === "") return;
+      const waiting = find(next)?.draft ?? "";
+      patch(next, { draft: waiting === "" ? thread.draft : `${waiting}\n\n${thread.draft}` });
+      patch(key, { draft: "" });
     },
 
     send: (key) => answer(key, false),

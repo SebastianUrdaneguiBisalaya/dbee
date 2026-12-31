@@ -149,7 +149,8 @@ export const ChangeCard = memo(function ChangeCard({
               {moved && <p className="text-muted-foreground">{t.query.affects.changed}</p>}
             </div>
           )}
-          {counting && <p className="text-xs text-muted-foreground">{c.countHint}</p>}
+          {!saved && <p className="text-xs text-muted-foreground">{c.writing}</p>}
+          {saved && counting && <p className="text-xs text-muted-foreground">{c.countHint}</p>}
           {locked && <p className="text-muted-foreground">{c.locked}</p>}
           {error && (
             <p role="alert" className="text-xs text-destructive select-text">

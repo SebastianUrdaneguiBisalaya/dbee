@@ -108,10 +108,10 @@ export const app = {
     docker: (detail: string) => `Docker reported an error: ${detail}`,
     aiKeyRejected: "The provider rejected the API key. Check it or create another one.",
     aiLimited:
-      "The provider reached a limit of your account. Check its credit, or wait and try again.",
+      "The provider refused the request because of the limits of your account: requests or tokens for each minute or day, or its credit. Wait and try again, or choose another model.",
     aiUnreachable: "The provider could not be reached. Check your internet connection.",
     aiFailed: (status: number | null) =>
-      `The provider could not answer${status === null ? "" : ` (code ${status})`}. Try again later.`,
+      `The provider could not answer${status === null ? "" : ` (code ${status})`}. Try again, or choose another model.`,
     multipleStatements: "Nothing was run: run one statement at a time. Select one and run it.",
     hostKeyChanged: (host: string) => `The SSH host key of ${host} changed.`,
     unknownHostKey: (host: string) => `The SSH host key of ${host} was not approved.`,

@@ -82,7 +82,11 @@ function AnswerView({
       {writing && activity && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner className="size-3.5" />
-          {activity === "schema" ? c.readingSchema : c.thinking}
+          {activity === "schema"
+            ? c.readingSchema
+            : activity === "thinking"
+              ? c.thinking
+              : c.waiting(activity.wait)}
         </p>
       )}
       {note && (
