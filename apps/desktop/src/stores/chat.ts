@@ -33,6 +33,7 @@ import {
   type ResultEvent,
   type ResultView,
   type SharedRows,
+  type Usage,
 } from "../ipc";
 import { useAi } from "./ai";
 import { useConnections } from "./connections";
@@ -103,6 +104,8 @@ export type Answer = {
   /** Null while it is written, or if it was interrupted. */
   end: AnswerEnd | null;
   error: string | null;
+  /** Its tokens, or null if it was written before they were counted. */
+  usage: Usage | null;
   /** What the model is doing, when nothing else shows it. */
   activity: "thinking" | "schema" | null;
 };
@@ -233,7 +236,7 @@ const newChange = (change: Change): ChangePart => ({
   running: null,
 });
 
-const restored = ({ id, content }: Message): ChatMessage => {
+const restored = ({ id, content, usage }: Message): ChatMessage => {
   const key = String(id);
   if (content.role === "user") return { key, role: "user", text: content.text };
   return {
@@ -249,6 +252,7 @@ const restored = ({ id, content }: Message): ChatMessage => {
     saved: id,
     end: content.end,
     error: null,
+    usage,
     activity: null,
   };
 };
@@ -407,6 +411,7 @@ export const useChat = create<State>()((set, get) => {
       saved: null,
       end: null,
       error: null,
+      usage: null,
       activity: "thinking",
     };
     patch(key, {
@@ -419,7 +424,7 @@ export const useChat = create<State>()((set, get) => {
     let started: number | null = null;
     const chosen = useAi.getState().choice?.provider;
     const provider = chosen ? providerNames[chosen] : "";
-    let { parts, activity }: Pick<Answer, "parts" | "activity"> = empty;
+    let { parts, activity, usage }: Pick<Answer, "parts" | "activity" | "usage"> = empty;
     // Where each query is among the parts.
     const queries: number[] = [];
     const results: ReturnType<typeof collector>[] = [];
@@ -427,7 +432,7 @@ export const useChat = create<State>()((set, get) => {
     const update = (change: Partial<Answer> = {}) => {
       clearTimeout(waiting);
       waiting = undefined;
-      patchAnswer(key, id, (shown) => ({ ...shown, parts, activity, ...change }));
+      patchAnswer(key, id, (shown) => ({ ...shown, parts, activity, usage, ...change }));
     };
     const settle = (query: number, change: Partial<QueryPart>) => {
       parts = parts.map((part, index) =>
@@ -440,6 +445,12 @@ export const useChat = create<State>()((set, get) => {
         started = event.answer;
         patch(key, { conversation: event.conversation });
         void get().refresh();
+        return;
+      }
+      if (event.type === "usage") {
+        usage = event.usage;
+        const saved = find(key)?.conversation;
+        if (saved) patch(key, { conversation: { ...saved, usage: event.total } });
         return;
       }
       if (event.type === "text") {

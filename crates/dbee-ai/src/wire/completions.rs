@@ -1,9 +1,9 @@
 //! The Chat Completions API, as Gemini and Groq offer it.
 
-use dbee_core::{Error, Result};
+use dbee_core::{Error, Result, Usage};
 use serde_json::{Value, json};
 
-use super::{Call, Reader, Reply, Request, Stop, Turn, append, arguments, failure, text};
+use super::{Call, Reader, Reply, Request, Stop, Turn, append, arguments, count, failure, text};
 
 pub(super) fn body(request: &Request) -> Value {
     let tools: Vec<_> = request
@@ -25,6 +25,7 @@ pub(super) fn body(request: &Request) -> Value {
     json!({
         "model": request.model,
         "stream": true,
+        "stream_options": { "include_usage": true },
         "tools": tools,
         "tool_choice": if request.calls { "auto" } else { "none" },
         "messages": messages,
@@ -73,6 +74,7 @@ pub(super) struct Stream {
     calls: Vec<(Option<u64>, Value)>,
     // Set by the last event of the answer.
     stop: Option<Stop>,
+    usage: Option<Usage>,
 }
 
 impl Stream {
@@ -112,6 +114,22 @@ impl Stream {
 
 impl Reader for Stream {
     fn read(&mut self, event: &Value, on_text: &mut dyn FnMut(&str) -> Result<()>) -> Result<()> {
+        // Groq also has a place of its own. Each one counts from the start.
+        for usage in [&event["x_groq"]["usage"], &event["usage"]] {
+            if let Some(input) = count(usage, "prompt_tokens") {
+                let written = count(usage, "completion_tokens").unwrap_or(0);
+                // Gemini can count its reasoning only in the total.
+                let rest = count(usage, "total_tokens")
+                    .unwrap_or(0)
+                    .saturating_sub(input);
+                self.usage = Some(Usage {
+                    input,
+                    cached: count(&usage["prompt_tokens_details"], "cached_tokens"),
+                    output: written.max(rest),
+                    complete: false,
+                });
+            }
+        }
         if event["error"].is_object() {
             return Err(failure(&event["error"]));
         }
@@ -134,6 +152,14 @@ impl Reader for Stream {
             });
         }
         Ok(())
+    }
+
+    fn usage(&self) -> Option<Usage> {
+        self.usage.map(|usage| Usage {
+            // Gemini reports them while it writes.
+            complete: self.stop.is_some(),
+            ..usage
+        })
     }
 
     fn finish(self: Box<Self>) -> Result<Reply> {

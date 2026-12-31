@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use dbee_core::{
     AiProvider, ChangeState, Column, Description, Error, ExecutionContext, PageRequest, Proposal,
-    Result, ResultPage, ResultView, SqlDialect, SqlDriver, TableRef, Value,
+    Result, ResultPage, ResultView, SqlDialect, SqlDriver, TableRef, Usage, Value,
 };
 use secrecy::SecretString;
 use serde::Serialize;
@@ -124,6 +124,9 @@ pub enum ChatEvent {
         /// What the database reported.
         error: Error,
     },
+    /// The tokens of the answer until now, adding up its requests. It comes
+    /// before each one too, when they are not known.
+    Usage(Usage),
 }
 
 /// How an answer ended.
@@ -172,6 +175,7 @@ impl Client {
         let tools = tools::all(analysis);
         let mut used = Used::default();
         let mut written = false;
+        let mut spent = Usage::NONE;
         for step in 1..=MAX_STEPS {
             let request = Request {
                 model: question.model,
@@ -180,6 +184,10 @@ impl Client {
                 tools: &tools,
                 calls: step < MAX_STEPS,
             };
+            let left = limits.left()?;
+            // In case dbee closes before the reply ends.
+            on_event(ChatEvent::Usage(spent.plus(Usage::UNKNOWN)))?;
+            let mut usage = Usage::NONE;
             // What it says between tools is a paragraph of its own.
             let mut apart = written;
             let mut on_text = |text: &str| {
@@ -197,10 +205,14 @@ impl Client {
                     question.provider,
                     question.key,
                     &request,
-                    &limits.left()?,
+                    &left,
                     &mut on_text,
+                    &mut usage,
                 )
-                .await?;
+                .await;
+            spent = spent.plus(usage);
+            on_event(ChatEvent::Usage(spent))?;
+            let reply = reply?;
             match reply.stop {
                 Stop::Length => return Ok(ChatEnd::Length),
                 Stop::Refused => return Ok(ChatEnd::Refused),
@@ -504,7 +516,7 @@ mod tests {
     use dbee_core::{
         AiProvider, CancellationToken, ChangeState, ChartKind, ChartTheme, ConnectionParams,
         Description, Error, ExecutionContext, PageRequest, Result, ResultView, SqlDriver, TableRef,
-        TlsMode, Value, ViewColumn,
+        TlsMode, Usage, Value, ViewColumn,
     };
     use dbee_mysql::MysqlConnector;
     use dbee_postgres::PostgresConnector;
@@ -1092,6 +1104,128 @@ mod tests {
             assert!(last.contains(r#"\"values\":[\"secret plan\"]"#), "{last}");
             assert_eq!(last.matches("secret").count(), 1, "{last}");
             write("DROP TABLE ai_chat").await;
+        }
+    }
+
+    // The same answer, with tokens as each provider reports them.
+    fn spending(provider: AiProvider, mut answer: Answer, usage: [u64; 3]) -> Answer {
+        let [input, cached, output] = usage;
+        let details = json!({ "cached_tokens": cached });
+        let mut add = |event: serde_json::Value| {
+            answer.body.push_str(&format!("data: {event}\n\n"));
+        };
+        match provider {
+            AiProvider::Anthropic => {
+                add(json!({"type": "message_start", "message": {"usage": {
+                    "input_tokens": input - cached - 1, "cache_creation_input_tokens": 1,
+                    "cache_read_input_tokens": cached, "output_tokens": 1}}}));
+                add(json!({"type": "message_delta", "delta": {},
+                           "usage": {"output_tokens": output}}));
+            }
+            AiProvider::Openai => {
+                let usage = json!({"input_tokens": input, "input_tokens_details": details,
+                                   "output_tokens": output});
+                let ended = format!(r#""response":{{"usage":{usage}}}"#);
+                answer.body = answer.body.replace(r#""response":{}"#, &ended);
+            }
+            AiProvider::Groq => add(json!({"choices": [], "x_groq": {"usage": {
+                "prompt_tokens": input, "completion_tokens": output,
+                "prompt_tokens_details": details}}})),
+            // Part of what it wrote is only in the total.
+            AiProvider::Gemini => {
+                for total in [input + 1, input + output] {
+                    add(json!({"choices": [], "usage": {
+                        "prompt_tokens": input, "completion_tokens": 1, "total_tokens": total,
+                        "prompt_tokens_details": details}}));
+                }
+            }
+        }
+        answer
+    }
+
+    fn spent(events: &[ChatEvent]) -> Usage {
+        let last = events.iter().rev().find_map(|event| match event {
+            ChatEvent::Usage(usage) => Some(*usage),
+            _ => None,
+        });
+        last.unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_tokens_of_every_step_are_added_up() {
+        let (_file, driver) = database("tokens").await;
+        let context = ExecutionContext::default();
+        for provider in AiProvider::ALL {
+            let step = || {
+                let answer = call(provider, "list_tables", r#"{"search":null}"#);
+                spending(provider, answer, [100, 40, 10])
+            };
+            let end = say(provider, "Done.");
+            let expected = Usage {
+                input: 300,
+                cached: Some(90),
+                output: 30,
+                complete: true,
+            };
+            let last = spending(provider, end, [200, 50, 20]);
+            let (client, received) = serve(vec![step(), last]).await;
+            let (end, events) = ask(&client, provider, &driver, &[user("Hi")], &context).await;
+            assert_eq!(end, Ok(ChatEnd::Finished));
+            assert_eq!(spent(&events), expected, "{provider:?}");
+            let asked = received.await.unwrap()[0].contains(r#""include_usage":true"#);
+            let compatible = matches!(provider, AiProvider::Groq | AiProvider::Gemini);
+            assert_eq!(asked, compatible);
+
+            // What is missing is told, never counted as zero.
+            let first = Usage {
+                input: 100,
+                cached: Some(40),
+                output: 10,
+                complete: false,
+            };
+            let silent = say(provider, "Done.");
+            for (second, ends) in [(silent, true), (Answer::stream(&[]), false)] {
+                let (client, _) = serve(vec![step(), second]).await;
+                let (end, events) = ask(&client, provider, &driver, &[user("Hi")], &context).await;
+                assert_eq!(end.is_ok(), ends);
+                assert_eq!(spent(&events), first, "{provider:?}");
+            }
+
+            // A rejected request spends nothing.
+            let rejected = Answer {
+                status: "401 Unauthorized".into(),
+                ..Answer::stream(&[])
+            };
+            let (client, _) = serve(vec![rejected]).await;
+            let (end, events) = ask(&client, provider, &driver, &[user("Hi")], &context).await;
+            assert_eq!(end, Err(Error::AiKeyRejected));
+            assert_eq!(spent(&events), Usage::NONE);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_fails_counts_what_was_reported() {
+        let (_file, driver) = database("cut").await;
+        let context = ExecutionContext::default();
+        let started = json!({"type": "message_start",
+                             "message": {"usage": {"input_tokens": 70, "output_tokens": 2}}});
+        let failed = json!({"type": "response.failed", "response": {
+            "error": {"code": "server_error"},
+            "usage": {"input_tokens": 70, "output_tokens": 2}}});
+        for (provider, event, complete) in [
+            (AiProvider::Anthropic, started, false),
+            (AiProvider::Openai, failed, true),
+        ] {
+            let (client, _) = serve(vec![Answer::stream(&[event])]).await;
+            let (end, events) = ask(&client, provider, &driver, &[user("Hi")], &context).await;
+            assert!(end.is_err());
+            let expected = Usage {
+                input: 70,
+                cached: None,
+                output: 2,
+                complete,
+            };
+            assert_eq!(spent(&events), expected);
         }
     }
 

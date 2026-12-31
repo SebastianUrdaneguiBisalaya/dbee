@@ -4,7 +4,7 @@
 //! of a failed one, which can quote a value.
 
 use dbee_core::{
-    AiProvider, ChangeState, ChartTheme, Error, PageRequest, Proposal, Result, ResultView,
+    AiProvider, ChangeState, ChartTheme, Error, PageRequest, Proposal, Result, ResultView, Usage,
 };
 use rusqlite::{Connection as Database, OptionalExtension, Row, params, types::Type};
 use serde::{Deserialize, Serialize};
@@ -41,6 +41,8 @@ pub struct Conversation {
     pub created_at: i64,
     /// When its last message was written, in milliseconds since the Unix epoch.
     pub updated_at: i64,
+    /// The tokens of all its answers, also of the ones that were replaced.
+    pub usage: Usage,
 }
 
 /// A piece of an answer, in the order the model wrote them.
@@ -135,6 +137,9 @@ pub struct Message {
     /// Whether it was written in analysis mode, so that it can repeat values
     /// of the database.
     pub analysis: bool,
+    /// The tokens of an answer. `None` if it asked for nothing, or was written
+    /// before dbee counted them.
+    pub usage: Option<Usage>,
 }
 
 /// What starts an answer.
@@ -240,14 +245,22 @@ impl Store {
         }
         insert(None)?;
         let answer = transaction.last_insert_rowid();
+        transaction
+            .execute(
+                "INSERT INTO answer_usage (message_id, conversation_id, input, output, complete)
+                 VALUES (?1, ?2, 0, 0, TRUE)",
+                [answer, conversation],
+            )
+            .map_err(storage_error)?;
         let found = conversation_of(&transaction, conversation)?.ok_or_else(missing)?;
         transaction.commit().map_err(storage_error)?;
         Ok((found, answer))
     }
 
     /// Replaces what is saved of an answer. `end` is `None` while the model
-    /// writes. Does nothing if the answer was deleted meanwhile. A change that
-    /// was already saved keeps its state, whatever `parts` says.
+    /// writes. If the answer was deleted meanwhile, only its `usage` is saved, as
+    /// long as the conversation is there. A change that was already saved keeps
+    /// its state, whatever `parts` says.
     ///
     /// # Errors
     ///
@@ -257,6 +270,7 @@ impl Store {
         answer: i64,
         parts: &[AnswerPart],
         end: Option<AnswerEnd>,
+        usage: Usage,
     ) -> Result<()> {
         let parts: Vec<_> = parts
             .iter()
@@ -287,6 +301,19 @@ impl Store {
             .execute(
                 "UPDATE messages SET parts = ?2, ended = ?3 WHERE id = ?1 AND question IS NULL",
                 params![answer, written, end.map_err(storage_error)?],
+            )
+            .map_err(storage_error)?;
+        transaction
+            .execute(
+                "UPDATE answer_usage SET input = ?2, cached = ?3, output = ?4, complete = ?5
+                 WHERE message_id = ?1",
+                params![
+                    answer,
+                    tokens(usage.input),
+                    usage.cached.map(tokens),
+                    tokens(usage.output),
+                    usage.complete
+                ],
             )
             .map_err(storage_error)?;
         if changed > 0 {
@@ -367,7 +394,7 @@ impl Store {
                     page.limit(),
                     offset(page)
                 ],
-                conversation,
+                |row| conversation(&database, row),
             )
             .map_err(storage_error)?;
         rows.map(|row| row.map_err(storage_error)).collect()
@@ -382,8 +409,9 @@ impl Store {
         let database = self.database();
         let mut statement = database
             .prepare(
-                "SELECT id, question, parts, ended, created_at, analysis FROM messages
-                 WHERE conversation_id = ?1 ORDER BY id DESC LIMIT ?2 OFFSET ?3",
+                "SELECT id, question, parts, ended, created_at, analysis, input, cached, output,
+                 complete FROM messages LEFT JOIN answer_usage ON message_id = id
+                 WHERE messages.conversation_id = ?1 ORDER BY id DESC LIMIT ?2 OFFSET ?3",
             )
             .map_err(storage_error)?;
         let rows = statement
@@ -398,11 +426,14 @@ impl Store {
                             .transpose()?,
                     },
                 };
+                let counted = row.get::<_, Option<i64>>(6)?.is_some();
+                let usage = counted.then(|| usage(row, 6)).transpose()?;
                 Ok(Message {
                     id: row.get(0)?,
                     content,
                     created_at: row.get(4)?,
                     analysis: row.get(5)?,
+                    usage: usage.filter(|usage| *usage != Usage::NONE),
                 })
             })
             .map_err(storage_error)?;
@@ -490,12 +521,12 @@ impl Store {
 fn conversation_of(database: &Database, id: i64) -> Result<Option<Conversation>> {
     let sql = format!("SELECT {COLUMNS} FROM conversations WHERE id = ?1");
     database
-        .query_row(&sql, [id], conversation)
+        .query_row(&sql, [id], |row| conversation(database, row))
         .optional()
         .map_err(storage_error)
 }
 
-fn conversation(row: &Row<'_>) -> rusqlite::Result<Conversation> {
+fn conversation(database: &Database, row: &Row<'_>) -> rusqlite::Result<Conversation> {
     let provider: AiProvider = json(3, &row.get::<_, String>(3)?)?;
     Ok(Conversation {
         id: row.get(0)?,
@@ -507,7 +538,33 @@ fn conversation(row: &Row<'_>) -> rusqlite::Result<Conversation> {
         },
         created_at: row.get(5)?,
         updated_at: row.get(6)?,
+        usage: total(database, row.get(0)?)?,
     })
+}
+
+fn total(database: &Database, conversation: i64) -> rusqlite::Result<Usage> {
+    let sql = "SELECT coalesce(sum(input), 0), sum(cached), coalesce(sum(output), 0),
+               coalesce(min(complete), TRUE) FROM answer_usage WHERE conversation_id = ?1";
+    database
+        .prepare_cached(sql)?
+        .query_row([conversation], |row| usage(row, 0))
+}
+
+fn usage(row: &Row<'_>, first: usize) -> rusqlite::Result<Usage> {
+    let count = |column| -> rusqlite::Result<_> {
+        let saved = row.get::<_, Option<i64>>(column)?;
+        Ok(saved.map(i64::unsigned_abs))
+    };
+    Ok(Usage {
+        input: count(first)?.unwrap_or(0),
+        cached: count(first + 1)?,
+        output: count(first + 2)?.unwrap_or(0),
+        complete: row.get(first + 3)?,
+    })
+}
+
+fn tokens(count: u64) -> i64 {
+    i64::try_from(count).unwrap_or(i64::MAX)
 }
 
 pub(crate) fn json<'a, T: Deserialize<'a>>(column: usize, text: &'a str) -> rusqlite::Result<T> {
@@ -608,9 +665,11 @@ mod tests {
                 sent: false,
             },
         ];
-        store.save_answer(answer, &parts, None).unwrap();
+        store
+            .save_answer(answer, &parts, None, Usage::NONE)
+            .unwrap();
         let end = Some(AnswerEnd::Cancelled);
-        store.save_answer(answer, &parts, end).unwrap();
+        store.save_answer(answer, &parts, end, Usage::NONE).unwrap();
         let saved = MessageContent::Assistant { parts, end };
         assert_eq!(read(&store, started.id)[0], saved);
 
@@ -626,7 +685,9 @@ mod tests {
         assert_eq!(again.choice, choice("other"));
         assert_ne!(second, answer);
         // The one that was replaced can still be writing.
-        store.save_answer(answer, &[text("late")], end).unwrap();
+        store
+            .save_answer(answer, &[text("late")], end, Usage::NONE)
+            .unwrap();
         assert_eq!(read(&store, started.id).len(), 2);
         assert_eq!(read(&store, started.id)[0], empty(None));
         let modes = store.messages(started.id, PageRequest::default()).unwrap();
@@ -638,6 +699,52 @@ mod tests {
         assert_eq!(messages[1], user("And?"));
         let last = store.messages(started.id, PageRequest::new(1, 1)).unwrap();
         assert_eq!(last[0].content, user("And?"));
+    }
+
+    #[test]
+    fn tokens_are_added_up_and_replaced_answers_still_count() {
+        let store = Store::open_in_memory().unwrap();
+        let used = |input, cached, complete| Usage {
+            input,
+            cached,
+            output: 5,
+            complete,
+        };
+        let total = || {
+            let found = store.conversations(None, "", PageRequest::default());
+            found.unwrap()[0].usage
+        };
+        let saved = |conversation| {
+            let found = store.messages(conversation, PageRequest::default());
+            let usages = found.unwrap().into_iter().map(|message| message.usage);
+            usages.collect::<Vec<_>>()
+        };
+        let (started, first) = ask(&store, "a", None, Some("Hi")).unwrap();
+        assert_eq!(started.usage, Usage::NONE);
+        assert_eq!(saved(started.id), [None, None]);
+        let end = Some(AnswerEnd::Finished);
+        store
+            .save_answer(first, &[], end, used(100, Some(30), true))
+            .unwrap();
+        // Answered again, after which the first one still ends.
+        let (again, second) = ask(&store, "a", Some(started.id), None).unwrap();
+        assert_eq!(again.usage, used(100, Some(30), true));
+        store
+            .save_answer(first, &[], end, used(110, Some(30), true))
+            .unwrap();
+        let cut = used(20, None, false);
+        store.save_answer(second, &[], end, cut).unwrap();
+        assert_eq!(saved(started.id), [Some(cut), None]);
+        assert_eq!(total(), used(110, Some(30), true).plus(cut));
+
+        store.delete_conversation(started.id).unwrap();
+        store.save_answer(second, &[], end, cut).unwrap();
+        let sql = "SELECT count(*) FROM answer_usage";
+        let left: i64 = store
+            .database()
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
     }
 
     #[test]
@@ -660,7 +767,9 @@ mod tests {
             "view":{"type":"chart","title":null,"kind":"bar","x":{"name":"a","header":null},
             "series":[{"name":"b","header":null}],"split":null}}]"#;
         let mut parts: Vec<AnswerPart> = json(2, old).unwrap();
-        store.save_answer(answer, &parts, None).unwrap();
+        store
+            .save_answer(answer, &parts, None, Usage::NONE)
+            .unwrap();
         store
             .set_chart_theme(answer, 1, ChartTheme::Economist)
             .unwrap();
@@ -757,7 +866,9 @@ mod tests {
         store.delete_conversation(first.id).unwrap();
         // Its answer may end afterwards.
         let end = Some(AnswerEnd::Finished);
-        store.save_answer(answer, &[text("late")], end).unwrap();
+        store
+            .save_answer(answer, &[text("late")], end, Usage::NONE)
+            .unwrap();
         assert_eq!(count(), "2 4");
         let a = ConnectionId("a".into());
         store.clear_conversations(Some(&a)).unwrap();
@@ -784,7 +895,9 @@ mod tests {
                 sent: false,
             },
         ];
-        store.save_answer(answer, &parts, None).unwrap();
+        store
+            .save_answer(answer, &parts, None, Usage::NONE)
+            .unwrap();
         let saved = format!("{:?}", read(&store, started.id));
         assert!(!saved.contains("hunter2"), "{saved}");
         // The rest is saved as it was written.

@@ -8,7 +8,7 @@ use dbee_core::{
     Error, ExportFormat, ExportSource, Field, Filter, ForeignKey, IndexInfo, MatchMode, Metadata,
     MetadataColumn, MetadataFunction, MetadataTable, PageRequest, PlannedStatement, Proposal,
     ReferencingKey, ResultView, RowChange, Sort, SshParams, TableKind, TableQuery, TableRef,
-    TableStructure, TableSummary, TlsMode, TransactionState, Value, ViewColumn,
+    TableStructure, TableSummary, TlsMode, TransactionState, Usage, Value, ViewColumn,
 };
 use dbee_core::{DiagramColumn, DiagramRelation, DiagramTable, SchemaDiagram};
 use dbee_docker::{Detection, Engine};
@@ -124,6 +124,7 @@ fn generate() -> String {
         AiModel::decl(&config),
         AiChoice::decl(&config),
         AiSettings::decl(&config),
+        Usage::decl(&config),
         ViewColumn::decl(&config),
         ChartKind::decl(&config),
         ChartTheme::decl(&config),

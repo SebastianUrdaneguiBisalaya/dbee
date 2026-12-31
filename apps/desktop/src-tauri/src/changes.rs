@@ -244,7 +244,7 @@ mod tests {
 
     use dbee_core::{
         AiProvider, ChangeState, ConnectionParams, Destructive, Error, ExecutionContext,
-        MetadataCache, PageRequest, SqlDialect, Value,
+        MetadataCache, PageRequest, SqlDialect, Usage, Value,
     };
     use dbee_storage::{AiChoice, AnswerPart, Change, ConnectionDraft, ConnectionId, NewQuestion};
 
@@ -328,7 +328,10 @@ mod tests {
                 (AnswerPart::Change { change }, approval)
             })
             .unzip();
-        state.store.save_answer(answer, &parts, None).unwrap();
+        state
+            .store
+            .save_answer(answer, &parts, None, Usage::NONE)
+            .unwrap();
         approvals
     }
 

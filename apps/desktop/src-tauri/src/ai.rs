@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use dbee_ai::{AiModel, Analysis, ChatEnd, ChatEvent, Client, MAX_MESSAGES, Question, SharedRows};
 use dbee_core::{
     AiProvider, ChangeState, Error, ExecutionContext, PageRequest, Result, ResultView, TableRef,
+    Usage,
 };
 use dbee_storage::{AiChoice, Change, Conversation, NewQuestion, SecretString, Store};
 use serde::Serialize;
@@ -172,6 +173,11 @@ pub(crate) enum AiEvent {
         query: usize,
         error: Error,
     },
+    /// The tokens of the answer until now, and of its whole conversation.
+    Usage {
+        usage: Usage,
+        total: Usage,
+    },
     Done {
         end: ChatEnd,
     },
@@ -256,6 +262,7 @@ pub(crate) async fn ask_ai(
     };
     let mut recorder = Recorder::new(state.store.clone(), answer);
     let mut started = Instant::now();
+    let before = conversation.usage;
     let mut on_event = |event| {
         recorder.add(&event);
         match event {
@@ -278,6 +285,10 @@ pub(crate) async fn ask_ai(
                 },
             }),
             ChatEvent::Failed { query, error } => send(AiEvent::Failed { query, error }),
+            ChatEvent::Usage(usage) => send(AiEvent::Usage {
+                usage,
+                total: before.plus(usage),
+            }),
         }
     };
     let outcome = match send(AiEvent::Started {

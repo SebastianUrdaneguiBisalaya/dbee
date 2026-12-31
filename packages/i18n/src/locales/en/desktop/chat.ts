@@ -104,6 +104,17 @@ export const chat = {
     tooLong: "The SQL is too long to attach. Select a part of it.",
     searchOlder: "Search to find older ones.",
   },
+  tokens: {
+    counted: (input: string, output: string) => `${input} tokens in, ${output} out`,
+    cached: (count: string) => `${count} of the input from the cache`,
+    atLeast: (counted: string) => `At least ${counted}`,
+    unknown: "Tokens not known",
+    hint: "Tokens that the provider reported, adding up every step.",
+    partialHint: "The provider did not report the tokens of every step.",
+    unknownHint: "The provider did not report the tokens of this answer.",
+    total: (counted: string) => `Conversation: ${counted}`,
+    replaced: "Answers that you asked for again count too.",
+  },
   analysis: {
     title: "Analysis mode",
     on: "Analysis",
