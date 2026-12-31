@@ -1,7 +1,7 @@
 //! Generates the TypeScript types of the commands, and fails when the committed
 //! file is out of date. To write it: `UPDATE_BINDINGS=1 cargo test -p dbee-desktop`.
 
-use dbee_ai::{AiModel, ChatEnd};
+use dbee_ai::{AiModel, ChatEnd, SharedRows};
 use dbee_core::{
     AiProvider, ChangeSet, ChangeState, ChangeWarning, ChartKind, ChartTheme, Column, ColumnInfo,
     Condition, ConnectionParams, CsvImport, DescriptionChange, Destructive, DestructiveStatement,
@@ -25,6 +25,7 @@ use ts_rs::{Config, TS};
 
 use crate::{
     ai::{AiEvent, AiSettings},
+    analysis::RowsDecision,
     changes::{Applied, Approval},
     commands::{SavedSecrets, SecretInput},
     docker::{CreationStage, ImageStatus, PasswordInput},
@@ -139,6 +140,8 @@ fn generate() -> String {
         Message::decl(&config),
         Conversation::decl(&config),
         ChatEnd::decl(&config),
+        SharedRows::decl(&config),
+        RowsDecision::decl(&config),
         AiEvent::decl(&config),
     ];
     let mut file = String::from("// Generated from Rust by `bindings.rs`. Do not edit.\n");
@@ -185,10 +188,11 @@ fn json_has_the_declared_shape() {
             ssh: None,
             query_timeout_seconds: Some(30),
         },
+        analysis: None,
     };
     assert_eq!(
         serde_json::to_string(&connection).unwrap(),
-        r#"{"id":"1","name":"n","color":null,"environment":null,"readOnly":true,"params":{"kind":"redis","host":"h","port":1,"database":0,"user":null,"tls":false,"rootCertificate":null},"ssh":null,"queryTimeoutSeconds":30}"#
+        r#"{"id":"1","name":"n","color":null,"environment":null,"readOnly":true,"params":{"kind":"redis","host":"h","port":1,"database":0,"user":null,"tls":false,"rootCertificate":null},"ssh":null,"queryTimeoutSeconds":30,"analysis":null}"#
     );
     let set = serde_json::from_str::<SecretInput>(r#"{"action":"set","value":"s"}"#);
     assert!(matches!(set, Ok(SecretInput::Set(secret)) if secret == "s"));

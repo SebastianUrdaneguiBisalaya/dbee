@@ -1,6 +1,7 @@
 import { ArrowUp, ChevronDown, Square } from "lucide-react";
 import { useEffect, useRef } from "react";
 
+import { ModeSwitch } from "#components/chat/mode";
 import { ModelMenu } from "#components/chat/model-menu";
 import { DatabaseIcon } from "#components/connections/database-icon";
 import { colorClasses } from "#lib/colors";
@@ -134,6 +135,7 @@ export function Composer({ thread }: { thread: Thread }) {
         >
           <DatabaseMenu thread={thread} />
           <ModelMenu />
+          <ModeSwitch connection={connection} />
           {running ? (
             <Button
               key="stop"

@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use dbee_ai::{AiModel, ChatEnd, ChatEvent, Client, MAX_MESSAGES, Question};
+use dbee_ai::{AiModel, Analysis, ChatEnd, ChatEvent, Client, MAX_MESSAGES, Question, SharedRows};
 use dbee_core::{
     AiProvider, ChangeState, Error, ExecutionContext, PageRequest, Result, ResultView, TableRef,
 };
@@ -12,6 +12,7 @@ use tauri::{State, ipc::Channel};
 use ts_rs::TS;
 
 use crate::{
+    analysis::Reviewer,
     commands::{blocking, with_store},
     conversations::{Recorder, told},
     descriptions,
@@ -141,10 +142,21 @@ pub(crate) enum AiEvent {
         query: usize,
         sql: String,
     },
-    /// A piece of the first page of a query, which the model does not see.
+    /// A piece of the first page of a query, for the user.
     Result {
         query: usize,
         result: ResultEvent,
+    },
+    /// The answer waits until `decide_rows` tells whether the model can read
+    /// these rows, which are exactly what it would receive.
+    Review {
+        query: usize,
+        rows: SharedRows,
+    },
+    /// Whether the rows of a query are sent to the model.
+    Reviewed {
+        query: usize,
+        sent: bool,
     },
     /// How to show the rows of a query, in place of any earlier choice.
     View {
@@ -190,6 +202,12 @@ pub(crate) async fn ask_ai(
                 message: "no model was chosen".into(),
             })?;
     let key = saved_key(&state, choice.provider).await?;
+    // Before reading the mode. See `Permissions::begin`.
+    let answering = state.analysis.begin(
+        &operation,
+        &session.connection,
+        &running.context.cancellation,
+    );
     let opening = ExecutionContext {
         cancellation: running.context.cancellation.clone(),
         ..ExecutionContext::default()
@@ -201,30 +219,41 @@ pub(crate) async fn ask_ai(
     // without an answer.
     let client = Client::new()?;
     let connection = session.connection.clone();
-    let (choice, conversation, answer, messages) = with_store(&state, move |store| {
+    let (choice, conversation, answer, messages, analysis) = with_store(&state, move |store| {
+        let saved = store.connection(&connection)?;
+        let analysis = saved.is_some_and(|saved| saved.analysis == Some(choice.provider));
         let (conversation, answer) = store.begin_answer(NewQuestion {
             connection: &connection,
             conversation,
             text: text.as_deref(),
             choice: &choice,
+            analysis,
         })?;
         // One more for the answer, which is still empty.
         let page = PageRequest::new(0, MAX_MESSAGES as u32 + 1);
         let messages = store.messages(conversation.id, page)?;
-        Ok((choice, conversation, answer, told(messages, answer, text)))
+        let messages = told(messages, answer, text, analysis);
+        Ok((choice, conversation, answer, messages, analysis))
     })
     .await?;
+    let send = |event| on_event.send(event).map_err(|error| undelivered(&error));
+    let reviewer = Reviewer {
+        answering: &answering,
+        conversation: conversation.id,
+        provider: choice.provider,
+        send,
+    };
     let question = Question {
         provider: choice.provider,
         model: &choice.model,
         key: &key,
         driver: sql,
         writable: !session.settings.read_only,
+        analysis: analysis.then_some(&reviewer as &dyn Analysis),
         descriptions: &descriptions,
         messages: &messages,
         query_timeout: session.settings.query_context().timeout,
     };
-    let send = |event| on_event.send(event).map_err(|error| undelivered(&error));
     let mut recorder = Recorder::new(state.store.clone(), answer);
     let mut started = Instant::now();
     let mut on_event = |event| {
@@ -238,6 +267,7 @@ pub(crate) async fn ask_ai(
             }
             ChatEvent::Result { query, page } => events(page, milliseconds(started.elapsed()))
                 .try_for_each(|result| send(AiEvent::Result { query, result })),
+            ChatEvent::Reviewed { query, sent } => send(AiEvent::Reviewed { query, sent }),
             ChatEvent::View { query, view } => send(AiEvent::View { query, view }),
             ChatEvent::Change { number, proposal } => send(AiEvent::Change {
                 change: Change {

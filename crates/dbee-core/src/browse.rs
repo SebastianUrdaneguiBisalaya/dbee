@@ -280,6 +280,7 @@ mod tests {
                     default: None,
                     primary_key_position: (name == "id").then_some(1),
                     comment: None,
+                    allowed: Vec::new(),
                 })
                 .into(),
             indexes: Vec::new(),

@@ -1,6 +1,7 @@
 import type { VirtualItem } from "@tanstack/react-virtual";
 import { create } from "zustand";
 
+import { providerNames } from "#lib/ai";
 import { errorMessage, isDbError } from "#lib/errors";
 import { fileName } from "#lib/image";
 import { toast } from "@dbee/ui/components/sonner";
@@ -31,7 +32,9 @@ import {
   type Message,
   type ResultEvent,
   type ResultView,
+  type SharedRows,
 } from "../ipc";
+import { useAi } from "./ai";
 import { useConnections } from "./connections";
 import { schemaMayHaveChanged } from "./diagram";
 import { messages as texts } from "./locale";
@@ -43,6 +46,17 @@ const MESSAGES = 30;
 const KEPT = 4;
 // Text arrives in small pieces, which are shown together.
 const REFRESH = 50;
+
+/** Rows that the model asks to read, which wait for the user. */
+export type RowsReview = {
+  /** The answer that waits. */
+  operation: string;
+  /** Position of the query among those of the answer. */
+  query: number;
+  /** Who would receive them. */
+  provider: string;
+  rows: SharedRows;
+};
 
 export type QueryPart = {
   type: "query";
@@ -58,6 +72,9 @@ export type QueryPart = {
   view: ResultView | null;
   /** Whether the user prefers the table of its chart. */
   asTable: boolean;
+  review: RowsReview | null;
+  /** Whether the model received its rows. */
+  sent: boolean;
 };
 
 export type ChangePart = {
@@ -181,6 +198,7 @@ const newQuery = (
   sql: string,
   status: QueryPart["status"],
   view: ResultView | null = null,
+  sent = false,
 ): QueryPart => ({
   type: "query",
   sql,
@@ -190,6 +208,8 @@ const newQuery = (
   running: null,
   view,
   asTable: false,
+  review: null,
+  sent,
 });
 
 const newChange = (change: Change): ChangePart => ({
@@ -213,7 +233,7 @@ const restored = ({ id, content }: Message): ChatMessage => {
         ? part
         : part.type === "change"
           ? newChange(part.change)
-          : newQuery(part.sql, part.worked ? "worked" : "failed", part.view),
+          : newQuery(part.sql, part.worked ? "worked" : "failed", part.view, part.sent),
     ),
     saved: id,
     end: content.end,
@@ -374,6 +394,8 @@ export const useChat = create<State>()((set, get) => {
     });
 
     let started: number | null = null;
+    const chosen = useAi.getState().choice?.provider;
+    const provider = chosen ? providerNames[chosen] : "";
     let { parts, activity }: Pick<Answer, "parts" | "activity"> = empty;
     // Where each query is among the parts.
     const queries: number[] = [];
@@ -419,6 +441,12 @@ export const useChat = create<State>()((set, get) => {
         const page = results[event.query]?.(event.result);
         if (!page) return;
         settle(event.query, { status: "worked", page });
+      } else if (event.type === "review") {
+        const { query, rows } = event;
+        settle(query, { review: { operation, query, provider, rows } });
+        activity = null;
+      } else if (event.type === "reviewed") {
+        settle(event.query, { review: null, sent: event.sent });
       } else if (event.type === "view") {
         settle(event.query, { view: event.view });
       } else if (event.type === "failed") {
@@ -430,8 +458,11 @@ export const useChat = create<State>()((set, get) => {
     const finish = (end: AnswerEnd, error: string | null) => {
       // Nothing runs any more, even if its last event did not arrive.
       parts = parts.map((part) =>
-        part.type === "query" && part.status === "running"
-          ? Object.assign({}, part, { status: "failed" })
+        part.type === "query"
+          ? Object.assign({}, part, {
+              status: part.status === "running" ? "failed" : part.status,
+              review: null,
+            })
           : part,
       );
       activity = null;

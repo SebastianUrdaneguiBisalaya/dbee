@@ -61,6 +61,9 @@ pub enum AnswerPart {
         /// How its rows are shown, or `None` for a plain table.
         #[serde(default)]
         view: Option<ResultView>,
+        /// Whether the model received its rows, which are not saved.
+        #[serde(default)]
+        sent: bool,
     },
     /// A change that the model proposed.
     Change {
@@ -129,6 +132,9 @@ pub struct Message {
     pub content: MessageContent,
     /// When it was written, in milliseconds since the Unix epoch.
     pub created_at: i64,
+    /// Whether it was written in analysis mode, so that it can repeat values
+    /// of the database.
+    pub analysis: bool,
 }
 
 /// What starts an answer.
@@ -142,6 +148,8 @@ pub struct NewQuestion<'a> {
     pub text: Option<&'a str>,
     /// The model that will answer.
     pub choice: &'a AiChoice,
+    /// Whether it is answered in analysis mode.
+    pub analysis: bool,
 }
 
 impl Store {
@@ -210,9 +218,9 @@ impl Store {
         let insert = |text: Option<&str>| {
             transaction
                 .execute(
-                    "INSERT INTO messages (conversation_id, question, parts, created_at)
-                     VALUES (?1, ?2, '[]', ?3)",
-                    params![conversation, text, now],
+                    "INSERT INTO messages (conversation_id, question, parts, created_at, analysis)
+                     VALUES (?1, ?2, '[]', ?3, ?4)",
+                    params![conversation, text, now, text.is_none() && question.analysis],
                 )
                 .map_err(storage_error)
         };
@@ -256,10 +264,16 @@ impl Store {
                 AnswerPart::Text { text } => AnswerPart::Text {
                     text: redact_blocks(text),
                 },
-                AnswerPart::Query { sql, worked, view } => AnswerPart::Query {
+                AnswerPart::Query {
+                    sql,
+                    worked,
+                    view,
+                    sent,
+                } => AnswerPart::Query {
                     sql: redact(sql),
                     worked: *worked,
                     view: view.clone(),
+                    sent: *sent,
                 },
                 // A proposal carries no credentials.
                 AnswerPart::Change { .. } => part.clone(),
@@ -368,7 +382,7 @@ impl Store {
         let database = self.database();
         let mut statement = database
             .prepare(
-                "SELECT id, question, parts, ended, created_at FROM messages
+                "SELECT id, question, parts, ended, created_at, analysis FROM messages
                  WHERE conversation_id = ?1 ORDER BY id DESC LIMIT ?2 OFFSET ?3",
             )
             .map_err(storage_error)?;
@@ -388,6 +402,7 @@ impl Store {
                     id: row.get(0)?,
                     content,
                     created_at: row.get(4)?,
+                    analysis: row.get(5)?,
                 })
             })
             .map_err(storage_error)?;
@@ -550,6 +565,7 @@ mod tests {
             conversation,
             text,
             choice: &choice("m"),
+            analysis: false,
         })
     }
 
@@ -589,6 +605,7 @@ mod tests {
                 sql: "SELECT 1".into(),
                 worked: true,
                 view: Some(view),
+                sent: false,
             },
         ];
         store.save_answer(answer, &parts, None).unwrap();
@@ -603,6 +620,7 @@ mod tests {
                 conversation: Some(started.id),
                 text: None,
                 choice: &choice("other"),
+                analysis: true,
             })
             .unwrap();
         assert_eq!(again.choice, choice("other"));
@@ -611,6 +629,8 @@ mod tests {
         store.save_answer(answer, &[text("late")], end).unwrap();
         assert_eq!(read(&store, started.id).len(), 2);
         assert_eq!(read(&store, started.id)[0], empty(None));
+        let modes = store.messages(started.id, PageRequest::default()).unwrap();
+        assert_eq!([modes[0].analysis, modes[1].analysis], [true, false]);
 
         ask(&store, "a", Some(started.id), Some("And?")).unwrap();
         let messages = read(&store, started.id);
@@ -627,6 +647,7 @@ mod tests {
             sql: "SELECT 1".into(),
             worked: true,
             view: None,
+            sent: false,
         };
         assert_eq!(json::<Vec<AnswerPart>>(2, old).unwrap(), [expected]);
     }
@@ -760,6 +781,7 @@ mod tests {
                 sql: "SELECT dblink('password=hunter2')".into(),
                 worked: false,
                 view: None,
+                sent: false,
             },
         ];
         store.save_answer(answer, &parts, None).unwrap();

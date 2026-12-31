@@ -339,6 +339,7 @@ mod tests {
                     default: None,
                     primary_key_position: *key,
                     comment: None,
+                    allowed: Vec::new(),
                 })
                 .collect(),
             indexes: Vec::new(),

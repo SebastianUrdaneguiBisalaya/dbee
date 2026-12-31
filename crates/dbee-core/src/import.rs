@@ -321,6 +321,7 @@ mod tests {
             default: None,
             primary_key_position: None,
             comment: None,
+            allowed: Vec::new(),
         };
         let structure = TableStructure {
             comment: None,

@@ -1,6 +1,7 @@
 //! Tauri shell of dbee: commands, state and wiring. Business logic lives in `crates/`.
 
 mod ai;
+mod analysis;
 mod commands;
 mod connect;
 mod conversations;
@@ -121,6 +122,8 @@ pub fn run() -> tauri::Result<()> {
             conversations::list_messages,
             conversations::rename_conversation,
             conversations::set_chart_theme,
+            analysis::set_analysis,
+            analysis::decide_rows,
             changes::count_change,
             changes::apply_change,
             changes::reject_change,

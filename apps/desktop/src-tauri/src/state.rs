@@ -9,7 +9,7 @@ use std::{
 use dbee_core::{CancellationToken, Error, ExecutionContext, Result};
 use dbee_storage::{ConnectionId, Credentials, Store};
 
-use crate::session::Session;
+use crate::{analysis::Permissions, session::Session};
 
 /// Local data of the application and the operations that can be cancelled.
 pub(crate) struct AppState {
@@ -19,6 +19,7 @@ pub(crate) struct AppState {
     pub(crate) known_hosts: PathBuf,
     operations: Mutex<HashMap<String, CancellationToken>>,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
+    pub(crate) analysis: Permissions,
 }
 
 impl AppState {
@@ -32,6 +33,7 @@ impl AppState {
             known_hosts: directory.join("known_hosts"),
             operations: Mutex::default(),
             sessions: Mutex::default(),
+            analysis: Permissions::default(),
         })
     }
 
@@ -47,6 +49,7 @@ impl AppState {
             known_hosts: PathBuf::new(),
             operations: Mutex::default(),
             sessions: Mutex::default(),
+            analysis: Permissions::default(),
         })
     }
 

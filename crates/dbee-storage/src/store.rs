@@ -95,6 +95,8 @@ CREATE INDEX messages_by_conversation ON messages (conversation_id, id);",
 CREATE TRIGGER changes_end_with_their_message AFTER DELETE ON messages BEGIN
     DELETE FROM changes WHERE message_id = OLD.id;
 END;",
+    "ALTER TABLE connections ADD COLUMN analysis TEXT;
+ALTER TABLE messages ADD COLUMN analysis INTEGER NOT NULL DEFAULT 0;",
 ];
 
 /// Handle to the local data of dbee.
@@ -187,7 +189,7 @@ mod tests {
             database
                 .pragma_update(None, "user_version", version as u32)
                 .unwrap();
-            let data = r#"INSERT INTO connections VALUES ('a', 'old', '{}')"#;
+            let data = r#"INSERT INTO connections (id, name, data) VALUES ('a', 'old', '{}')"#;
             database.execute_batch(data).unwrap();
             if version > 1 {
                 let data = "INSERT INTO history VALUES (7, 'a', 'SELECT 1', 5, 6, 1)";

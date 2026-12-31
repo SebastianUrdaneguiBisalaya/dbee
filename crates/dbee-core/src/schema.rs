@@ -47,6 +47,8 @@ pub struct ColumnInfo {
     pub primary_key_position: Option<u32>,
     /// What the user wrote about it in the database, never empty.
     pub comment: Option<String>,
+    /// The values its type allows, if it is an enumeration or a set.
+    pub allowed: Vec<String>,
 }
 
 /// A table index.

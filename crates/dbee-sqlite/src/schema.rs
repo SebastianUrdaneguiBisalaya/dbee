@@ -115,6 +115,7 @@ fn columns(
                 default: row.get(3)?,
                 primary_key_position: (key > 0).then_some(key),
                 comment: None,
+                allowed: Vec::new(),
             })
         })?
         .collect()

@@ -3,7 +3,8 @@ export const ai = {
   title: "AI providers",
   description:
     "Use your own API key. It is kept in the credential store of your system and only sent to its provider.",
-  sent: "When you ask about a database, the provider receives your messages, the names and types of its tables and columns, and the comments and descriptions written on them. It does not receive their rows.",
+  sent: "When you ask about a database, the provider receives your messages, the names and types of its tables and columns, and the comments and descriptions written on them.",
+  rows: "It only receives rows if you turn on analysis mode in a chat and allow them.",
   provider: "Provider",
   configured: "Configured",
   key: (provider: string) => `${provider} API key`,

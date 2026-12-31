@@ -82,6 +82,8 @@
     "allow-list-messages",
     "allow-rename-conversation",
     "allow-set-chart-theme",
+    "allow-set-analysis",
+    "allow-decide-rows",
     "allow-count-change",
     "allow-apply-change",
     "allow-reject-change",
