@@ -138,6 +138,11 @@ pub(crate) enum AiEvent {
     Schema {
         tables: Vec<TableRef>,
     },
+    /// The provider reached a limit that passes soon, so the answer goes on
+    /// after these seconds.
+    Waiting {
+        seconds: u32,
+    },
     /// A query starts. The others refer to its position.
     Query {
         query: usize,
@@ -268,6 +273,9 @@ pub(crate) async fn ask_ai(
         match event {
             ChatEvent::Text(text) => send(AiEvent::Text { text }),
             ChatEvent::Schema(tables) => send(AiEvent::Schema { tables }),
+            ChatEvent::Waiting(seconds) => send(AiEvent::Waiting {
+                seconds: u32::try_from(seconds).unwrap_or(u32::MAX),
+            }),
             ChatEvent::Query { query, sql } => {
                 started = Instant::now();
                 send(AiEvent::Query { query, sql })

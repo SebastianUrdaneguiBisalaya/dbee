@@ -59,7 +59,8 @@ export function Result({
   const title = view?.title;
   // The chart draws its own.
   const charted = drawn !== null && !asTable;
-  const heading = charted ? null : title;
+  // Without one, its bar would look like part of the statement above.
+  const heading = charted ? null : (title ?? c.result);
   const figure = useRef<HTMLElement>(null);
   // What the image of the table leaves out.
   const left = [
@@ -128,13 +129,16 @@ export function Result({
           </Suspense>
         </div>
       ) : (
-        <div
-          className="flex border-t"
-          style={{
-            height: (Math.min(page.rows.length, MAX_ROWS) + 1) * ROW_HEIGHT + SCROLLBAR,
-          }}
-        >
-          <Grid page={table} />
+        <div className="border-t p-3">
+          <div
+            className="flex w-fit max-w-full overflow-hidden rounded-md border"
+            style={{ maxHeight: (MAX_ROWS + 1) * ROW_HEIGHT + SCROLLBAR }}
+          >
+            {/* The last lines of the grid go under those of the frame. */}
+            <div className="-mr-px -mb-px flex min-w-0 flex-1">
+              <Grid page={table} />
+            </div>
+          </div>
         </div>
       )}
     </>

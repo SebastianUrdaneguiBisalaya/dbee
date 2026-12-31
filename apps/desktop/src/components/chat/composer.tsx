@@ -1,4 +1,4 @@
-import { ArrowUp, ChevronDown, Paperclip, Square } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Paperclip, Square } from "lucide-react";
 import { use, useEffect, useRef } from "react";
 
 import { ModeSwitch } from "#components/chat/mode";
@@ -12,7 +12,9 @@ import { Button } from "@dbee/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@dbee/ui/components/dropdown-menu";
 import {
@@ -47,23 +49,23 @@ function Name({ connection }: { connection: Connection }) {
   );
 }
 
-/** The database of a conversation, which can only change before its first message. */
+const engines = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", redis: "Redis" };
+
+/** What tells apart two connections with the same name. */
+const place = ({ params }: Connection) =>
+  params.kind === "sqlite"
+    ? params.path
+    : `${params.host}:${params.port}${params.kind === "redis" ? "" : `/${params.database}`}`;
+
+/** The database of a conversation. Another one goes on in a new conversation. */
 function DatabaseMenu({ thread }: { thread: Thread }) {
   const connections = useConnections((state) => state.connections);
   const setConnection = useChat((state) => state.setConnection);
-  const c = useMessages().chat;
+  const t = useMessages();
+  const c = t.chat;
   const chosen = connections.find(({ id }) => id === thread.connection);
+  const started = thread.conversation !== null || thread.running !== null;
 
-  if (chosen && (thread.conversation || thread.running)) {
-    return (
-      <span
-        title={c.database(chosen.name)}
-        className="flex min-w-0 items-center gap-1.5 px-1.5 text-sm font-normal"
-      >
-        <Name connection={chosen} />
-      </span>
-    );
-  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -77,17 +79,32 @@ function DatabaseMenu({ thread }: { thread: Thread }) {
         {chosen ? <Name connection={chosen} /> : c.chooseDatabase}
         <ChevronDown />
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" className="w-auto max-w-72 min-w-48">
-        {connections
-          .filter(({ params }) => params.kind !== "redis")
-          .map((connection) => (
-            <DropdownMenuItem
-              key={connection.id}
-              onClick={() => setConnection(thread.key, connection.id)}
-            >
-              <Name connection={connection} />
-            </DropdownMenuItem>
-          ))}
+      <DropdownMenuContent side="top" align="start" className="w-auto max-w-80 min-w-56">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="font-normal">
+            {started ? c.otherDatabase : c.everySchema}
+          </DropdownMenuLabel>
+          {connections
+            .filter(({ params }) => params.kind !== "redis")
+            .map((connection) => (
+              <DropdownMenuItem
+                key={connection.id}
+                aria-current={connection.id === thread.connection || undefined}
+                onClick={() => setConnection(thread.key, connection.id)}
+              >
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <Name connection={connection} />
+                  </span>
+                  <span className="truncate pl-5 text-xs text-muted-foreground">
+                    {engines[connection.params.kind]} · {place(connection)}
+                    {connection.readOnly && ` · ${t.common.readOnly}`}
+                  </span>
+                </span>
+                {connection.id === thread.connection && <Check aria-hidden />}
+              </DropdownMenuItem>
+            ))}
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );

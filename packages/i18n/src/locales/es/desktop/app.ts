@@ -110,10 +110,10 @@ export const app: Messages["desktop"]["app"] = {
     docker: (detail) => `Docker devolvió un error: ${detail}`,
     aiKeyRejected: "El proveedor rechazó la API key. Revísala o crea otra.",
     aiLimited:
-      "El proveedor alcanzó un límite de tu cuenta. Revisa tu saldo, o espera e inténtalo de nuevo.",
+      "El proveedor rechazó la petición por los límites de tu cuenta: peticiones o tokens por minuto o por día, o su saldo. Espera e inténtalo de nuevo, o elige otro modelo.",
     aiUnreachable: "No se pudo conectar con el proveedor. Revisa tu conexión a internet.",
     aiFailed: (status) =>
-      `El proveedor no pudo responder${status === null ? "" : ` (código ${status})`}. Inténtalo más tarde.`,
+      `El proveedor no pudo responder${status === null ? "" : ` (código ${status})`}. Inténtalo de nuevo o elige otro modelo.`,
     multipleStatements:
       "No se ejecutó nada: solo una sentencia a la vez. Selecciona una y ejecútala.",
     hostKeyChanged: (host) => `La clave SSH del host ${host} cambió.`,
