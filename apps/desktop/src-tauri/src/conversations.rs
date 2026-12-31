@@ -1,0 +1,305 @@
+//! Commands about the saved conversations, and what saves an answer while a
+//! model writes it.
+
+use std::sync::{Arc, mpsc};
+
+use dbee_ai::{ChatEnd, ChatEvent, ChatMessage};
+use dbee_core::{Error, PageRequest, Result};
+use dbee_storage::{
+    AnswerEnd, AnswerPart, ConnectionId, Conversation, Message, MessageContent, Store,
+};
+use tauri::{State, async_runtime::JoinHandle};
+
+use crate::{
+    commands::{blocking, with_store},
+    state::AppState,
+};
+
+#[tauri::command]
+pub(crate) async fn list_conversations(
+    state: State<'_, AppState>,
+    connection: Option<ConnectionId>,
+    search: String,
+    page: PageRequest,
+) -> Result<Vec<Conversation>> {
+    with_store(&state, move |store| {
+        store.conversations(connection.as_ref(), &search, page)
+    })
+    .await
+}
+
+/// The messages of a conversation, newest first.
+#[tauri::command]
+pub(crate) async fn list_messages(
+    state: State<'_, AppState>,
+    conversation: i64,
+    page: PageRequest,
+) -> Result<Vec<Message>> {
+    with_store(&state, move |store| store.messages(conversation, page)).await
+}
+
+#[tauri::command]
+pub(crate) async fn rename_conversation(
+    state: State<'_, AppState>,
+    conversation: i64,
+    title: String,
+) -> Result<()> {
+    with_store(&state, move |store| {
+        store.rename_conversation(conversation, &title)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_conversation(
+    state: State<'_, AppState>,
+    conversation: i64,
+) -> Result<()> {
+    with_store(&state, move |store| store.delete_conversation(conversation)).await
+}
+
+/// Deletes the conversations of a connection, or all of them without one.
+#[tauri::command]
+pub(crate) async fn clear_conversations(
+    state: State<'_, AppState>,
+    connection: Option<ConnectionId>,
+) -> Result<()> {
+    with_store(&state, move |store| {
+        store.clear_conversations(connection.as_ref())
+    })
+    .await
+}
+
+/// What a model is told of `messages`, which come newest first and end with
+/// the `answer` that it is about to write. `question` is the last message as the
+/// user wrote it, since the saved one can be redacted.
+pub(crate) fn told(
+    messages: Vec<Message>,
+    answer: i64,
+    question: Option<String>,
+) -> Vec<ChatMessage> {
+    let mut told: Vec<_> = messages
+        .into_iter()
+        .filter(|message| message.id < answer)
+        .map(|message| match message.content {
+            MessageContent::User { text } => ChatMessage::User { text },
+            MessageContent::Assistant { parts, .. } => {
+                let (mut texts, mut queries) = (Vec::new(), Vec::new());
+                for part in parts {
+                    match part {
+                        AnswerPart::Text { text } => texts.push(text),
+                        AnswerPart::Query { sql, worked: true } => queries.push(sql),
+                        AnswerPart::Query { worked: false, .. } => {}
+                    }
+                }
+                ChatMessage::Assistant {
+                    text: texts.join("\n\n"),
+                    queries,
+                }
+            }
+        })
+        .collect();
+    told.reverse();
+    if let (Some(question), Some(ChatMessage::User { text })) = (question, told.last_mut()) {
+        *text = question;
+    }
+    told
+}
+
+/// Saves an answer as it advances, away from the thread that receives it.
+pub(crate) struct Recorder {
+    store: Arc<Store>,
+    answer: i64,
+    parts: Vec<AnswerPart>,
+    // Where each query is among the parts.
+    queries: Vec<usize>,
+    pending: mpsc::Sender<Vec<AnswerPart>>,
+    writer: JoinHandle<()>,
+}
+
+impl Recorder {
+    pub(crate) fn new(store: Arc<Store>, answer: i64) -> Self {
+        let (pending, received) = mpsc::channel::<Vec<AnswerPart>>();
+        let target = store.clone();
+        let writer = tauri::async_runtime::spawn_blocking(move || {
+            for parts in received {
+                // The last save tells whether the answer can be written.
+                let _ = target.save_answer(answer, &parts, None);
+            }
+        });
+        Self {
+            store,
+            answer,
+            parts: Vec::new(),
+            queries: Vec::new(),
+            pending,
+            writer,
+        }
+    }
+
+    /// Adds what happened. Only the text and the statements are kept.
+    pub(crate) fn add(&mut self, event: &ChatEvent) {
+        match event {
+            ChatEvent::Text(more) => {
+                if let Some(AnswerPart::Text { text }) = self.parts.last_mut() {
+                    text.push_str(more);
+                } else if !more.trim().is_empty() {
+                    self.parts.push(AnswerPart::Text { text: more.clone() });
+                }
+                // Too often to save it each time.
+                return;
+            }
+            ChatEvent::Schema(_) => {}
+            ChatEvent::Query { sql, .. } => {
+                self.queries.push(self.parts.len());
+                self.parts.push(AnswerPart::Query {
+                    sql: sql.clone(),
+                    worked: false,
+                });
+            }
+            ChatEvent::Result { query, .. } => {
+                let part = self.queries.get(*query).copied();
+                if let Some(AnswerPart::Query { worked, .. }) =
+                    part.and_then(|part| self.parts.get_mut(part))
+                {
+                    *worked = true;
+                }
+            }
+            ChatEvent::Failed { .. } => {}
+        }
+        // It only fails if the writer ended, and then the last save tells why.
+        let _ = self.pending.send(self.parts.clone());
+    }
+
+    /// Saves the whole answer with how it ended.
+    pub(crate) async fn finish(self, outcome: &Result<ChatEnd>) -> Result<()> {
+        let end = match outcome {
+            Ok(ChatEnd::Finished) => AnswerEnd::Finished,
+            Ok(ChatEnd::Length) => AnswerEnd::Length,
+            Ok(ChatEnd::Refused) => AnswerEnd::Refused,
+            Ok(ChatEnd::Steps) => AnswerEnd::Steps,
+            Err(Error::Cancelled) => AnswerEnd::Cancelled,
+            Err(_) => AnswerEnd::Failed,
+        };
+        let Self {
+            store,
+            answer,
+            parts,
+            pending,
+            writer,
+            ..
+        } = self;
+        // So that nothing older is written afterwards.
+        drop(pending);
+        let _ = writer.await;
+        blocking(move || store.save_answer(answer, &parts, Some(end))).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use dbee_ai::{ChatEvent, ChatMessage};
+    use dbee_core::{AiProvider, Error, PageRequest, ResultPage, Value};
+    use dbee_storage::{
+        AiChoice, AnswerEnd, AnswerPart, ConnectionId, MessageContent, NewQuestion, Store,
+    };
+
+    use super::{Recorder, told};
+
+    #[tokio::test]
+    async fn an_answer_is_saved_without_what_its_queries_returned() {
+        let path = std::env::temp_dir().join(format!("dbee-answer-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let store = Arc::new(Store::open(&path).unwrap());
+        let connection = ConnectionId("1".into());
+        let choice = AiChoice {
+            provider: AiProvider::Openai,
+            model: "m".into(),
+        };
+        let ask = |conversation, text| {
+            let question = NewQuestion {
+                connection: &connection,
+                conversation,
+                text: Some(text),
+                choice: &choice,
+            };
+            store.begin_answer(question).unwrap()
+        };
+        let (conversation, answer) = ask(None, "Who?");
+        let mut recorder = Recorder::new(store.clone(), answer);
+        let query = |query, sql: &str| ChatEvent::Query {
+            query,
+            sql: sql.into(),
+        };
+        for event in [
+            ChatEvent::Schema(Vec::new()),
+            ChatEvent::Text("Let me".into()),
+            ChatEvent::Text(" look.".into()),
+            query(0, "SELECT bad"),
+            ChatEvent::Failed {
+                query: 0,
+                error: Error::Query {
+                    message: "invalid input: secret".into(),
+                    code: None,
+                },
+            },
+            query(1, "SELECT name"),
+            ChatEvent::Result {
+                query: 1,
+                page: ResultPage {
+                    rows: vec![vec![Value::Text("secret".into())]],
+                    ..ResultPage::default()
+                },
+            },
+            ChatEvent::Text("\n\n".into()),
+            ChatEvent::Text("They are".into()),
+        ] {
+            recorder.add(&event);
+        }
+        recorder.finish(&Err(Error::Cancelled)).await.unwrap();
+
+        let page = PageRequest::default();
+        let saved = store.messages(conversation.id, page).unwrap();
+        let text = |text: &str| AnswerPart::Text { text: text.into() };
+        let part = |sql: &str, worked| AnswerPart::Query {
+            sql: sql.into(),
+            worked,
+        };
+        assert_eq!(
+            saved[0].content,
+            MessageContent::Assistant {
+                parts: vec![
+                    text("Let me look."),
+                    part("SELECT bad", false),
+                    part("SELECT name", true),
+                    text("They are"),
+                ],
+                end: Some(AnswerEnd::Cancelled),
+            }
+        );
+
+        let (_, next) = ask(Some(conversation.id), "And?");
+        let messages = store.messages(conversation.id, page).unwrap();
+        let user = |text: &str| ChatMessage::User { text: text.into() };
+        assert_eq!(
+            told(messages, next, Some("And then?".into())),
+            [
+                user("Who?"),
+                ChatMessage::Assistant {
+                    text: "Let me look.\n\nThey are".into(),
+                    queries: vec!["SELECT name".into()],
+                },
+                user("And then?"),
+            ]
+        );
+
+        drop(store);
+        let written = std::fs::read(&path).unwrap();
+        let holds = |text: &str| written.windows(text.len()).any(|w| w == text.as_bytes());
+        assert!(holds("SELECT name"));
+        assert!(!holds("secret"));
+        std::fs::remove_file(path).unwrap();
+    }
+}

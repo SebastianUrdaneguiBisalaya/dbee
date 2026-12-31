@@ -22,6 +22,39 @@ pub(crate) fn redact(statement: &str) -> String {
         .to_owned()
 }
 
+/// Returns the text that may be stored for a Markdown message: the statements in
+/// its code blocks are redacted, and the rest is kept as it was written.
+pub(crate) fn redact_blocks(text: &str) -> String {
+    const FENCE: &str = "```";
+    let (mut kept, mut block) = (String::new(), None::<String>);
+    for line in text.split_inclusive('\n') {
+        let fence = line.trim_start().starts_with(FENCE);
+        match &mut block {
+            None => {
+                kept.push_str(line);
+                if fence {
+                    block = Some(String::new());
+                }
+            }
+            Some(statement) if fence => {
+                let stored = redact(statement);
+                kept.push_str(&stored);
+                if !stored.ends_with('\n') && !stored.is_empty() {
+                    kept.push('\n');
+                }
+                kept.push_str(line);
+                block = None;
+            }
+            Some(statement) => statement.push_str(line),
+        }
+    }
+    // An answer that was cut leaves its block open.
+    if let Some(statement) = block {
+        kept.push_str(&redact(&statement));
+    }
+    kept
+}
+
 fn carries_credentials(statement: &str) -> bool {
     let lower = statement.to_ascii_lowercase();
     let words: Vec<&str> = lower
@@ -102,6 +135,18 @@ mod tests {
             let stored = redact(statement);
             assert!(!stored.contains("hunter2"), "{statement} -> {stored}");
         }
+    }
+
+    #[test]
+    fn only_code_blocks_of_a_message_are_redacted() {
+        use super::redact_blocks;
+        let message = "The password is 'x':\n```sql\nSELECT 1;\n\n```\n  ```\nSELECT 2\n  ```\nok";
+        assert_eq!(redact_blocks(message), message);
+        assert_eq!(
+            redact_blocks("a\n```sql\nSET PASSWORD = 'hunter2';\nSELECT 1\n```\nb"),
+            "a\n```sql\nSET [redacted: contains credentials]\n```\nb"
+        );
+        assert!(!redact_blocks("```\nSET PASSWORD = 'hunter2'").contains("hunter2"));
     }
 
     #[test]

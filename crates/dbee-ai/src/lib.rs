@@ -14,6 +14,6 @@ mod testing;
 mod tools;
 mod wire;
 
-pub use chat::{ChatEnd, ChatEvent, ChatMessage, Question};
+pub use chat::{ChatEnd, ChatEvent, ChatMessage, MAX_MESSAGES, Question};
 pub use client::Client;
 pub use models::AiModel;

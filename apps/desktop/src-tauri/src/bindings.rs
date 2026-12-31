@@ -1,7 +1,7 @@
 //! Generates the TypeScript types of the commands, and fails when the committed
 //! file is out of date. To write it: `UPDATE_BINDINGS=1 cargo test -p dbee-desktop`.
 
-use dbee_ai::{AiModel, ChatEnd, ChatMessage};
+use dbee_ai::{AiModel, ChatEnd};
 use dbee_core::{
     AiProvider, ChangeSet, Column, ColumnInfo, Condition, ConnectionParams, CsvImport,
     DescriptionChange, Destructive, DestructiveStatement, Error, ExportFormat, ExportSource, Field,
@@ -17,8 +17,8 @@ use dbee_redis::{
     StreamEntry, Ttl, ValueEdit, ValuePage,
 };
 use dbee_storage::{
-    AiChoice, Connection, ConnectionDraft, ConnectionId, Environment, EnvironmentColor,
-    HistoryEntry, NodePosition, SavedQuery,
+    AiChoice, AnswerEnd, AnswerPart, Connection, ConnectionDraft, ConnectionId, Conversation,
+    Environment, EnvironmentColor, HistoryEntry, Message, MessageContent, NodePosition, SavedQuery,
 };
 use ts_rs::{Config, TS};
 
@@ -121,7 +121,11 @@ fn generate() -> String {
         AiModel::decl(&config),
         AiChoice::decl(&config),
         AiSettings::decl(&config),
-        ChatMessage::decl(&config),
+        AnswerPart::decl(&config),
+        AnswerEnd::decl(&config),
+        MessageContent::decl(&config),
+        Message::decl(&config),
+        Conversation::decl(&config),
         ChatEnd::decl(&config),
         AiEvent::decl(&config),
     ];

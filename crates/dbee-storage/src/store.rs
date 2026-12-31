@@ -3,6 +3,7 @@
 use std::{
     path::Path,
     sync::{Mutex, MutexGuard, PoisonError},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use dbee_core::{Error, Result};
@@ -63,6 +64,26 @@ CREATE TABLE pulled_images (name TEXT PRIMARY KEY);",
     description   TEXT NOT NULL,
     PRIMARY KEY (connection_id, schema_name, table_name, column_name)
 );",
+    "CREATE TABLE conversations (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    connection_id TEXT NOT NULL,
+    title         TEXT NOT NULL,
+    lower_title   TEXT NOT NULL,
+    provider      TEXT NOT NULL,
+    model         TEXT NOT NULL,
+    created_at    INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL
+);
+CREATE INDEX conversations_by_date ON conversations (updated_at, id);
+CREATE TABLE messages (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id INTEGER NOT NULL,
+    question        TEXT,
+    parts           TEXT NOT NULL,
+    ended           TEXT,
+    created_at      INTEGER NOT NULL
+);
+CREATE INDEX messages_by_conversation ON messages (conversation_id, id);",
 ];
 
 /// Handle to the local data of dbee.
@@ -123,8 +144,55 @@ impl Store {
     }
 }
 
+/// Milliseconds since the Unix epoch. A clock set before it is not worth losing
+/// what is saved over.
+pub(crate) fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or_default()
+}
+
 pub(crate) fn storage_error(error: impl std::fmt::Display) -> Error {
     Error::Storage {
         message: error.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dbee_core::PageRequest;
+
+    use super::{MIGRATIONS, Store};
+    use crate::ConnectionId;
+
+    #[test]
+    fn data_of_earlier_versions_is_kept() {
+        for version in 1..MIGRATIONS.len() {
+            let database = rusqlite::Connection::open_in_memory().unwrap();
+            for migration in &MIGRATIONS[..version] {
+                database.execute_batch(migration).unwrap();
+            }
+            database
+                .pragma_update(None, "user_version", version as u32)
+                .unwrap();
+            let data = r#"INSERT INTO connections VALUES ('a', 'old', '{}')"#;
+            database.execute_batch(data).unwrap();
+            if version > 1 {
+                let data = "INSERT INTO history VALUES (7, 'a', 'SELECT 1', 5, 6, 1)";
+                database.execute_batch(data).unwrap();
+            }
+            let store = Store::migrate(database).unwrap();
+            let page = PageRequest::default();
+            let history = store.history(&ConnectionId("a".into()), page).unwrap();
+            assert_eq!(history.len(), usize::from(version > 1));
+            assert!(store.conversations(None, "", page).unwrap().is_empty());
+            let sql = "SELECT name FROM connections WHERE id = 'a'";
+            let name: String = store
+                .database()
+                .query_row(sql, [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(name, "old");
+        }
     }
 }
