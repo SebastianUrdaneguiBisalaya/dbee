@@ -37,6 +37,7 @@ export function AiSettingsDialog() {
           <DialogDescription>{t.ai.description}</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-4">
+          <p className="text-sm text-muted-foreground">{t.ai.sent}</p>
           <ToggleGroup
             aria-label={t.ai.provider}
             variant="outline"

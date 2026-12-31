@@ -1082,3 +1082,21 @@ configured: Array<AiProvider>,
  * The model in use.
  */
 choice: AiChoice | null, };
+
+export type ChatMessage = { "role": "user", 
+/**
+ * The message.
+ */
+text: string, } | { "role": "assistant", 
+/**
+ * The answer.
+ */
+text: string, 
+/**
+ * The queries that worked while it answered.
+ */
+queries: Array<string>, };
+
+export type ChatEnd = "finished" | "length" | "refused" | "steps";
+
+export type AiEvent = { "type": "text", text: string, } | { "type": "schema", tables: Array<TableRef>, } | { "type": "query", query: number, sql: string, } | { "type": "result", query: number, result: ResultEvent, } | { "type": "failed", query: number, error: Error, } | { "type": "done", end: ChatEnd, };

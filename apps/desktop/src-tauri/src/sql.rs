@@ -209,17 +209,17 @@ fn script_events(outcome: ScriptOutcome) -> impl Iterator<Item = ScriptEvent> {
         .chain(std::iter::once(ScriptEvent::Done))
 }
 
-fn milliseconds(duration: Duration) -> u64 {
+pub(crate) fn milliseconds(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
-fn undelivered(error: &tauri::Error) -> Error {
+pub(crate) fn undelivered(error: &tauri::Error) -> Error {
     Error::Connection {
         message: error.to_string(),
     }
 }
 
-fn events(page: ResultPage, duration_ms: u64) -> impl Iterator<Item = ResultEvent> {
+pub(crate) fn events(page: ResultPage, duration_ms: u64) -> impl Iterator<Item = ResultEvent> {
     let chunks = chunks(page.rows).map(|rows| ResultEvent::Rows { rows });
     std::iter::once(ResultEvent::Columns {
         columns: page.columns,

@@ -1,7 +1,7 @@
 //! Generates the TypeScript types of the commands, and fails when the committed
 //! file is out of date. To write it: `UPDATE_BINDINGS=1 cargo test -p dbee-desktop`.
 
-use dbee_ai::AiModel;
+use dbee_ai::{AiModel, ChatEnd, ChatMessage};
 use dbee_core::{
     AiProvider, ChangeSet, Column, ColumnInfo, Condition, ConnectionParams, CsvImport, Destructive,
     DestructiveStatement, Error, ExportFormat, ExportSource, Field, Filter, ForeignKey, IndexInfo,
@@ -22,7 +22,7 @@ use dbee_storage::{
 use ts_rs::{Config, TS};
 
 use crate::{
-    ai::AiSettings,
+    ai::{AiEvent, AiSettings},
     commands::{SavedSecrets, SecretInput},
     docker::{CreationStage, ImageStatus, PasswordInput},
     local::{ContainerStatus, DockerEntry, FileEntry, LocalDatabases},
@@ -119,6 +119,9 @@ fn generate() -> String {
         AiModel::decl(&config),
         AiChoice::decl(&config),
         AiSettings::decl(&config),
+        ChatMessage::decl(&config),
+        ChatEnd::decl(&config),
+        AiEvent::decl(&config),
     ];
     let mut file = String::from("// Generated from Rust by `bindings.rs`. Do not edit.\n");
     for declaration in declarations {

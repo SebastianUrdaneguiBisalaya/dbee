@@ -48,17 +48,28 @@ impl Session {
         page: PageRequest,
         context: &ExecutionContext,
     ) -> Result<ResultPage> {
-        // Only relational databases have one.
-        self.database.sql()?;
         let database = self.reader(state, context).await?;
         let outcome = run_read(database.sql()?, sql, page, context).await;
-        if matches!(outcome, Err(Error::Connection { .. })) {
-            self.forget_reader(&database).await;
-        }
+        self.check_reader(&database, &outcome).await;
         outcome
     }
 
-    async fn reader(&self, state: &AppState, context: &ExecutionContext) -> Result<Arc<Database>> {
+    /// Forgets the read-only session if `outcome` tells it was lost, so that
+    /// the next query opens another one instead of failing too.
+    pub(crate) async fn check_reader<T>(&self, reader: &Arc<Database>, outcome: &Result<T>) {
+        if matches!(outcome, Err(Error::Connection { .. })) {
+            self.forget_reader(reader).await;
+        }
+    }
+
+    /// The read-only session, opened if it is not yet.
+    pub(crate) async fn reader(
+        &self,
+        state: &AppState,
+        context: &ExecutionContext,
+    ) -> Result<Arc<Database>> {
+        // Only relational databases have one.
+        self.database.sql()?;
         let mut reader = context
             .run(async { Ok(self.reader.0.lock().await) })
             .await?;
@@ -81,7 +92,6 @@ impl Session {
         Ok(database)
     }
 
-    // The next query opens another one instead of failing like this one.
     async fn forget_reader(&self, broken: &Arc<Database>) {
         let mut reader = self.reader.0.lock().await;
         if matches!(&*reader, ReaderState::Open(current) if Arc::ptr_eq(current, broken)) {

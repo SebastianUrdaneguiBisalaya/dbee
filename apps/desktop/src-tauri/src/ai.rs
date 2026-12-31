@@ -1,20 +1,24 @@
 //! Commands about the AI providers. Keys go in and never come out.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use dbee_ai::{AiModel, Client};
-use dbee_core::{AiProvider, Error, ExecutionContext, Result};
+use dbee_ai::{AiModel, ChatEnd, ChatEvent, ChatMessage, Client, Question};
+use dbee_core::{AiProvider, Error, ExecutionContext, Result, TableRef};
 use dbee_storage::{AiChoice, SecretString, Store};
 use serde::Serialize;
-use tauri::State;
+use tauri::{State, ipc::Channel};
 use ts_rs::TS;
 
 use crate::{
     commands::{blocking, with_store},
+    sql::{ResultEvent, events, milliseconds, undelivered},
     state::AppState,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(20);
+
+// Models that reason take minutes, and an answer can run several queries.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// What the user has configured.
 #[derive(Serialize, TS)]
@@ -85,12 +89,7 @@ pub(crate) async fn list_ai_models(
     operation: String,
     provider: AiProvider,
 ) -> Result<Vec<AiModel>> {
-    let credentials = state.credentials()?;
-    let key = blocking(move || credentials.ai_key(provider))
-        .await?
-        .ok_or_else(|| Error::InvalidInput {
-            message: "the provider has no API key".into(),
-        })?;
+    let key = saved_key(&state, provider).await?;
     let running = state.begin(&operation, ExecutionContext::with_timeout(Some(TIMEOUT)));
     let client = Client::new()?;
     client.models(provider, &key, &running.context).await
@@ -99,4 +98,104 @@ pub(crate) async fn list_ai_models(
 #[tauri::command]
 pub(crate) async fn choose_ai_model(state: State<'_, AppState>, choice: AiChoice) -> Result<()> {
     with_store(&state, move |store| store.set_ai_choice(Some(&choice))).await
+}
+
+async fn saved_key(state: &AppState, provider: AiProvider) -> Result<SecretString> {
+    let credentials = state.credentials()?;
+    blocking(move || credentials.ai_key(provider))
+        .await?
+        .ok_or_else(|| Error::InvalidInput {
+            message: "the provider has no API key".into(),
+        })
+}
+
+/// What happens while a model answers. `Done` is always the last one.
+#[derive(Debug, PartialEq, Serialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub(crate) enum AiEvent {
+    /// More text of the answer.
+    Text {
+        text: String,
+    },
+    /// It reads the structure of these tables, or the list of all of them if
+    /// there is none.
+    Schema {
+        tables: Vec<TableRef>,
+    },
+    /// A query starts. The others refer to its position.
+    Query {
+        query: usize,
+        sql: String,
+    },
+    /// A piece of the first page of a query, which the model does not see.
+    Result {
+        query: usize,
+        result: ResultEvent,
+    },
+    /// A query failed, and the model can try another one.
+    Failed {
+        query: usize,
+        error: Error,
+    },
+    Done {
+        end: ChatEnd,
+    },
+}
+
+/// Answers the last of `messages` about the database of `session` with the
+/// chosen model. It can only read, in a session of its own.
+#[tauri::command]
+pub(crate) async fn ask_ai(
+    state: State<'_, AppState>,
+    operation: String,
+    session: String,
+    messages: Vec<ChatMessage>,
+    on_event: Channel<AiEvent>,
+) -> Result<()> {
+    let session = state.session(&session)?;
+    let running = state.begin(
+        &operation,
+        ExecutionContext::with_timeout(Some(ANSWER_TIMEOUT)),
+    );
+    let choice =
+        with_store(&state, Store::ai_choice)
+            .await?
+            .ok_or_else(|| Error::InvalidInput {
+                message: "no model was chosen".into(),
+            })?;
+    let key = saved_key(&state, choice.provider).await?;
+    let opening = ExecutionContext {
+        cancellation: running.context.cancellation.clone(),
+        ..ExecutionContext::default()
+    };
+    let reader = session.reader(&state, &opening).await?;
+    let question = Question {
+        provider: choice.provider,
+        model: &choice.model,
+        key: &key,
+        driver: reader.sql()?,
+        messages: &messages,
+        query_timeout: session.settings.query_context().timeout,
+    };
+    let send = |event| on_event.send(event).map_err(|error| undelivered(&error));
+    let mut started = Instant::now();
+    let outcome = Client::new()?
+        .answer(&question, &running.context, &mut |event| match event {
+            ChatEvent::Text(text) => send(AiEvent::Text { text }),
+            ChatEvent::Schema(tables) => send(AiEvent::Schema { tables }),
+            ChatEvent::Query { query, sql } => {
+                started = Instant::now();
+                send(AiEvent::Query { query, sql })
+            }
+            ChatEvent::Result { query, page } => events(page, milliseconds(started.elapsed()))
+                .try_for_each(|result| send(AiEvent::Result { query, result })),
+            ChatEvent::Failed { query, error } => send(AiEvent::Failed { query, error }),
+        })
+        .await;
+    session.check_reader(&reader, &outcome).await;
+    send(AiEvent::Done { end: outcome? })
 }

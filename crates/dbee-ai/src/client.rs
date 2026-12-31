@@ -5,19 +5,26 @@ use std::sync::Arc;
 use dbee_core::{AiProvider, Error, ExecutionContext, Result};
 use reqwest::{
     RequestBuilder, Response, StatusCode,
-    header::{AUTHORIZATION, HeaderValue},
+    header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue},
     redirect::Policy,
 };
 use rustls::{ClientConfig, crypto::ring};
 use rustls_platform_verifier::BuilderVerifierExt;
 use secrecy::{ExposeSecret, SecretString};
 
-use crate::{AiModel, models};
+use crate::{
+    AiModel, models,
+    sse::Events,
+    wire::{self, Reply, Request},
+};
 
 const ANTHROPIC_VERSION: &str = "2026-10-21";
 
 // The longest list, of a provider with hundreds of models, is far smaller.
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+
+// The same for an answer, where each word comes with an event around it.
+const MAX_REPLY_BYTES: usize = 64 * 1024 * 1024;
 
 /// Talks to the providers over HTTPS.
 pub struct Client {
@@ -86,8 +93,53 @@ impl Client {
         let request = self.http.get(self.url(provider, path));
         context
             .run(async {
-                let response = send(provider, request, key).await?;
+                let response = send(provider, request, key).await.map_err(|error| {
+                    // There is nothing else in this request to be wrong.
+                    let refused = provider == AiProvider::Gemini
+                        && matches!(error, Error::AiFailed { status: Some(400) });
+                    if refused { Error::AiKeyRejected } else { error }
+                })?;
                 models::read(provider, &body(response).await?)
+            })
+            .await
+    }
+
+    /// The next reply of a model, telling `on_text` its text as it arrives.
+    pub(crate) async fn reply(
+        &self,
+        provider: AiProvider,
+        key: &SecretString,
+        request: &Request<'_>,
+        context: &ExecutionContext,
+        on_text: &mut (dyn FnMut(&str) -> Result<()> + Send),
+    ) -> Result<Reply> {
+        let (path, body, mut reader) = wire::encode(provider, request);
+        let request = self
+            .http
+            .post(self.url(provider, path))
+            .header(CONTENT_TYPE, "application/json")
+            .body(body.to_string());
+        context
+            .run(async {
+                let mut response = send(provider, request, key).await?;
+                let mut events = Events::default();
+                let mut received = 0;
+                while let Some(chunk) = response.chunk().await.map_err(|_| Error::AiUnreachable)? {
+                    received += chunk.len();
+                    if received > MAX_REPLY_BYTES {
+                        return Err(Error::AiFailed { status: None });
+                    }
+                    for data in events.push(&chunk)? {
+                        // How the OpenAI-compatible ones say goodbye.
+                        if data == b"[DONE]" {
+                            continue;
+                        }
+                        let event = serde_json::from_slice(&data)
+                            .map_err(|_| Error::AiFailed { status: None })?;
+                        reader.read(&event, on_text)?;
+                    }
+                }
+                reader.finish()
             })
             .await
     }
@@ -119,19 +171,24 @@ async fn send(
         request = request.header("anthropic-version", ANTHROPIC_VERSION);
     }
     let response = request.send().await.map_err(|_| Error::AiUnreachable)?;
-    match failure(provider, response.status()) {
-        Some(error) => Err(error),
-        None => Ok(response),
+    let Some(error) = failure(response.status()) else {
+        return Ok(response);
+    };
+    // Gemini does not tell a wrong key from a wrong request by the status.
+    if provider == AiProvider::Gemini && response.status() == StatusCode::BAD_REQUEST {
+        let said = body(response).await?;
+        if String::from_utf8_lossy(&said).contains("API key") {
+            return Err(Error::AiKeyRejected);
+        }
     }
+    Err(error)
 }
 
 // What the provider says is left out: it can quote part of the key.
-fn failure(provider: AiProvider, status: StatusCode) -> Option<Error> {
+fn failure(status: StatusCode) -> Option<Error> {
     match status {
         _ if status.is_success() => None,
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Some(Error::AiKeyRejected),
-        // How Gemini answers to a key that does not exist.
-        StatusCode::BAD_REQUEST if provider == AiProvider::Gemini => Some(Error::AiKeyRejected),
         StatusCode::PAYMENT_REQUIRED | StatusCode::TOO_MANY_REQUESTS => Some(Error::AiLimited),
         _ => Some(Error::AiFailed {
             status: Some(status.as_u16()),
@@ -156,33 +213,21 @@ mod tests {
 
     use dbee_core::{AiProvider, Error, ExecutionContext, Result};
     use secrecy::SecretString;
-    use tokio::{
-        io::{AsyncReadExt, AsyncWriteExt},
-        net::TcpListener,
-        task::JoinHandle,
-    };
+    use tokio::task::JoinHandle;
 
     use super::Client;
-    use crate::AiModel;
+    use crate::{
+        AiModel,
+        testing::{Answer, serve},
+    };
 
-    // Answers one request and returns it as it was received.
-    async fn server(status: &str, extra: &str, body: &str) -> (Client, JoinHandle<String>) {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let client = Client::with_base(format!("http://{}", listener.local_addr().unwrap()));
-        let answer = format!(
-            "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n{extra}\r\n{body}",
-            body.len()
-        );
-        let received = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut request = Vec::new();
-            while !request.ends_with(b"\r\n\r\n") {
-                request.push(stream.read_u8().await.unwrap());
-            }
-            stream.write_all(answer.as_bytes()).await.unwrap();
-            String::from_utf8(request).unwrap().to_ascii_lowercase()
-        });
-        (client.unwrap(), received)
+    async fn server(status: &str, extra: &str, body: &str) -> (Client, JoinHandle<Vec<String>>) {
+        serve(vec![Answer {
+            status: status.into(),
+            extra: extra.into(),
+            body: body.into(),
+        }])
+        .await
     }
 
     async fn list(client: &Client, provider: AiProvider) -> Result<Vec<AiModel>> {
@@ -197,14 +242,14 @@ mod tests {
         for provider in [AiProvider::Openai, AiProvider::Groq, AiProvider::Gemini] {
             let (client, received) = server("200 OK", "", empty).await;
             assert_eq!(list(&client, provider).await, Ok(vec![]));
-            let request = received.await.unwrap();
+            let request = received.await.unwrap()[0].to_ascii_lowercase();
             assert!(request.starts_with("get /models http"), "{request}");
             assert!(request.contains("authorization: bearer sk-secret\r\n"));
             assert!(!request.contains("anthropic-version"));
         }
         let (client, received) = server("200 OK", "", empty).await;
         list(&client, AiProvider::Anthropic).await.unwrap();
-        let request = received.await.unwrap();
+        let request = received.await.unwrap()[0].to_ascii_lowercase();
         assert!(request.starts_with("get /models?limit=1000 http"));
         assert!(request.contains("authorization: bearer sk-secret\r\n"));
         assert!(request.contains("anthropic-version: 2026-10-21\r\n"));
