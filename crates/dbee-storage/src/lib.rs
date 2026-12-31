@@ -1,5 +1,5 @@
 //! Local persistence of dbee: saved connections, query history, saved queries,
-//! diagram layouts, descriptions, preferences, created containers and files, and secrets.
+//! diagram layouts, descriptions, AI conversations, preferences, created containers and files, and secrets.
 //!
 //! Settings live in one SQLite file. Secrets are never written to it: they go to
 //! the operating system's credential store.
@@ -7,6 +7,7 @@
 
 mod ai;
 mod connections;
+mod conversations;
 mod credentials;
 mod descriptions;
 mod diagram;
@@ -23,6 +24,9 @@ pub use ai::AiChoice;
 pub use connections::{
     Connection, ConnectionDraft, ConnectionId, Environment, EnvironmentColor, SecretChange,
     SecretChanges,
+};
+pub use conversations::{
+    AnswerEnd, AnswerPart, Conversation, Message, MessageContent, NewQuestion,
 };
 pub use credentials::Credentials;
 pub use diagram::NodePosition;

@@ -1097,7 +1097,23 @@ configured: Array<AiProvider>,
  */
 choice: AiChoice | null, };
 
-export type ChatMessage = { "role": "user", 
+export type AnswerPart = { "type": "text", 
+/**
+ * The text.
+ */
+text: string, } | { "type": "query", 
+/**
+ * The statement, redacted if it carried credentials.
+ */
+sql: string, 
+/**
+ * Whether the database accepted it.
+ */
+worked: boolean, };
+
+export type AnswerEnd = "finished" | "length" | "refused" | "steps" | "cancelled" | "failed";
+
+export type MessageContent = { "role": "user", 
 /**
  * The message.
  */
@@ -1105,12 +1121,52 @@ text: string, } | { "role": "assistant",
 /**
  * The answer.
  */
-text: string, 
+parts: Array<AnswerPart>, 
 /**
- * The queries that worked while it answered.
+ * How it ended. `None` while it is written, or if dbee closed then.
  */
-queries: Array<string>, };
+end: AnswerEnd | null, };
+
+export type Message = { 
+/**
+ * Identifier, increasing with time.
+ */
+id: number, 
+/**
+ * Who wrote it, and what.
+ */
+content: MessageContent, 
+/**
+ * When it was written, in milliseconds since the Unix epoch.
+ */
+createdAt: number, };
+
+export type Conversation = { 
+/**
+ * Identifier.
+ */
+id: number, 
+/**
+ * The connection it is about.
+ */
+connection: ConnectionId, 
+/**
+ * Its name: the start of the first message until the user changes it.
+ */
+title: string, 
+/**
+ * The model that answered last.
+ */
+choice: AiChoice, 
+/**
+ * When it started, in milliseconds since the Unix epoch.
+ */
+createdAt: number, 
+/**
+ * When its last message was written, in milliseconds since the Unix epoch.
+ */
+updatedAt: number, };
 
 export type ChatEnd = "finished" | "length" | "refused" | "steps";
 
-export type AiEvent = { "type": "text", text: string, } | { "type": "schema", tables: Array<TableRef>, } | { "type": "query", query: number, sql: string, } | { "type": "result", query: number, result: ResultEvent, } | { "type": "failed", query: number, error: Error, } | { "type": "done", end: ChatEnd, };
+export type AiEvent = { "type": "started", conversation: Conversation, } | { "type": "text", text: string, } | { "type": "schema", tables: Array<TableRef>, } | { "type": "query", query: number, sql: string, } | { "type": "result", query: number, result: ResultEvent, } | { "type": "failed", query: number, error: Error, } | { "type": "done", end: ChatEnd, };

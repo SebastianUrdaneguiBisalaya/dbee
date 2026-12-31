@@ -1,13 +1,16 @@
 //! Statements the user saved under a name, per connection.
 
-use std::time::{SystemTime, UNIX_EPOCH};
 use ts_rs::TS;
 
 use dbee_core::{Error, Result};
 use rusqlite::params;
 use serde::Serialize;
 
-use crate::{ConnectionId, Store, redact::redact, store::storage_error};
+use crate::{
+    ConnectionId, Store,
+    redact::redact,
+    store::{now, storage_error},
+};
 
 /// Saved queries a connection may hold, so listing them stays bounded.
 pub const MAX_SAVED_QUERIES: u32 = 1_000;
@@ -58,11 +61,7 @@ impl Store {
         if name.chars().count() > MAX_NAME {
             return Err(invalid("the name of a saved query is too long"));
         }
-        // A clock set before 1970 is not worth losing the query over.
-        let saved_at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
-            .unwrap_or_default();
+        let saved_at = now();
         // History keeps a redacted entry; a saved query would be useless so.
         if redact(statement) != statement {
             return Err(invalid(

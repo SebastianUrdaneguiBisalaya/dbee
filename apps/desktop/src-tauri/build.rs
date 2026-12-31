@@ -75,6 +75,11 @@ const COMMANDS: &[&str] = &[
     "list_ai_models",
     "choose_ai_model",
     "ask_ai",
+    "list_conversations",
+    "list_messages",
+    "rename_conversation",
+    "delete_conversation",
+    "clear_conversations",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

@@ -10,7 +10,7 @@ use dbee_core::{
     SqlDriver, TableRef, Value,
 };
 use secrecy::SecretString;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::json;
 use ts_rs::TS;
 
@@ -23,11 +23,12 @@ use crate::{
 // Replies of the model for one answer. In the last one it has no tools.
 const MAX_STEPS: usize = 12;
 const MAX_CALLS: usize = 10;
-const MAX_MESSAGES: usize = 40;
+
+/// Messages of a conversation that a model is told, the last ones.
+pub const MAX_MESSAGES: usize = 40;
 
 /// A message of the conversation. It has no place for rows on purpose.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(tag = "role", rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChatMessage {
     /// What the user wrote.
     User {

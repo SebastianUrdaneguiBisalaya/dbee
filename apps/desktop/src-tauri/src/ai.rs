@@ -2,15 +2,16 @@
 
 use std::time::{Duration, Instant};
 
-use dbee_ai::{AiModel, ChatEnd, ChatEvent, ChatMessage, Client, Question};
-use dbee_core::{AiProvider, Error, ExecutionContext, Result, TableRef};
-use dbee_storage::{AiChoice, SecretString, Store};
+use dbee_ai::{AiModel, ChatEnd, ChatEvent, Client, MAX_MESSAGES, Question};
+use dbee_core::{AiProvider, Error, ExecutionContext, PageRequest, Result, TableRef};
+use dbee_storage::{AiChoice, Conversation, NewQuestion, SecretString, Store};
 use serde::Serialize;
 use tauri::{State, ipc::Channel};
 use ts_rs::TS;
 
 use crate::{
     commands::{blocking, with_store},
+    conversations::{Recorder, told},
     descriptions,
     sql::{ResultEvent, events, milliseconds, undelivered},
     state::AppState,
@@ -118,6 +119,10 @@ async fn saved_key(state: &AppState, provider: AiProvider) -> Result<SecretStrin
     rename_all_fields = "camelCase"
 )]
 pub(crate) enum AiEvent {
+    /// The question was saved in this conversation, which may be a new one.
+    Started {
+        conversation: Conversation,
+    },
     /// More text of the answer.
     Text {
         text: String,
@@ -147,14 +152,16 @@ pub(crate) enum AiEvent {
     },
 }
 
-/// Answers the last of `messages` about the database of `session` with the
-/// chosen model. It can only read, in a session of its own.
+/// Answers `text` about the database of `session` with the chosen model, and
+/// saves both. Without `conversation` it starts one, and without `text` it
+/// answers the last message again. It can only read, in a session of its own.
 #[tauri::command]
 pub(crate) async fn ask_ai(
     state: State<'_, AppState>,
     operation: String,
     session: String,
-    messages: Vec<ChatMessage>,
+    conversation: Option<i64>,
+    text: Option<String>,
     on_event: Channel<AiEvent>,
 ) -> Result<()> {
     let session = state.session(&session)?;
@@ -175,19 +182,39 @@ pub(crate) async fn ask_ai(
     };
     let descriptions = descriptions::stored(&state, &session).await?;
     let reader = session.reader(&state, &opening).await?;
+    let sql = reader.sql()?;
+    // Once nothing else can fail before asking, so that no question is left
+    // without an answer.
+    let client = Client::new()?;
+    let connection = session.connection.clone();
+    let (choice, conversation, answer, messages) = with_store(&state, move |store| {
+        let (conversation, answer) = store.begin_answer(NewQuestion {
+            connection: &connection,
+            conversation,
+            text: text.as_deref(),
+            choice: &choice,
+        })?;
+        // One more for the answer, which is still empty.
+        let page = PageRequest::new(0, MAX_MESSAGES as u32 + 1);
+        let messages = store.messages(conversation.id, page)?;
+        Ok((choice, conversation, answer, told(messages, answer, text)))
+    })
+    .await?;
     let question = Question {
         provider: choice.provider,
         model: &choice.model,
         key: &key,
-        driver: reader.sql()?,
+        driver: sql,
         descriptions: &descriptions,
         messages: &messages,
         query_timeout: session.settings.query_context().timeout,
     };
     let send = |event| on_event.send(event).map_err(|error| undelivered(&error));
+    let mut recorder = Recorder::new(state.store.clone(), answer);
     let mut started = Instant::now();
-    let outcome = Client::new()?
-        .answer(&question, &running.context, &mut |event| match event {
+    let mut on_event = |event| {
+        recorder.add(&event);
+        match event {
             ChatEvent::Text(text) => send(AiEvent::Text { text }),
             ChatEvent::Schema(tables) => send(AiEvent::Schema { tables }),
             ChatEvent::Query { query, sql } => {
@@ -197,8 +224,19 @@ pub(crate) async fn ask_ai(
             ChatEvent::Result { query, page } => events(page, milliseconds(started.elapsed()))
                 .try_for_each(|result| send(AiEvent::Result { query, result })),
             ChatEvent::Failed { query, error } => send(AiEvent::Failed { query, error }),
-        })
-        .await;
+        }
+    };
+    let outcome = match send(AiEvent::Started { conversation }) {
+        Ok(()) => {
+            client
+                .answer(&question, &running.context, &mut on_event)
+                .await
+        }
+        Err(error) => Err(error),
+    };
+    let saved = recorder.finish(&outcome).await;
     session.check_reader(&reader, &outcome).await;
-    send(AiEvent::Done { end: outcome? })
+    let end = outcome?;
+    saved?;
+    send(AiEvent::Done { end })
 }

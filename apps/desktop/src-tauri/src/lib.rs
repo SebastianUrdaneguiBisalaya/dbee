@@ -3,6 +3,7 @@
 mod ai;
 mod commands;
 mod connect;
+mod conversations;
 mod descriptions;
 mod docker;
 mod files;
@@ -114,6 +115,11 @@ pub fn run() -> tauri::Result<()> {
             ai::list_ai_models,
             ai::choose_ai_model,
             ai::ask_ai,
+            conversations::list_conversations,
+            conversations::list_messages,
+            conversations::rename_conversation,
+            conversations::delete_conversation,
+            conversations::clear_conversations,
             updater::check_update,
             updater::install_update,
         ])

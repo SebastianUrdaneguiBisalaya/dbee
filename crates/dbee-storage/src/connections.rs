@@ -288,6 +288,7 @@ impl Store {
         self.clear_saved_queries(id)?;
         self.clear_diagram_positions(id)?;
         self.clear_descriptions(id)?;
+        self.clear_conversations(Some(id))?;
         let changed = self
             .database()
             .execute("DELETE FROM connections WHERE id = ?1", [&id.0])
@@ -365,7 +366,24 @@ mod tests {
         let store = Store::open(&path).unwrap();
         assert_eq!(store.connections().unwrap(), [second.clone(), renamed]);
         let credentials = Credentials::with_store(keyring_core::mock::Store::new().unwrap());
+        let ask = |connection| {
+            let choice = crate::AiChoice {
+                provider: dbee_core::AiProvider::Groq,
+                model: "m".into(),
+            };
+            let question = crate::NewQuestion {
+                connection,
+                conversation: None,
+                text: Some("Hi"),
+                choice: &choice,
+            };
+            store.begin_answer(question).unwrap().0
+        };
+        ask(&second.id);
+        let kept = ask(&ConnectionId("other".into()));
         store.delete_connection(&second.id, &credentials).unwrap();
+        let page = dbee_core::PageRequest::default();
+        assert_eq!(store.conversations(None, "", page).unwrap(), [kept]);
         assert_eq!(store.connection(&second.id).unwrap(), None);
         assert!(store.delete_connection(&second.id, &credentials).is_err());
         drop(store);

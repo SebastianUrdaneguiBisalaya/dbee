@@ -1,13 +1,17 @@
 //! Statements executed on each connection.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use ts_rs::TS;
 
 use dbee_core::{PageRequest, Result};
 use rusqlite::params;
 use serde::Serialize;
 
-use crate::{ConnectionId, Store, redact::redact, store::storage_error};
+use crate::{
+    ConnectionId, Store,
+    redact::redact,
+    store::{now, storage_error},
+};
 
 // Oldest entries are dropped beyond this, so the file stays small.
 const MAX_PER_CONNECTION: u32 = 1_000;
@@ -49,12 +53,6 @@ impl Store {
     /// Returns [`dbee_core::Error::Storage`] if it cannot be written.
     pub fn record_history(&self, entry: NewHistoryEntry<'_>) -> Result<()> {
         let millis = |duration: Duration| i64::try_from(duration.as_millis()).unwrap_or(i64::MAX);
-        // A clock set before 1970 is not worth losing the entry over.
-        let executed_at = millis(
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default(),
-        );
         let database = self.database();
         database
             .execute(
@@ -64,7 +62,7 @@ impl Store {
                 params![
                     entry.connection.0,
                     redact(entry.statement),
-                    executed_at,
+                    now(),
                     millis(entry.duration),
                     entry.succeeded
                 ],
