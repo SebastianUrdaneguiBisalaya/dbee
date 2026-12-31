@@ -4,7 +4,8 @@
 
 <h1 align="center">dbee</h1>
 
-<p align="center">A minimal, fast, local-first desktop client for PostgreSQL, MySQL, SQLite and Redis.</p>
+<p align="center">A minimal, fast, local-first desktop client for PostgreSQL, MySQL, SQLite and Redis.<br />
+Ask your SQL databases in your own words, with your own AI key. The model sees no rows unless you allow it.</p>
 
 <p align="center">
   <img src="public/dbee.png" alt="dbee showing a PostgreSQL table with filters, pending changes and an open transaction" width="100%" />
@@ -36,7 +37,7 @@ Installed apps update themselves from later releases: an update is installed onl
 Looking at your data should not require a heavy web tool in every project's Docker setup. Run only your database, then open dbee.
 
 - **Light:** an installer under 20 MB and idle memory under 150 MB (see [Performance](#performance)).
-- **Local-first:** no account, no cloud, no telemetry.
+- **Local-first:** no account, no cloud, no telemetry. The AI chat is optional: nothing goes to a provider until you add its key.
 - **Safe:** credentials stay in your operating system's credential store.
 - **Focused:** four databases, done well.
 
@@ -162,7 +163,7 @@ crates/               Rust business logic, no Tauri dependency
   dbee-redis/         Redis driver
   dbee-docker/        Local databases in Docker
   dbee-ssh/           SSH tunnels
-  dbee-ai/            AI providers
+  dbee-ai/            AI providers, chat tools and what is sent to a model
   dbee-storage/       Saved connections, query history, OS keychain
 packages/
   ui/                 Shared components and theme
