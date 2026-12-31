@@ -6,10 +6,11 @@ export const landing = {
   meta: {
     title: "dbee: a desktop client for PostgreSQL, MySQL, SQLite and Redis",
     description:
-      "A native desktop client for PostgreSQL, MySQL, SQLite and Redis. Rust core, no account, passwords in your OS keychain. Create local databases with Docker.",
+      "A native desktop client for PostgreSQL, MySQL, SQLite and Redis, with an AI chat that uses your own API key. Rust core, no account, passwords in your OS keychain.",
   },
   nav: {
     support: "Support",
+    ai: "AI",
     features: "Features",
     download: "Download",
     github: "GitHub",
@@ -18,13 +19,61 @@ export const landing = {
   hero: {
     status: (version: string) => `Beta · v${version} · Source-available ·`,
     license: "Apache 2.0 + Commons Clause",
-    title: "A desktop client for PostgreSQL, MySQL, SQLite and Redis.",
-    lead: "Native window, Rust core, no account. Passwords stay in your OS keychain, results load one page at a time, and nothing writes to your database until you have read the SQL.",
+    title: "A fast, local-first client for your databases.",
+    lead: "PostgreSQL, MySQL, SQLite and Redis in a native window, with a Rust core and no account. Passwords stay in your OS keychain, results load one page at a time, and nothing writes to your database until you have read the SQL.",
     download: "Download",
     source: "Source on GitHub",
   },
-  window: {
+  showcase: {
     label: "The dbee window",
+    pause: "Pause",
+    play: "Play",
+    tabs: {
+      table: {
+        name: "Browse and edit",
+        hint: "Filter, edit, and review before saving",
+        label: "A table of orders in dbee, under its SQL editor, with filters and pending changes",
+      },
+      chat: {
+        name: "Ask the AI",
+        hint: "Tables and charts from a question",
+        label: "The AI chat of dbee, which answers with a query and a chart of revenue by category",
+      },
+      editor: {
+        name: "SQL with AI beside it",
+        hint: "The chat next to your editor",
+        label:
+          "The SQL editor of dbee with its rows, next to a chat that wrote the query and drew its chart",
+      },
+      diagram: {
+        name: "See the whole schema",
+        hint: "Tables and relations, to SVG or PNG",
+        label: "The entity-relationship diagram of a schema in dbee",
+      },
+    },
+    /** Invented data for the mockups. */
+    sample: {
+      conversations: [
+        { title: "Revenue by month and category", about: "shop_staging · 11/20/26" },
+        { title: "Customers who spent the most", about: "shop_staging · 11/20/26" },
+        { title: "Products without reviews", about: "shop_staging · 11/18/26" },
+        { title: "Orders still not shipped", about: "shop_staging · 11/17/26" },
+        { title: "Average rating by product", about: "shop_staging · 11/12/26" },
+      ],
+      revenue: {
+        question: "How did revenue change this year, by category?",
+        answer: "This is the revenue of each month, split by category:",
+        title: "Revenue by month and category",
+        categories: ["Electronics", "Home", "Books"],
+      },
+      change: "Lower the price of the books by 10%.",
+      customers: {
+        name: "Customers who spent the most",
+        question: "Who spends the most?",
+        title: "Customers who spent the most",
+        answer: "Emily Brown spent the most, 4,980 in 14 orders, followed by Carol Davis.",
+      },
+    },
   },
   support: {
     title: "What works on each engine",
@@ -85,9 +134,40 @@ export const landing = {
         sqlite: true,
         redis: null,
       },
+      { feature: "AI chat", postgres: true, mysql: true, sqlite: true, redis: false },
       { feature: "TTL management", postgres: null, mysql: null, sqlite: null, redis: true },
     ],
     redisTypes: "Redis types: String, Hash, List, Set, Sorted set, Stream.",
+  },
+  ask: {
+    title: "Ask your database, keep your rows",
+    lead: "An AI chat for PostgreSQL, MySQL and SQLite, on a page of its own or next to your tabs. It uses your API key, and rows are never sent to the provider unless you allow it.",
+    items: [
+      {
+        title: "Tables and charts",
+        body: "Ask in your own words. The model writes SQL that only reads, dbee runs it in a read-only session, and you see the rows as a table or as one of 17 kinds of chart.",
+      },
+      {
+        title: "Take them with you",
+        body: "Export a chart as SVG or PNG, or copy it as an image. Export every row of a table as CSV or JSON.",
+      },
+      {
+        title: "Go on in the editor",
+        body: "Open the SQL of an answer in a tab, or insert it in the one you are writing without replacing anything. You choose when your SQL is attached to a message.",
+      },
+      {
+        title: "Changes wait for you",
+        body: "The model can propose a change, never run it. You see the statement and a warning if it affects a whole table, and nothing happens until you approve it.",
+      },
+      {
+        title: "Private by default",
+        body: "The provider gets your messages and the structure of the database: names, types and comments. Analysis mode, one connection at a time, lets the model ask for rows. You see exactly which before they are sent.",
+      },
+      {
+        title: "Your key, your provider",
+        body: "Bring an API key of OpenAI, Groq, Anthropic or Gemini. It stays in your OS keychain, and each answer shows the tokens it used.",
+      },
+    ],
   },
   timeline: {
     title: "Each feature, as it looks in the app",
@@ -134,6 +214,11 @@ export const landing = {
         facts: ["8 kinds detected", "Redis commands too"],
       },
       {
+        title: "Approve what the AI proposes",
+        body: "Ask for a change in your own words and read the statement before anything happens. dbee can count the rows it would affect, and only your click applies it. On a read-only connection it cannot be applied at all.",
+        facts: ["Never runs by itself", "Count the rows first", "Your own API key"],
+      },
+      {
         title: "Redis, by type",
         body: "Browse keys with SCAN, never KEYS. Read and edit strings, hashes, lists, sets, sorted sets and streams, set a TTL, or drop to the console.",
         facts: ["Pattern search", "TTL", "Command console"],
@@ -144,11 +229,6 @@ export const landing = {
         facts: ["⌘K", "⌘⇧H", "⌘."],
       },
     ],
-  },
-  diagram: {
-    title: "See the whole schema at once",
-    lead: "Open the entity-relationship diagram of any schema in its own tab. Tables are laid out by their foreign keys, stay where you drag them, and export to SVG or PNG.",
-    label: "The entity-relationship diagram of a schema in dbee",
   },
   download: {
     title: "Point it at a database you run, or create one.",

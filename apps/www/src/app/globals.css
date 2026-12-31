@@ -4,3 +4,41 @@
 html {
   scroll-behavior: smooth;
 }
+
+/* In a layer, so that the utilities that pause and delay them win. */
+@layer components {
+  /* The time each tab of the showcase stays. Without motion it stays for good. */
+  .showcase-progress {
+    animation: showcase-progress 5s linear forwards;
+  }
+
+  .hero-float {
+    animation: hero-float 5s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes showcase-progress {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes hero-float {
+  from {
+    translate: 0 -6px;
+  }
+  to {
+    translate: 0 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .showcase-progress,
+  .hero-float {
+    animation: none;
+  }
+}
