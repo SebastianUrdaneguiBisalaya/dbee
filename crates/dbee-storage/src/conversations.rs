@@ -3,7 +3,7 @@
 //! The text and the queries are saved, never the rows of a query nor the error
 //! of a failed one, which can quote a value.
 
-use dbee_core::{AiProvider, Error, PageRequest, Result, ResultView};
+use dbee_core::{AiProvider, ChartTheme, Error, PageRequest, Result, ResultView};
 use rusqlite::{Connection as Database, OptionalExtension, Row, params, types::Type};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -249,6 +249,45 @@ impl Store {
             )
             .map_err(storage_error)?;
         Ok(())
+    }
+
+    /// Changes the look of a chart, which is the part `part` of an answer.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidInput`] if there is no such chart, and
+    /// [`Error::Storage`] if it cannot be written.
+    pub fn set_chart_theme(&self, answer: i64, part: usize, theme: ChartTheme) -> Result<()> {
+        let missing = || invalid("the chart does not exist");
+        let mut database = self.database();
+        let transaction = database.transaction().map_err(storage_error)?;
+        let mut parts: Vec<AnswerPart> = transaction
+            .query_row(
+                "SELECT parts FROM messages WHERE id = ?1 AND question IS NULL",
+                [answer],
+                |row| json(0, &row.get::<_, String>(0)?),
+            )
+            .optional()
+            .map_err(storage_error)?
+            .ok_or_else(missing)?;
+        let Some(AnswerPart::Query {
+            view: Some(ResultView::Chart { theme: chosen, .. }),
+            ..
+        }) = parts.get_mut(part)
+        else {
+            return Err(missing());
+        };
+        *chosen = Some(theme);
+        transaction
+            .execute(
+                "UPDATE messages SET parts = ?2 WHERE id = ?1",
+                params![
+                    answer,
+                    serde_json::to_string(&parts).map_err(storage_error)?
+                ],
+            )
+            .map_err(storage_error)?;
+        transaction.commit().map_err(storage_error)
     }
 
     /// Lists the conversations whose title contains `search`, the latest used
@@ -543,6 +582,35 @@ mod tests {
             view: None,
         };
         assert_eq!(json::<Vec<AnswerPart>>(2, old).unwrap(), [expected]);
+    }
+
+    #[test]
+    fn the_theme_of_a_chart_changes_and_old_charts_have_none() {
+        let store = Store::open_in_memory().unwrap();
+        let (started, answer) = ask(&store, "a", None, Some("Draw")).unwrap();
+        let old = r#"[{"type":"text","text":"Look"},{"type":"query","sql":"SELECT 1","worked":true,
+            "view":{"type":"chart","title":null,"kind":"bar","x":{"name":"a","header":null},
+            "series":[{"name":"b","header":null}],"split":null}}]"#;
+        let mut parts: Vec<AnswerPart> = json(2, old).unwrap();
+        store.save_answer(answer, &parts, None).unwrap();
+        store
+            .set_chart_theme(answer, 1, ChartTheme::Economist)
+            .unwrap();
+        let Some(AnswerPart::Query {
+            view: Some(ResultView::Chart { theme, .. }),
+            ..
+        }) = parts.get_mut(1)
+        else {
+            panic!("the chart was not read");
+        };
+        assert_eq!(*theme, None);
+        *theme = Some(ChartTheme::Economist);
+        let saved = MessageContent::Assistant { parts, end: None };
+        assert_eq!(read(&store, started.id)[0], saved);
+        for (answer, part) in [(answer, 0), (answer, 2), (answer - 1, 1), (answer + 1, 1)] {
+            let refused = store.set_chart_theme(answer, part, ChartTheme::Pop);
+            assert!(matches!(refused, Err(Error::InvalidInput { .. })));
+        }
     }
 
     #[test]

@@ -23,16 +23,20 @@ export const Query = memo(function Query({
   message,
   index,
   part,
+  saved,
   dialect,
 }: {
   thread: string;
   message: string;
   index: number;
   part: QueryPart;
+  /** Whether its answer is completely written. */
+  saved: boolean;
   dialect: Dialect;
 }) {
   const runAgain = useChat((state) => state.runAgain);
   const showAsTable = useChat((state) => state.showAsTable);
+  const setTheme = useChat((state) => state.setTheme);
   const { sql, status, error, page, running, view, asTable } = part;
   const t = useMessages();
   const c = t.chat;
@@ -84,6 +88,7 @@ export const Query = memo(function Query({
             view={view}
             asTable={asTable}
             onChange={(next) => showAsTable(thread, message, index, next)}
+            onTheme={saved ? (theme) => void setTheme(thread, message, index, theme) : null}
           />
           <p className="border-t bg-muted/40 px-3 py-1 text-xs text-muted-foreground tabular-nums">
             {page.hasMore

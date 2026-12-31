@@ -1,0 +1,10 @@
+/* The tooltip is outside of the chart, so its theme does not reach it. */
+#vg-tooltip-element.vg-tooltip {
+  border-color: var(--border);
+  background-color: var(--popover);
+  color: var(--popover-foreground);
+
+  & td.key {
+    color: var(--muted-foreground);
+  }
+}

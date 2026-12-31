@@ -3,12 +3,12 @@
 
 use dbee_ai::{AiModel, ChatEnd};
 use dbee_core::{
-    AiProvider, ChangeSet, ChartKind, Column, ColumnInfo, Condition, ConnectionParams, CsvImport,
-    DescriptionChange, Destructive, DestructiveStatement, Error, ExportFormat, ExportSource, Field,
-    Filter, ForeignKey, IndexInfo, MatchMode, Metadata, MetadataColumn, MetadataFunction,
-    MetadataTable, PageRequest, PlannedStatement, ReferencingKey, ResultView, RowChange, Sort,
-    SshParams, TableKind, TableQuery, TableRef, TableStructure, TableSummary, TlsMode,
-    TransactionState, Value, ViewColumn,
+    AiProvider, ChangeSet, ChartKind, ChartTheme, Column, ColumnInfo, Condition, ConnectionParams,
+    CsvImport, DescriptionChange, Destructive, DestructiveStatement, Error, ExportFormat,
+    ExportSource, Field, Filter, ForeignKey, IndexInfo, MatchMode, Metadata, MetadataColumn,
+    MetadataFunction, MetadataTable, PageRequest, PlannedStatement, ReferencingKey, ResultView,
+    RowChange, Sort, SshParams, TableKind, TableQuery, TableRef, TableStructure, TableSummary,
+    TlsMode, TransactionState, Value, ViewColumn,
 };
 use dbee_core::{DiagramColumn, DiagramRelation, DiagramTable, SchemaDiagram};
 use dbee_docker::{Detection, Engine};
@@ -123,6 +123,7 @@ fn generate() -> String {
         AiSettings::decl(&config),
         ViewColumn::decl(&config),
         ChartKind::decl(&config),
+        ChartTheme::decl(&config),
         ResultView::decl(&config),
         AnswerPart::decl(&config),
         AnswerEnd::decl(&config),

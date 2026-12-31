@@ -11,6 +11,7 @@ import type {
   AiProvider,
   AiSettings,
   ChangeSet,
+  ChartTheme,
   CommandReply,
   Connection,
   ConnectionDraft,
@@ -437,6 +438,10 @@ export const listMessages = (conversation: number, page: PageRequest) =>
 
 export const renameConversation = (conversation: number, title: string) =>
   invoke<void>("rename_conversation", { conversation, title });
+
+/** Changes the look of a chart, which is the part `part` of an answer. */
+export const setChartTheme = (answer: number, part: number, theme: ChartTheme) =>
+  invoke<void>("set_chart_theme", { answer, part, theme });
 
 export const deleteConversation = (conversation: number) =>
   invoke<void>("delete_conversation", { conversation });

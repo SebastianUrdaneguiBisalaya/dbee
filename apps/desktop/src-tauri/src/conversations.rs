@@ -4,7 +4,7 @@
 use std::sync::{Arc, mpsc};
 
 use dbee_ai::{ChatEnd, ChatEvent, ChatMessage};
-use dbee_core::{Error, PageRequest, Result};
+use dbee_core::{ChartTheme, Error, PageRequest, Result};
 use dbee_storage::{
     AnswerEnd, AnswerPart, ConnectionId, Conversation, Message, MessageContent, Store,
 };
@@ -46,6 +46,20 @@ pub(crate) async fn rename_conversation(
 ) -> Result<()> {
     with_store(&state, move |store| {
         store.rename_conversation(conversation, &title)
+    })
+    .await
+}
+
+/// Changes the look of a chart of a saved answer.
+#[tauri::command]
+pub(crate) async fn set_chart_theme(
+    state: State<'_, AppState>,
+    answer: i64,
+    part: usize,
+    theme: ChartTheme,
+) -> Result<()> {
+    with_store(&state, move |store| {
+        store.set_chart_theme(answer, part, theme)
     })
     .await
 }

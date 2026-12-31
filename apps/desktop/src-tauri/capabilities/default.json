@@ -80,6 +80,7 @@
     "allow-list-conversations",
     "allow-list-messages",
     "allow-rename-conversation",
+    "allow-set-chart-theme",
     "allow-delete-conversation",
     "allow-clear-conversations",
     "core:window:allow-internal-toggle-maximize",

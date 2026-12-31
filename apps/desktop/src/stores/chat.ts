@@ -13,8 +13,10 @@ import {
   listMessages,
   readQuery,
   renameConversation,
+  setChartTheme,
   type AiEvent,
   type AnswerEnd,
+  type ChartTheme,
   type ConnectionId,
   type Conversation,
   type Message,
@@ -53,6 +55,8 @@ export type Answer = {
   key: string;
   role: "assistant";
   parts: Part[];
+  /** Its message in the storage, or null until it is completely written. */
+  saved: number | null;
   /** Null while it is written, or if it was interrupted. */
   end: AnswerEnd | null;
   error: string | null;
@@ -114,6 +118,8 @@ type State = {
   runAgain: (key: string, message: string, part: number) => Promise<void>;
   /** Chooses between a chart and its table. */
   showAsTable: (key: string, message: string, part: number, asTable: boolean) => void;
+  /** Changes the look of a chart, and saves it with its answer. */
+  setTheme: (key: string, message: string, part: number, theme: ChartTheme) => Promise<void>;
   /**
    * Shows an SQL block in the query editor, without running it. It goes back
    * to the tab the block opened before, if there is one.
@@ -164,6 +170,7 @@ const restored = ({ id, content }: Message): ChatMessage => {
         ? part
         : newQuery(part.sql, part.worked ? "worked" : "failed", part.view),
     ),
+    saved: id,
     end: content.end,
     error: null,
     activity: null,
@@ -263,6 +270,7 @@ export const useChat = create<State>()((set, get) => {
       key: id,
       role: "assistant",
       parts: [],
+      saved: null,
       end: null,
       error: null,
       activity: "thinking",
@@ -274,7 +282,7 @@ export const useChat = create<State>()((set, get) => {
       ...(again ? {} : { draft: "" }),
     });
 
-    let started = false;
+    let started: number | null = null;
     let { parts, activity }: Pick<Answer, "parts" | "activity"> = empty;
     // Where each query is among the parts.
     const queries: number[] = [];
@@ -293,7 +301,7 @@ export const useChat = create<State>()((set, get) => {
     };
     const onEvent = (event: AiEvent) => {
       if (event.type === "started") {
-        started = true;
+        started = event.answer;
         patch(key, { conversation: event.conversation });
         void get().refresh();
         return;
@@ -333,7 +341,7 @@ export const useChat = create<State>()((set, get) => {
           : part,
       );
       activity = null;
-      update({ end, error });
+      update({ end, error, saved: started });
       patch(key, { running: null });
       void get().refresh();
     };
@@ -358,7 +366,7 @@ export const useChat = create<State>()((set, get) => {
       }
     } catch (error) {
       const cancelled = isCancelled(error);
-      if (started) {
+      if (started !== null) {
         finish(cancelled ? "cancelled" : "failed", cancelled ? null : errorMessage(error));
         return;
       }
@@ -506,6 +514,21 @@ export const useChat = create<State>()((set, get) => {
     },
 
     showAsTable: (key, message, part, asTable) => patchQuery(key, message, part, { asTable }),
+
+    setTheme: async (key, message, part, theme) => {
+      const answered = find(key)?.messages.find((item) => item.key === message);
+      if (answered?.role !== "assistant" || answered.saved === null) return;
+      const query = answered.parts[part];
+      if (query?.type !== "query" || query.view?.type !== "chart") return;
+      const { view } = query;
+      patchQuery(key, message, part, { view: { ...view, theme } });
+      try {
+        await setChartTheme(answered.saved, part, theme);
+      } catch (error) {
+        patchQuery(key, message, part, { view });
+        toast.error(errorMessage(error));
+      }
+    },
 
     openSql: async (source, sql) => {
       const connection = find(source.thread)?.connection;
