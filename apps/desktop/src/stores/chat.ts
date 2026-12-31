@@ -1,0 +1,496 @@
+import { create } from "zustand";
+
+import { errorMessage, isDbError } from "#lib/errors";
+
+import {
+  askAi,
+  cancelOperation,
+  clearConversations,
+  deleteConversation,
+  listConversations,
+  listMessages,
+  readQuery,
+  renameConversation,
+  type AiEvent,
+  type AnswerEnd,
+  type ConnectionId,
+  type Conversation,
+  type Message,
+  type ResultEvent,
+} from "../ipc";
+import { useConnections } from "./connections";
+import { PAGE_SIZE, type Page } from "./tabs";
+
+const CONVERSATIONS = 50;
+const MESSAGES = 30;
+// Conversations kept in memory with the rows of their queries.
+const KEPT = 4;
+// Text arrives in small pieces, which are shown together.
+const REFRESH = 50;
+
+export type QueryPart = {
+  type: "query";
+  sql: string;
+  status: "running" | "worked" | "failed";
+  /** Why it failed. Never saved, so it is only known until dbee closes. */
+  error: string | null;
+  /** Its rows, which are not saved either. */
+  page: Page | null;
+  /** The operation that runs it again. */
+  running: string | null;
+};
+
+export type Part = { type: "text"; text: string } | QueryPart;
+
+export type Answer = {
+  key: string;
+  role: "assistant";
+  parts: Part[];
+  /** Null while it is written, or if it was interrupted. */
+  end: AnswerEnd | null;
+  error: string | null;
+  /** What the model is doing, when nothing else shows it. */
+  activity: "thinking" | "schema" | null;
+};
+
+export type ChatMessage = { key: string; role: "user"; text: string } | Answer;
+
+/** A conversation being shown, saved or not yet. */
+export type Thread = {
+  key: string;
+  connection: ConnectionId | null;
+  /** Null until its first message is saved. */
+  conversation: Conversation | null;
+  /** Oldest first. */
+  messages: ChatMessage[];
+  /** Whether there are older messages to read. */
+  more: boolean;
+  loading: boolean;
+  /** The operation that answers. */
+  running: string | null;
+  /** What is being written. */
+  draft: string;
+  error: string | null;
+};
+
+type State = {
+  /** The saved conversations that match the search, or null until they are read. */
+  list: Conversation[] | null;
+  search: string;
+  more: boolean;
+  listError: string | null;
+  /** The latest shown is the last one. */
+  threads: Thread[];
+  /** The one that the page shows. */
+  current: string | null;
+  /** Reads the list again, with as many as it already had. */
+  refresh: () => Promise<void>;
+  loadMore: () => Promise<void>;
+  setSearch: (search: string) => void;
+  /** Shows an empty conversation about `connection`. */
+  start: (connection: ConnectionId | null) => void;
+  open: (conversation: Conversation) => void;
+  loadOlder: (key: string) => Promise<void>;
+  setDraft: (key: string, draft: string) => void;
+  setConnection: (key: string, connection: ConnectionId) => void;
+  /** Sends what was written. */
+  send: (key: string) => Promise<void>;
+  /** Answers the last message again. */
+  retry: (key: string) => Promise<void>;
+  stop: (key: string) => void;
+  /** Runs a saved query again to see its rows. */
+  runAgain: (key: string, message: string, part: number) => Promise<void>;
+  rename: (conversation: number, title: string) => Promise<void>;
+  remove: (conversation: number) => Promise<void>;
+  clear: () => Promise<void>;
+};
+
+const blank = (connection: ConnectionId | null, conversation: Conversation | null): Thread => ({
+  key: crypto.randomUUID(),
+  connection,
+  conversation,
+  messages: [],
+  more: false,
+  loading: false,
+  running: null,
+  draft: "",
+  error: null,
+});
+
+const newQuery = (sql: string, status: QueryPart["status"]): QueryPart => ({
+  type: "query",
+  sql,
+  status,
+  error: null,
+  page: null,
+  running: null,
+});
+
+const restored = ({ id, content }: Message): ChatMessage => {
+  const key = String(id);
+  if (content.role === "user") return { key, role: "user", text: content.text };
+  return {
+    key,
+    role: "assistant",
+    parts: content.parts.map((part) =>
+      part.type === "text" ? part : newQuery(part.sql, part.worked ? "worked" : "failed"),
+    ),
+    end: content.end,
+    error: null,
+    activity: null,
+  };
+};
+
+const isCancelled = (error: unknown) => isDbError(error) && error.kind === "cancelled";
+
+/** Gathers the events of a result, and returns its page with the last one. */
+const collector = () => {
+  const page: Page = { columns: [], rows: [], offset: 0, hasMore: false, durationMs: null };
+  return (event: ResultEvent) => {
+    if (event.type === "columns") page.columns = event.columns;
+    else if (event.type === "rows") for (const row of event.rows) page.rows.push(row);
+    else return { ...page, hasMore: event.hasMore, durationMs: event.durationMs };
+    return null;
+  };
+};
+
+export const useChat = create<State>()((set, get) => {
+  // Answers stopped before they started, which cannot be cancelled yet.
+  const stopped = new Set<string>();
+  // Only the last search is shown.
+  let reading = 0;
+
+  const find = (key: string) => get().threads.find((thread) => thread.key === key);
+
+  const patch = (key: string, change: Partial<Thread>) =>
+    set(({ threads }) => ({
+      threads: threads.map((thread) =>
+        thread.key === key ? Object.assign({}, thread, change) : thread,
+      ),
+    }));
+
+  const patchAnswer = (key: string, message: string, change: (answer: Answer) => Answer) => {
+    const thread = find(key);
+    if (!thread) return;
+    patch(key, {
+      messages: thread.messages.map((item) =>
+        item.key === message && item.role === "assistant" ? change(item) : item,
+      ),
+    });
+  };
+
+  const show = (thread: Thread) =>
+    set(({ threads }) => {
+      const others = threads.filter(({ key }) => key !== thread.key);
+      // An answer goes on while another conversation is shown, and a draft waits.
+      const idle = others.filter(({ running, draft }) => !running && draft === "");
+      const dropped = new Set(idle.slice(0, Math.max(0, idle.length - KEPT)));
+      return {
+        threads: [...others.filter((other) => !dropped.has(other)), thread],
+        current: thread.key,
+      };
+    });
+
+  const read = async (offset: number, limit: number) => {
+    reading += 1;
+    const turn = reading;
+    try {
+      const found = await listConversations(get().search, { offset, limit });
+      if (turn !== reading) return;
+      set(({ list }) => ({
+        list: offset === 0 ? found : [...(list ?? []).slice(0, offset), ...found],
+        more: found.length === limit,
+        listError: null,
+      }));
+    } catch (error) {
+      if (turn === reading) set({ listError: errorMessage(error) });
+    }
+  };
+
+  const answer = async (key: string, again: boolean) => {
+    const thread = find(key);
+    if (!thread?.connection || thread.running || thread.loading) return;
+    const { connection, conversation, messages } = thread;
+    const text = again ? null : thread.draft.trim();
+    if (text === "" || (again && !conversation)) return;
+    const operation = crypto.randomUUID();
+    const id = crypto.randomUUID();
+    const kept = again && messages.at(-1)?.role === "assistant" ? messages.slice(0, -1) : messages;
+    const asked: ChatMessage[] =
+      text === null ? [] : [{ key: crypto.randomUUID(), role: "user", text }];
+    const empty: Answer = {
+      key: id,
+      role: "assistant",
+      parts: [],
+      end: null,
+      error: null,
+      activity: "thinking",
+    };
+    patch(key, {
+      messages: [...kept, ...asked, empty],
+      running: operation,
+      error: null,
+      ...(again ? {} : { draft: "" }),
+    });
+
+    let started = false;
+    let { parts, activity }: Pick<Answer, "parts" | "activity"> = empty;
+    // Where each query is among the parts.
+    const queries: number[] = [];
+    const results: ReturnType<typeof collector>[] = [];
+    let waiting: ReturnType<typeof setTimeout> | undefined;
+    const update = (change: Partial<Answer> = {}) => {
+      clearTimeout(waiting);
+      waiting = undefined;
+      patchAnswer(key, id, (shown) => ({ ...shown, parts, activity, ...change }));
+    };
+    const settle = (query: number, change: Partial<QueryPart>) => {
+      parts = parts.map((part, index) =>
+        index === queries[query] && part.type === "query" ? Object.assign({}, part, change) : part,
+      );
+      activity = "thinking";
+    };
+    const onEvent = (event: AiEvent) => {
+      if (event.type === "started") {
+        started = true;
+        patch(key, { conversation: event.conversation });
+        void get().refresh();
+        return;
+      }
+      if (event.type === "text") {
+        const last = parts.at(-1);
+        if (last?.type === "text") {
+          parts = [...parts.slice(0, -1), { type: "text", text: last.text + event.text }];
+        } else if (event.text.trim() !== "") {
+          parts = [...parts, { type: "text", text: event.text }];
+        }
+        activity = null;
+      } else if (event.type === "schema") {
+        activity = "schema";
+      } else if (event.type === "query") {
+        queries[event.query] = parts.length;
+        results[event.query] = collector();
+        parts = [...parts, newQuery(event.sql, "running")];
+        activity = null;
+      } else if (event.type === "result") {
+        const page = results[event.query]?.(event.result);
+        if (!page) return;
+        settle(event.query, { status: "worked", page });
+      } else if (event.type === "failed") {
+        settle(event.query, { status: "failed", error: errorMessage(event.error) });
+      }
+      waiting ??= setTimeout(update, REFRESH);
+    };
+
+    const finish = (end: AnswerEnd, error: string | null) => {
+      // Nothing runs any more, even if its last event did not arrive.
+      parts = parts.map((part) =>
+        part.type === "query" && part.status === "running"
+          ? Object.assign({}, part, { status: "failed" })
+          : part,
+      );
+      activity = null;
+      update({ end, error });
+      patch(key, { running: null });
+      void get().refresh();
+    };
+
+    try {
+      const link = await useConnections.getState().connect(connection);
+      if ("failure" in link || stopped.has(operation)) {
+        const failure = "failure" in link ? link.failure : null;
+        patch(key, { error: stopped.has(operation) ? null : failure });
+      } else {
+        let end: AnswerEnd = "finished";
+        const conversationId = conversation?.id ?? null;
+        await askAi(
+          { operation, session: link.session, conversation: conversationId, text },
+          (event) => {
+            if (event.type === "done") end = event.end;
+            else onEvent(event);
+          },
+        );
+        finish(end, null);
+        return;
+      }
+    } catch (error) {
+      const cancelled = isCancelled(error);
+      if (started) {
+        finish(cancelled ? "cancelled" : "failed", cancelled ? null : errorMessage(error));
+        return;
+      }
+      patch(key, { error: cancelled ? null : errorMessage(error) });
+    } finally {
+      clearTimeout(waiting);
+      stopped.delete(operation);
+    }
+    // Nothing was saved, so the message goes back to be sent again.
+    const written = find(key)?.draft ?? "";
+    patch(key, { messages, running: null, draft: written === "" ? (text ?? "") : written });
+  };
+
+  const forget = (gone: (thread: Thread) => boolean) => {
+    for (const thread of get().threads) if (gone(thread)) get().stop(thread.key);
+    set(({ threads, current }) => {
+      const kept = threads.filter((thread) => !gone(thread));
+      return {
+        threads: kept,
+        current: kept.some(({ key }) => key === current) ? current : null,
+      };
+    });
+  };
+
+  // Deleting a connection deletes its conversations.
+  useConnections.subscribe(({ connections }, before) => {
+    if (connections === before.connections) return;
+    const removed = new Set(before.connections.map(({ id }) => id));
+    for (const { id } of connections) removed.delete(id);
+    if (removed.size === 0) return;
+    forget(({ connection }) => connection !== null && removed.has(connection));
+    if (get().list) void get().refresh();
+  });
+
+  return {
+    list: null,
+    search: "",
+    more: false,
+    listError: null,
+    threads: [],
+    current: null,
+
+    refresh: () => read(0, Math.max(CONVERSATIONS, get().list?.length ?? 0)),
+    loadMore: () => read(get().list?.length ?? 0, CONVERSATIONS),
+
+    setSearch: (search) => {
+      set({ search });
+      void read(0, CONVERSATIONS);
+    },
+
+    start: (connection) => {
+      const unused = get().threads.find(
+        ({ conversation, running }) => conversation === null && running === null,
+      );
+      show(
+        unused
+          ? { ...unused, connection: connection ?? unused.connection }
+          : blank(connection, null),
+      );
+    },
+
+    open: (conversation) => {
+      const known = get().threads.find((thread) => thread.conversation?.id === conversation.id);
+      if (known) {
+        show(known);
+        return;
+      }
+      const thread = blank(conversation.connection, conversation);
+      show(thread);
+      void get().loadOlder(thread.key);
+    },
+
+    loadOlder: async (key) => {
+      const thread = find(key);
+      if (!thread?.conversation || thread.loading || thread.running) return;
+      patch(key, { loading: true, error: null });
+      try {
+        const page = { offset: thread.messages.length, limit: MESSAGES };
+        const found = await listMessages(thread.conversation.id, page);
+        const older = found.map(restored);
+        older.reverse();
+        patch(key, {
+          messages: [...older, ...thread.messages],
+          more: found.length === MESSAGES,
+          loading: false,
+        });
+      } catch (error) {
+        patch(key, { loading: false, more: true, error: errorMessage(error) });
+      }
+    },
+
+    setDraft: (key, draft) => patch(key, { draft }),
+    setConnection: (key, connection) => {
+      const thread = find(key);
+      // A conversation is about one database.
+      if (thread && !thread.conversation && !thread.running) {
+        patch(key, { connection, error: null });
+      }
+    },
+
+    send: (key) => answer(key, false),
+    retry: (key) => answer(key, true),
+
+    stop: (key) => {
+      const thread = find(key);
+      if (!thread?.running || !thread.connection) return;
+      stopped.add(thread.running);
+      const { links, disconnect } = useConnections.getState();
+      if (links[thread.connection]?.status === "connecting") void disconnect(thread.connection);
+      else void cancelOperation(thread.running);
+    },
+
+    runAgain: async (key, message, part) => {
+      const thread = find(key);
+      const answered = thread?.messages.find((item) => item.key === message);
+      const query = answered?.role === "assistant" ? answered.parts[part] : undefined;
+      if (!thread?.connection || query?.type !== "query" || query.running) return;
+      const change = (next: Partial<QueryPart>) =>
+        patchAnswer(key, message, (shown) => ({
+          ...shown,
+          parts: shown.parts.map((item, index) =>
+            index === part && item.type === "query" ? { ...item, ...next } : item,
+          ),
+        }));
+      const operation = crypto.randomUUID();
+      change({ running: operation, error: null });
+      try {
+        const link = await useConnections.getState().connect(thread.connection);
+        if ("failure" in link) {
+          change({ running: null, error: link.failure });
+          return;
+        }
+        let page: Page | null = null;
+        const collect = collector();
+        await readQuery(
+          {
+            operation,
+            session: link.session,
+            sql: query.sql,
+            page: { offset: 0, limit: PAGE_SIZE },
+            timeoutSeconds: null,
+          },
+          (event) => {
+            page = collect(event);
+          },
+        );
+        change({ running: null, page });
+      } catch (error) {
+        change({ running: null, error: isCancelled(error) ? null : errorMessage(error) });
+      }
+    },
+
+    rename: async (conversation, title) => {
+      await renameConversation(conversation, title);
+      const thread = get().threads.find((item) => item.conversation?.id === conversation);
+      if (thread?.conversation) {
+        patch(thread.key, { conversation: { ...thread.conversation, title: title.trim() } });
+      }
+      await get().refresh();
+    },
+
+    remove: async (conversation) => {
+      await deleteConversation(conversation);
+      forget((thread) => thread.conversation?.id === conversation);
+      await get().refresh();
+    },
+
+    clear: async () => {
+      await clearConversations();
+      forget((thread) => thread.conversation !== null || thread.running !== null);
+      await get().refresh();
+    },
+  };
+});
+
+/** The conversation that the page shows. */
+export const currentThread = ({ threads, current }: State) =>
+  threads.find(({ key }) => key === current);

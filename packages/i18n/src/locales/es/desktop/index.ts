@@ -1,6 +1,7 @@
 import type { Messages } from "../../../types";
 import { ai } from "./ai";
 import { app } from "./app";
+import { chat } from "./chat";
 import { common } from "./common";
 import { connections } from "./connections";
 import { diagram } from "./diagram";
@@ -22,4 +23,5 @@ export const desktop: Messages["desktop"] = {
   diagram,
   docker,
   ai,
+  chat,
 };

@@ -24,9 +24,15 @@ type State = {
   /** The model in use. */
   choice: AiChoice | null;
   models: Partial<Record<AiProvider, AiModel[]>>;
+  /** Why the models of a provider could not be read. */
+  failures: Partial<Record<AiProvider, string>>;
   /** The running operation. */
   busy: string | null;
   error: string | null;
+  /** Reads what is configured, without opening the settings. */
+  read: () => Promise<void>;
+  /** Reads the models of every configured provider that are not known yet. */
+  loadModels: () => Promise<void>;
   /** Opens the settings with the provider in use. */
   show: () => Promise<void>;
   select: (provider: AiProvider) => void;
@@ -35,7 +41,8 @@ type State = {
   /** Reads the models of the provider, which also tests its key. */
   load: () => Promise<void>;
   remove: () => Promise<void>;
-  choose: (model: string) => Promise<void>;
+  /** `provider` is the one being configured unless it is given. */
+  choose: (model: string, provider?: AiProvider) => Promise<void>;
   close: () => void;
 };
 
@@ -75,8 +82,35 @@ export const useAi = create<State>()((set, get) => {
     configured: null,
     choice: null,
     models: {},
+    failures: {},
     busy: null,
     error: null,
+
+    read: async () => {
+      try {
+        set({ ...(await aiSettings()), error: null });
+      } catch (error) {
+        set({ error: errorMessage(error) });
+      }
+    },
+
+    loadModels: async () => {
+      const { configured, models } = get();
+      set({ failures: {} });
+      await Promise.all(
+        (configured ?? [])
+          .filter((provider) => !models[provider])
+          .map(async (provider) => {
+            try {
+              const operation = crypto.randomUUID();
+              set(withModels(provider, await listAiModels({ operation, provider })));
+            } catch (error) {
+              const failure = errorMessage(error);
+              set(({ failures }) => ({ failures: { ...failures, [provider]: failure } }));
+            }
+          }),
+      );
+    },
 
     show: async () => {
       set({ open: true });
@@ -125,8 +159,8 @@ export const useAi = create<State>()((set, get) => {
       });
     },
 
-    choose: async (model) => {
-      const choice = { provider: get().provider, model };
+    choose: async (model, provider = get().provider) => {
+      const choice = { provider, model };
       await run(async () => {
         await chooseAiModel(choice);
         return { choice };

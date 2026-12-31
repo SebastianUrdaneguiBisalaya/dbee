@@ -15,6 +15,7 @@ import { forgetSchema, readSchema } from "./default-schema";
 import { forgetDiagrams } from "./diagram";
 import { withHostKey } from "./host-key";
 import { forgetMetadata } from "./metadata";
+import { leaveChat } from "./panels";
 import { useRedis } from "./redis";
 import { useTabs } from "./tabs";
 
@@ -33,8 +34,13 @@ type State = {
   editing: Connection | "new" | null;
   deleting: Connection | null;
   load: () => Promise<void>;
-  /** Selects a connection and opens its session if needed. */
+  /** Shows a connection and opens its session if needed. */
   open: (id: ConnectionId) => Promise<void>;
+  /**
+   * Opens the session of a connection if needed, without showing it. The
+   * failure is null if it was disconnected meanwhile.
+   */
+  connect: (id: ConnectionId) => Promise<{ session: string } | { failure: string | null }>;
   disconnect: (id: ConnectionId) => Promise<void>;
   saved: (connection: Connection) => Promise<void>;
   remove: (id: ConnectionId) => Promise<void>;
@@ -42,7 +48,7 @@ type State = {
   forget: (id: ConnectionId) => Promise<void>;
 };
 
-export const useConnections = create<State>()((set, get) => {
+export const useConnections = create<State>()((set, get, store) => {
   const setLink = (id: ConnectionId, link: Link | undefined) =>
     set(({ links }) => ({ links: { ...links, [id]: link } }));
 
@@ -50,6 +56,16 @@ export const useConnections = create<State>()((set, get) => {
     const link = get().links[id];
     return link !== undefined && link.status !== "failed" && link.session === session;
   };
+
+  // Once it is no longer connecting.
+  const settled = (id: ConnectionId) =>
+    new Promise<Link | undefined>((resolve) => {
+      const stop = store.subscribe(({ links }) => {
+        if (links[id]?.status === "connecting") return;
+        stop();
+        resolve(links[id]);
+      });
+    });
 
   return {
     connections: [],
@@ -69,8 +85,17 @@ export const useConnections = create<State>()((set, get) => {
 
     open: async (id) => {
       set({ selected: id });
-      const status = get().links[id]?.status;
-      if (status === "connecting" || status === "connected") return;
+      leaveChat();
+      await get().connect(id);
+    },
+
+    connect: async (id) => {
+      const known = get().links[id];
+      const link = known?.status === "connecting" ? await settled(id) : known;
+      if (link?.status === "connected") return { session: link.session };
+      if (known?.status === "connecting") {
+        return { failure: link?.status === "failed" ? link.message : null };
+      }
       const session = crypto.randomUUID();
       const operation = crypto.randomUUID();
       setLink(id, { status: "connecting", session, operation });
@@ -82,12 +107,17 @@ export const useConnections = create<State>()((set, get) => {
         if (isCurrent(id, session)) {
           setLink(id, { status: "connected", session });
           void readSchema(id, session);
-        } else await closeSession(session);
+          return { session };
+        }
+        await closeSession(session);
       } catch (error) {
         if (isCurrent(id, session)) {
-          setLink(id, { status: "failed", message: errorMessage(error) });
+          const failure = errorMessage(error);
+          setLink(id, { status: "failed", message: failure });
+          return { failure };
         }
       }
+      return { failure: null };
     },
 
     disconnect: async (id) => {

@@ -27,7 +27,8 @@ import { useUpdates } from "../stores/updates";
 /** Top bar. On macOS it is also the title bar, so its empty space drags the window. */
 export function AppHeader() {
   const toggle = useTheme((state) => state.toggle);
-  const history = usePanels((state) => state.history);
+  const chat = usePanels((state) => state.chat);
+  const history = usePanels((state) => state.history && !state.chat);
   const t = useMessages().app.header;
   const switchLanguage = useLocale((state) => state.toggle);
 
@@ -43,7 +44,8 @@ export function AppHeader() {
       <img src={logo} alt="" className="pointer-events-none size-5" />
       <span className="pointer-events-none font-heading text-sm font-semibold">dbee</span>
       <div data-tauri-drag-region className="h-full flex-1" />
-      <CurrentConnection />
+      {/* A conversation is about a connection of its own. */}
+      {!chat && <CurrentConnection />}
       <div data-tauri-drag-region className="h-full flex-1" />
       <Button
         variant="secondary"

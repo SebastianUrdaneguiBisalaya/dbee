@@ -30,6 +30,7 @@ export const app: Messages["desktop"]["app"] = {
     updates: "Buscar actualizaciones",
     theme: "Cambiar tema",
     ai: "Proveedores de IA",
+    chat: "Abrir el chat de IA",
   },
   shortcuts: {
     title: "Atajos de teclado",
@@ -41,6 +42,7 @@ export const app: Messages["desktop"]["app"] = {
     actions: {
       search: "Buscar conexiones, consultas guardadas y acciones",
       history: "Mostrar u ocultar el historial",
+      chat: "Abrir o dejar el chat de IA",
       shortcuts: "Mostrar los atajos de teclado",
       newConnection: "Nueva conexión",
       newQuery: "Nueva consulta",
