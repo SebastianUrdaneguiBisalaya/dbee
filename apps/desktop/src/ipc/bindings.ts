@@ -142,6 +142,12 @@ export type Connection = {
  */
 id: ConnectionId, 
 /**
+ * The provider whose models can read rows once the user allows it, or
+ * `None` in private mode. Any other provider is in private mode too,
+ * because the user was told which one it is.
+ */
+analysis: AiProvider | null, 
+/**
  * Name shown to the user.
  */
 name: string, 
@@ -348,7 +354,11 @@ primaryKeyPosition: number | null,
 /**
  * What the user wrote about it in the database, never empty.
  */
-comment: string | null, };
+comment: string | null, 
+/**
+ * The values its type allows, if it is an enumeration or a set.
+ */
+allowed: Array<string>, };
 
 export type IndexInfo = { 
 /**
@@ -1239,7 +1249,11 @@ worked: boolean,
 /**
  * How its rows are shown, or `None` for a plain table.
  */
-view: ResultView | null, } | { "type": "change", 
+view: ResultView | null, 
+/**
+ * Whether the model received its rows, which are not saved.
+ */
+sent: boolean, } | { "type": "change", 
 /**
  * The change and where it stands.
  */
@@ -1273,7 +1287,12 @@ content: MessageContent,
 /**
  * When it was written, in milliseconds since the Unix epoch.
  */
-createdAt: number, };
+createdAt: number, 
+/**
+ * Whether it was written in analysis mode, so that it can repeat values
+ * of the database.
+ */
+analysis: boolean, };
 
 export type Conversation = { 
 /**
@@ -1303,4 +1322,20 @@ updatedAt: number, };
 
 export type ChatEnd = "finished" | "length" | "refused" | "steps";
 
-export type AiEvent = { "type": "started", conversation: Conversation, answer: number, } | { "type": "text", text: string, } | { "type": "schema", tables: Array<TableRef>, } | { "type": "query", query: number, sql: string, } | { "type": "result", query: number, result: ResultEvent, } | { "type": "view", query: number, view: ResultView, } | { "type": "change", change: Change, } | { "type": "failed", query: number, error: Error, } | { "type": "done", end: ChatEnd, };
+export type SharedRows = { 
+/**
+ * Names of the columns.
+ */
+columns: Array<string>, 
+/**
+ * Their values as text, or `None` for `NULL`.
+ */
+rows: Array<Array<string | null>>, 
+/**
+ * Whether the result has more rows or columns than these.
+ */
+partial: boolean, };
+
+export type RowsDecision = "refuse" | "once" | "conversation";
+
+export type AiEvent = { "type": "started", conversation: Conversation, answer: number, } | { "type": "text", text: string, } | { "type": "schema", tables: Array<TableRef>, } | { "type": "query", query: number, sql: string, } | { "type": "result", query: number, result: ResultEvent, } | { "type": "review", query: number, rows: SharedRows, } | { "type": "reviewed", query: number, sent: boolean, } | { "type": "view", query: number, view: ResultView, } | { "type": "change", change: Change, } | { "type": "failed", query: number, error: Error, } | { "type": "done", end: ChatEnd, };

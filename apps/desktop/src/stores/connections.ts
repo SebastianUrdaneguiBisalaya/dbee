@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import { errorMessage } from "#lib/errors";
+import { toast } from "@dbee/ui/components/sonner";
 
 import {
   cancelOperation,
@@ -8,6 +9,8 @@ import {
   deleteConnection,
   listConnections,
   openSession,
+  setAnalysis,
+  type AiProvider,
   type Connection,
   type ConnectionId,
 } from "../ipc";
@@ -43,6 +46,8 @@ type State = {
   connect: (id: ConnectionId) => Promise<{ session: string } | { failure: string | null }>;
   disconnect: (id: ConnectionId) => Promise<void>;
   saved: (connection: Connection) => Promise<void>;
+  /** Turns analysis mode on for the models of a provider, or off with null. */
+  setAnalysis: (id: ConnectionId, provider: AiProvider | null) => Promise<void>;
   remove: (id: ConnectionId) => Promise<void>;
   /** Drops what is shown of a connection that no longer exists. */
   forget: (id: ConnectionId) => Promise<void>;
@@ -138,6 +143,20 @@ export const useConnections = create<State>()((set, get, store) => {
       await get().disconnect(connection.id);
       await get().load();
       if (wasOpen) void get().open(connection.id);
+    },
+
+    setAnalysis: async (id, provider) => {
+      try {
+        await setAnalysis(id, provider);
+        set(({ connections }) => ({
+          connections: connections.map((connection) =>
+            connection.id === id ? { ...connection, analysis: provider } : connection,
+          ),
+        }));
+      } catch (error) {
+        toast.error(errorMessage(error));
+        await get().load();
+      }
     },
 
     remove: async (id) => {

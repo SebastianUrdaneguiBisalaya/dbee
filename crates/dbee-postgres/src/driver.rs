@@ -1840,6 +1840,34 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "needs make db-up"]
+    async fn enumerations_tell_their_values() {
+        let driver = session().await;
+        let page = PageRequest::default();
+        for sql in [
+            "DROP TABLE IF EXISTS states",
+            "DROP DOMAIN IF EXISTS open_state",
+            "DROP TYPE IF EXISTS state",
+            "CREATE TYPE state AS ENUM ('new', 'it''s done')",
+            "ALTER TYPE state ADD VALUE 'paid' BEFORE 'it''s done'",
+            "CREATE DOMAIN open_state AS state",
+            "CREATE TABLE states (id int, one state, many state[], open open_state)",
+        ] {
+            run(&driver, sql, page).await;
+        }
+        let context = ExecutionContext::default();
+        let table = TableRef {
+            schema: Some("public".into()),
+            name: "states".into(),
+        };
+        let structure = driver.describe_table(&table, &context).await.unwrap();
+        assert!(structure.columns[0].allowed.is_empty());
+        for column in &structure.columns[1..] {
+            assert_eq!(column.allowed, ["new", "paid", "it's done"]);
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
     async fn changes_apply_together_with_typed_values() {
         let driver = session().await;
         let context = ExecutionContext::default();

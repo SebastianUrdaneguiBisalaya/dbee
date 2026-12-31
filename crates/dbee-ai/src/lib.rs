@@ -8,6 +8,7 @@
 mod chat;
 mod client;
 mod models;
+mod rows;
 mod sse;
 #[cfg(test)]
 mod testing;
@@ -17,3 +18,4 @@ mod wire;
 pub use chat::{ChatEnd, ChatEvent, ChatMessage, MAX_MESSAGES, Question};
 pub use client::Client;
 pub use models::AiModel;
+pub use rows::{Analysis, SharedRows};

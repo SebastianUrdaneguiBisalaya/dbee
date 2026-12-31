@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Composer } from "#components/chat/composer";
 import { MessageView } from "#components/chat/message";
+import { useAnalysis } from "#components/chat/mode";
 import { Spinner } from "#components/spinner";
 import { Button } from "@dbee/ui/components/button";
 
@@ -23,6 +24,7 @@ export function ConversationView({ thread }: { thread: Thread }) {
   const kind = useConnections(
     (state) => state.connections.find(({ id }) => id === thread.connection)?.params.kind,
   );
+  const analysis = useAnalysis(thread.connection);
   const scroller = useRef<HTMLDivElement>(null);
   const t = useMessages();
   const c = t.chat;
@@ -81,7 +83,9 @@ export function ConversationView({ thread }: { thread: Thread }) {
         {messages.length === 0 && !thread.conversation && (
           <div className="m-auto flex max-w-md flex-col items-center gap-2 p-6 text-center">
             <h2 className="font-heading text-lg font-medium">{c.welcome}</h2>
-            <p className="text-sm text-balance text-muted-foreground">{t.ai.sent}</p>
+            <p className="text-sm text-balance text-muted-foreground">
+              {t.ai.sent} {analysis ? c.analysis.sent : c.analysis.notSent}
+            </p>
           </div>
         )}
         {(loading || more) && (

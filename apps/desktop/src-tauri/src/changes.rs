@@ -307,6 +307,7 @@ mod tests {
                 conversation: None,
                 text: Some("Do it"),
                 choice: &choice,
+                analysis: false,
             })
             .unwrap();
         let (parts, approvals): (Vec<_>, Vec<_>) = (0..)

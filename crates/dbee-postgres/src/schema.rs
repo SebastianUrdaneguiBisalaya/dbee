@@ -433,7 +433,14 @@ async fn columns(client: &Client, oid: u32) -> Result<Vec<ColumnInfo>, Error> {
                       unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
                  WHERE i.indrelid = a.attrelid AND i.indisprimary
                    AND k.attnum = a.attnum AND k.position <= i.indnkeyatts),
-                pg_catalog.col_description(a.attrelid, a.attnum)
+                pg_catalog.col_description(a.attrelid, a.attnum),
+                -- Also of a list of them, or of a domain over them.
+                ARRAY(SELECT e.enumlabel::text
+                      FROM pg_catalog.pg_type t
+                      JOIN pg_catalog.pg_enum e
+                        ON e.enumtypid IN (t.oid, t.typelem, t.typbasetype)
+                      WHERE t.oid = a.atttypid
+                      ORDER BY e.enumsortorder)
          FROM pg_catalog.pg_attribute a
          LEFT JOIN pg_catalog.pg_attrdef d
                 ON d.adrelid = a.attrelid AND d.adnum = a.attnum
@@ -451,6 +458,7 @@ async fn columns(client: &Client, oid: u32) -> Result<Vec<ColumnInfo>, Error> {
                 default: row.try_get(3)?,
                 primary_key_position: row.try_get::<_, Option<i32>>(4)?.map(i32::unsigned_abs),
                 comment: row.try_get(5)?,
+                allowed: row.try_get(6)?,
             })
         })
         .collect()

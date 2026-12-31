@@ -80,6 +80,8 @@ const COMMANDS: &[&str] = &[
     "list_messages",
     "rename_conversation",
     "set_chart_theme",
+    "set_analysis",
+    "decide_rows",
     "count_change",
     "apply_change",
     "reject_change",

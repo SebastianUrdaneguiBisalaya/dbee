@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
 import type {
+  RowsDecision,
   Applied,
   Approval,
   AiChoice,
@@ -448,6 +449,14 @@ export const renameConversation = (conversation: number, title: string) =>
 /** Changes the look of a chart, which is the part `part` of an answer. */
 export const setChartTheme = (answer: number, part: number, theme: ChartTheme) =>
   invoke<void>("set_chart_theme", { answer, part, theme });
+
+/** Lets the models of `provider` ask for rows, or none with null, which also stops them. */
+export const setAnalysis = (connection: ConnectionId, provider: AiProvider | null) =>
+  invoke<void>("set_analysis", { connection, provider });
+
+/** Decides about the rows that the answer of `operation` waits to send. */
+export const decideRows = (args: { operation: string; query: number; decision: RowsDecision }) =>
+  invoke<void>("decide_rows", args);
 
 /** Asks how many rows a change would affect: it runs and is undone. Null if that is not known. */
 export const countChange = (args: Call & { approval: Approval }) =>

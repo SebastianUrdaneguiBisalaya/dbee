@@ -59,7 +59,11 @@ impl Store {
             )
             .map_err(storage_error)?;
         transaction.commit().map_err(storage_error)?;
-        Ok(Connection { id, settings })
+        Ok(Connection {
+            id,
+            settings,
+            analysis: None,
+        })
     }
 
     /// Every file recorded, ordered by path.

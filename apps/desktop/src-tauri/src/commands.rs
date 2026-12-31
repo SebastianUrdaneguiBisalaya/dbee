@@ -78,10 +78,15 @@ pub(crate) async fn save_connection(
         password: password.into(),
         ssh: ssh_secret.into(),
     };
-    with_store(&state, move |store| {
+    let saved = with_store(&state, move |store| {
         store.save_connection(id.as_ref(), settings, secrets, &credentials)
     })
-    .await
+    .await?;
+    // It goes back to private mode if it now reaches another database.
+    if saved.analysis.is_none() {
+        state.analysis.stop(&saved.id);
+    }
+    Ok(saved)
 }
 
 #[tauri::command]

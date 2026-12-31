@@ -1,9 +1,10 @@
-import { Check, Play, X } from "lucide-react";
+import { Check, Eye, Play, X } from "lucide-react";
 import { memo } from "react";
 
 import { CopyButton } from "#components/chat/copy";
 import { OpenButton } from "#components/chat/open";
 import { Result } from "#components/chat/result";
+import { Review } from "#components/chat/review";
 import { SqlCode } from "#components/chat/sql";
 import { Spinner } from "#components/spinner";
 import { Button } from "@dbee/ui/components/button";
@@ -38,7 +39,7 @@ export const Query = memo(function Query({
   const showAsTable = useChat((state) => state.showAsTable);
   const exportRows = useChat((state) => state.exportRows);
   const setTheme = useChat((state) => state.setTheme);
-  const { sql, status, error, page, running, view, asTable } = part;
+  const { sql, status, error, page, running, view, asTable, review, sent } = part;
   const t = useMessages();
   const c = t.chat;
   const rows = page?.rows.length ?? 0;
@@ -56,6 +57,12 @@ export const Query = memo(function Query({
         <span className="mr-auto">
           {status === "running" ? c.queryRunning : status === "worked" ? c.query : c.queryFailed}
         </span>
+        {sent && (
+          <span title={c.analysis.sentHint} className="flex items-center gap-1 text-foreground">
+            <Eye aria-hidden className="size-3.5" />
+            {c.analysis.rowsSent}
+          </span>
+        )}
         {running ? (
           <Button variant="ghost" size="xs" onClick={() => void cancelOperation(running)}>
             <Spinner data-icon="inline-start" />
@@ -102,6 +109,7 @@ export const Query = memo(function Query({
           </p>
         </>
       )}
+      {review && <Review review={review} />}
     </section>
   );
 });

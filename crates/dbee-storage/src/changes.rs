@@ -189,6 +189,7 @@ mod tests {
                     provider: AiProvider::Groq,
                     model: "m".into(),
                 },
+                analysis: false,
             })
             .unwrap();
         let sql = "DELETE FROM t WHERE id = 1";

@@ -3,7 +3,7 @@
 use std::time::Duration;
 use ts_rs::TS;
 
-use dbee_core::{ConnectionParams, Error, ExecutionContext, Result, SshParams};
+use dbee_core::{AiProvider, ConnectionParams, Error, ExecutionContext, Result, SshParams};
 use rusqlite::{OptionalExtension, params};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
@@ -136,12 +136,20 @@ pub struct Connection {
     /// Its settings.
     #[serde(flatten)]
     pub settings: ConnectionDraft,
+    /// The provider whose models can read rows once the user allows it, or
+    /// `None` in private mode. Any other provider is in private mode too,
+    /// because the user was told which one it is.
+    pub analysis: Option<AiProvider>,
 }
 
-fn decode(id: String, data: &str) -> Result<Connection> {
+fn decode(id: String, data: &str, analysis: Option<&str>) -> Result<Connection> {
     Ok(Connection {
         id: ConnectionId(id),
         settings: serde_json::from_str(data).map_err(storage_error)?,
+        analysis: analysis
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(storage_error)?,
     })
 }
 
@@ -167,7 +175,11 @@ impl Store {
                 params![id.0, settings.name, data],
             )
             .map_err(storage_error)?;
-        Ok(Connection { id, settings })
+        Ok(Connection {
+            id,
+            settings,
+            analysis: None,
+        })
     }
 
     /// Returns the connection with `id`, if it exists.
@@ -176,16 +188,18 @@ impl Store {
     ///
     /// Returns [`Error::Storage`] if it cannot be read.
     pub fn connection(&self, id: &ConnectionId) -> Result<Option<Connection>> {
-        let data: Option<String> = self
+        let found: Option<(String, Option<String>)> = self
             .database()
             .query_row(
-                "SELECT data FROM connections WHERE id = ?1",
+                "SELECT data, analysis FROM connections WHERE id = ?1",
                 [&id.0],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()
             .map_err(storage_error)?;
-        data.map(|data| decode(id.0.clone(), &data)).transpose()
+        found
+            .map(|(data, analysis)| decode(id.0.clone(), &data, analysis.as_deref()))
+            .transpose()
     }
 
     /// Returns all connections ordered by name.
@@ -196,21 +210,26 @@ impl Store {
     pub fn connections(&self) -> Result<Vec<Connection>> {
         let database = self.database();
         let mut statement = database
-            .prepare("SELECT id, data FROM connections ORDER BY name COLLATE NOCASE, id")
+            .prepare("SELECT id, data, analysis FROM connections ORDER BY name COLLATE NOCASE, id")
             .map_err(storage_error)?;
         let rows = statement
             .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
             })
             .map_err(storage_error)?;
         rows.map(|row| {
-            let (id, data) = row.map_err(storage_error)?;
-            decode(id, &data)
+            let (id, data, analysis) = row.map_err(storage_error)?;
+            decode(id, &data, analysis.as_deref())
         })
         .collect()
     }
 
-    /// Replaces the settings of a connection.
+    /// Replaces the settings of a connection. If it now reaches another
+    /// database it goes back to private mode, which is the one the user knows.
     ///
     /// # Errors
     ///
@@ -222,20 +241,42 @@ impl Store {
         settings: ConnectionDraft,
     ) -> Result<Connection> {
         let data = settings.encode()?;
+        let before = self.connection(id)?.ok_or_else(not_found)?;
+        let same = before.settings.params == settings.params && before.settings.ssh == settings.ssh;
+        self.database()
+            .execute(
+                "UPDATE connections SET name = ?2, data = ?3,
+                 analysis = CASE WHEN ?4 THEN analysis END WHERE id = ?1",
+                params![id.0, settings.name, data, same],
+            )
+            .map_err(storage_error)?;
+        Ok(Connection {
+            id: id.clone(),
+            settings,
+            analysis: before.analysis.filter(|_| same),
+        })
+    }
+
+    /// Turns analysis mode on for the models of `provider`, or off with `None`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidInput`] if the connection does not exist, or
+    /// [`Error::Storage`] if it cannot be written.
+    pub fn set_analysis(&self, id: &ConnectionId, provider: Option<AiProvider>) -> Result<()> {
+        let provider = provider.map(|provider| serde_json::to_string(&provider));
+        let provider = provider.transpose().map_err(storage_error)?;
         let changed = self
             .database()
             .execute(
-                "UPDATE connections SET name = ?2, data = ?3 WHERE id = ?1",
-                params![id.0, settings.name, data],
+                "UPDATE connections SET analysis = ?2 WHERE id = ?1",
+                params![id.0, provider],
             )
             .map_err(storage_error)?;
         if changed == 0 {
             return Err(not_found());
         }
-        Ok(Connection {
-            id: id.clone(),
-            settings,
-        })
+        Ok(())
     }
 
     /// Creates a connection, or replaces the one with `id`, together with its
@@ -376,6 +417,7 @@ mod tests {
                 conversation: None,
                 text: Some("Hi"),
                 choice: &choice,
+                analysis: false,
             };
             store.begin_answer(question).unwrap().0
         };
@@ -388,6 +430,32 @@ mod tests {
         assert!(store.delete_connection(&second.id, &credentials).is_err());
         drop(store);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn analysis_is_off_until_it_is_turned_on_and_for_that_database() {
+        let store = Store::open_in_memory().unwrap();
+        let saved = store.create_connection(draft("a")).unwrap();
+        let mode = || store.connection(&saved.id).unwrap().unwrap().analysis;
+        assert_eq!((saved.analysis, mode()), (None, None));
+        let groq = Some(AiProvider::Groq);
+        store.set_analysis(&saved.id, groq).unwrap();
+        assert_eq!(mode(), groq);
+        assert_eq!(store.connections().unwrap()[0].analysis, groq);
+        let renamed = store.update_connection(&saved.id, draft("b")).unwrap();
+        assert_eq!((renamed.analysis, mode()), (groq, groq));
+
+        let mut other = draft("b");
+        other.params = ConnectionParams::Sqlite {
+            path: "elsewhere.db".into(),
+        };
+        let moved = store.update_connection(&saved.id, other).unwrap();
+        assert_eq!((moved.analysis, mode()), (None, None));
+        store.set_analysis(&saved.id, groq).unwrap();
+        store.set_analysis(&saved.id, None).unwrap();
+        assert_eq!(mode(), None);
+        let unknown = ConnectionId("no".into());
+        assert!(store.set_analysis(&unknown, groq).is_err());
     }
 
     #[test]

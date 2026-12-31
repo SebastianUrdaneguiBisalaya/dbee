@@ -294,6 +294,7 @@ pub(crate) async fn describe_table(
                 |(name, type_name, nullable, default, primary_key_position, comment, _)| {
                     ColumnInfo {
                         name,
+                        allowed: allowed(&type_name),
                         type_name,
                         nullable: nullable == "YES",
                         default,
@@ -306,6 +307,29 @@ pub(crate) async fn describe_table(
         indexes,
         foreign_keys,
     }))
+}
+
+// The values in a type such as `enum('a','it''s')`.
+fn allowed(type_name: &str) -> Vec<String> {
+    let list = ["enum(", "set("]
+        .iter()
+        .find_map(|start| type_name.strip_prefix(start))
+        .and_then(|rest| rest.strip_suffix(')'));
+    let mut values = Vec::new();
+    let mut rest = list.unwrap_or_default().chars().peekable();
+    while rest.next_if_eq(&'\'').is_some() {
+        let mut value = String::new();
+        while let Some(next) = rest.next() {
+            // A quote inside of a value is written twice.
+            if next == '\'' && rest.next_if_eq(&'\'').is_none() {
+                break;
+            }
+            value.push(next);
+        }
+        values.push(value);
+        rest.next_if_eq(&',');
+    }
+    values
 }
 
 pub(crate) async fn referencing_keys(
@@ -445,4 +469,19 @@ pub(crate) async fn diagram(conn: &mut Conn, schema: Option<&str>) -> Result<Sch
         }
     }
     Ok(diagram.without_dangling_relations())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::allowed;
+
+    #[test]
+    fn the_values_of_a_type_are_told_apart() {
+        assert_eq!(
+            allowed("enum('a','it''s','x,y','')"),
+            ["a", "it's", "x,y", ""]
+        );
+        assert_eq!(allowed("set('''')"), ["'"]);
+        assert!(allowed("varchar(20)").is_empty());
+    }
 }

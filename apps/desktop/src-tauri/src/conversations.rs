@@ -86,16 +86,22 @@ pub(crate) async fn clear_conversations(
 
 /// What a model is told of `messages`, which come newest first and end with
 /// the `answer` that it is about to write. `question` is the last message as the
-/// user wrote it, since the saved one can be redacted.
+/// user wrote it, since the saved one can be redacted. Without `analysis` the
+/// answers written in that mode are withheld, with their statements, because
+/// they can repeat what the model read.
 pub(crate) fn told(
     messages: Vec<Message>,
     answer: i64,
     question: Option<String>,
+    analysis: bool,
 ) -> Vec<ChatMessage> {
     let mut told: Vec<_> = messages
         .into_iter()
         .filter(|message| message.id < answer)
         .map(|message| match message.content {
+            MessageContent::Assistant { .. } if message.analysis && !analysis => {
+                ChatMessage::Withheld
+            }
             MessageContent::User { text } => ChatMessage::User { text },
             MessageContent::Assistant { parts, .. } => {
                 let (mut texts, mut queries, mut changes) = (Vec::new(), Vec::new(), Vec::new());
@@ -157,7 +163,8 @@ impl Recorder {
         }
     }
 
-    /// Adds what happened. Only the text and the statements are kept.
+    /// Adds what happened. Only the text and the statements are kept, with
+    /// whether the model read their rows.
     pub(crate) fn add(&mut self, event: &ChatEvent) {
         match event {
             ChatEvent::Text(more) => {
@@ -176,6 +183,7 @@ impl Recorder {
                     sql: sql.clone(),
                     worked: false,
                     view: None,
+                    sent: false,
                 });
             }
             ChatEvent::Result { query, .. } => {
@@ -184,6 +192,17 @@ impl Recorder {
                     part.and_then(|part| self.parts.get_mut(part))
                 {
                     *worked = true;
+                }
+            }
+            ChatEvent::Reviewed {
+                query,
+                sent: decided,
+            } => {
+                let part = self.queries.get(*query).copied();
+                if let Some(AnswerPart::Query { sent, .. }) =
+                    part.and_then(|part| self.parts.get_mut(part))
+                {
+                    *sent = *decided;
                 }
             }
             ChatEvent::View {
@@ -264,6 +283,7 @@ mod tests {
                 conversation,
                 text: Some(text),
                 choice: &choice,
+                analysis: true,
             };
             store.begin_answer(question).unwrap()
         };
@@ -297,6 +317,10 @@ mod tests {
                     ..ResultPage::default()
                 },
             },
+            ChatEvent::Reviewed {
+                query: 1,
+                sent: true,
+            },
             ChatEvent::View {
                 query: 1,
                 view: view.clone(),
@@ -315,6 +339,7 @@ mod tests {
             sql: sql.into(),
             worked,
             view,
+            sent: worked,
         };
         assert_eq!(
             saved[0].content,
@@ -332,8 +357,13 @@ mod tests {
         let (_, next) = ask(Some(conversation.id), "And?");
         let messages = store.messages(conversation.id, page).unwrap();
         let user = |text: &str| ChatMessage::User { text: text.into() };
+        // The model could have written what it read.
         assert_eq!(
-            told(messages, next, Some("And then?".into())),
+            told(messages.clone(), next, None, false),
+            [user("Who?"), ChatMessage::Withheld, user("And?")]
+        );
+        assert_eq!(
+            told(messages, next, Some("And then?".into()), true),
             [
                 user("Who?"),
                 ChatMessage::Assistant {
