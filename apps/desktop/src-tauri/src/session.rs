@@ -1,10 +1,13 @@
 //! Open database sessions, one per tab, and what their commands share.
 
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
 
-use dbee_core::{Error, ExecutionContext, MetadataCache, Result};
-use dbee_storage::{ConnectionDraft, ConnectionId, NewHistoryEntry};
+use dbee_core::{
+    Error, ExecutionContext, MetadataCache, PageRequest, Result, ResultPage, run_read,
+};
+use dbee_storage::{ConnectionDraft, ConnectionId, Credentials, NewHistoryEntry};
 use tauri::State;
+use tokio::sync::Mutex;
 
 use crate::{
     commands::{blocking, with_store},
@@ -18,6 +21,126 @@ pub(crate) struct Session {
     pub(crate) settings: ConnectionDraft,
     pub(crate) database: Database,
     pub(crate) metadata: MetadataCache,
+    pub(crate) reader: Reader,
+}
+
+/// The read-only session of an open one, for queries the user did not write.
+/// Opened with the first of them and closed with the session it belongs to.
+#[derive(Default)]
+pub(crate) struct Reader(Mutex<ReaderState>);
+
+#[derive(Default)]
+enum ReaderState {
+    #[default]
+    Idle,
+    Open(Arc<Database>),
+    // Nothing would close another one.
+    Closed,
+}
+
+impl Session {
+    /// Runs `sql` in the read-only session if it only reads, whether or not the
+    /// connection can write; see [`run_read`].
+    pub(crate) async fn read(
+        &self,
+        state: &AppState,
+        sql: &str,
+        page: PageRequest,
+        context: &ExecutionContext,
+    ) -> Result<ResultPage> {
+        // Only relational databases have one.
+        self.database.sql()?;
+        let database = self.reader(state, context).await?;
+        let outcome = run_read(database.sql()?, sql, page, context).await;
+        if matches!(outcome, Err(Error::Connection { .. })) {
+            self.forget_reader(&database).await;
+        }
+        outcome
+    }
+
+    async fn reader(&self, state: &AppState, context: &ExecutionContext) -> Result<Arc<Database>> {
+        let mut reader = context
+            .run(async { Ok(self.reader.0.lock().await) })
+            .await?;
+        match &*reader {
+            ReaderState::Open(database) => return Ok(database.clone()),
+            ReaderState::Closed => {
+                return Err(Error::Connection {
+                    message: "the connection is closed".into(),
+                });
+            }
+            ReaderState::Idle => {}
+        }
+        let connection = self.connection.clone();
+        let credentials = state.credentials();
+        let secrets = blocking(move || saved_secrets(credentials, &connection)).await?;
+        // The user approved the SSH host when the session was opened.
+        let opened = connect(state, &self.settings, None, true, secrets, None, context).await?;
+        let database = Arc::new(opened);
+        *reader = ReaderState::Open(database.clone());
+        Ok(database)
+    }
+
+    // The next query opens another one instead of failing like this one.
+    async fn forget_reader(&self, broken: &Arc<Database>) {
+        let mut reader = self.reader.0.lock().await;
+        if matches!(&*reader, ReaderState::Open(current) if Arc::ptr_eq(current, broken)) {
+            *reader = ReaderState::Idle;
+        }
+    }
+
+    async fn close(&self) -> Result<()> {
+        let context = ExecutionContext::default();
+        // A failure to close one must not leave the other open.
+        let reader = context
+            .run(async {
+                let mut reader = self.reader.0.lock().await;
+                match std::mem::replace(&mut *reader, ReaderState::Closed) {
+                    ReaderState::Open(database) => database.driver().close().await,
+                    ReaderState::Idle | ReaderState::Closed => Ok(()),
+                }
+            })
+            .await;
+        let session = context.run(self.database.driver().close()).await;
+        session.and(reader)
+    }
+}
+
+// Without a credential store there is nothing saved to read.
+fn saved_secrets(credentials: Result<Arc<Credentials>>, id: &ConnectionId) -> Result<Secrets> {
+    match credentials {
+        Ok(credentials) => Ok(Secrets {
+            password: credentials.password(id)?,
+            ssh: credentials.ssh_secret(id)?,
+        }),
+        Err(_) => Ok(Secrets::default()),
+    }
+}
+
+async fn connect(
+    state: &AppState,
+    settings: &ConnectionDraft,
+    database: Option<u8>,
+    read_only: bool,
+    secrets: Secrets,
+    approved: Option<String>,
+    context: &ExecutionContext,
+) -> Result<Database> {
+    let (settings, context) = (settings.clone(), context.clone());
+    let known_hosts = state.known_hosts.clone();
+    // See `test_connection`: this future cannot be proven `Send`.
+    blocking(move || {
+        tauri::async_runtime::block_on(connect::open(
+            &settings,
+            database,
+            read_only,
+            &secrets,
+            &known_hosts,
+            approved.as_deref(),
+            &context,
+        ))
+    })
+    .await
 }
 
 /// Adds a statement to the history of its connection.
@@ -59,38 +182,27 @@ pub(crate) async fn open_session(
             .ok_or_else(|| Error::InvalidInput {
                 message: "the connection does not exist".into(),
             })?;
-        // Without a credential store there is nothing saved to read.
-        let secrets = match credentials {
-            Ok(credentials) => Secrets {
-                password: credentials.password(&connection)?,
-                ssh: credentials.ssh_secret(&connection)?,
-            },
-            Err(_) => Secrets::default(),
-        };
-        Ok((saved.settings, secrets))
+        Ok((saved.settings, saved_secrets(credentials, &connection)?))
     })
     .await?;
     let running = state.begin(&operation, ExecutionContext::default());
-    let (context, known_hosts) = (running.context.clone(), state.known_hosts.clone());
-    // See `test_connection`: this future cannot be proven `Send`.
-    let opened = blocking(move || {
-        let database = tauri::async_runtime::block_on(connect::open(
-            &settings,
-            database,
-            settings.read_only,
-            &secrets,
-            &known_hosts,
-            approved_fingerprint.as_deref(),
-            &context,
-        ))?;
-        Ok(Session {
-            connection: id,
-            settings,
-            database,
-            metadata: MetadataCache::default(),
-        })
-    })
+    let database = connect(
+        &state,
+        &settings,
+        database,
+        settings.read_only,
+        secrets,
+        approved_fingerprint,
+        &running.context,
+    )
     .await?;
+    let opened = Session {
+        connection: id,
+        settings,
+        database,
+        metadata: MetadataCache::default(),
+        reader: Reader::default(),
+    };
     state.add_session(session, opened);
     Ok(())
 }
@@ -100,6 +212,73 @@ pub(crate) async fn close_session(state: State<'_, AppState>, session: String) -
     let Some(session) = state.remove_session(&session) else {
         return Ok(());
     };
-    let context = ExecutionContext::default();
-    context.run(session.database.driver().close()).await
+    session.close().await
+}
+
+#[cfg(test)]
+mod tests {
+    use dbee_core::{ConnectionParams, Error, ExecutionContext, MetadataCache, PageRequest, Value};
+    use dbee_storage::{ConnectionDraft, ConnectionId};
+
+    use super::{Reader, Session, connect};
+    use crate::{connect::Secrets, state::AppState};
+
+    #[tokio::test]
+    async fn queries_of_others_only_read_and_end_with_the_session() {
+        let path = std::env::temp_dir().join(format!("dbee-reader-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        std::fs::File::create(&path).unwrap();
+        let settings = ConnectionDraft {
+            name: "file".into(),
+            color: None,
+            environment: None,
+            read_only: false,
+            params: ConnectionParams::Sqlite { path: path.clone() },
+            ssh: None,
+            query_timeout_seconds: None,
+        };
+        let state = AppState::for_tests().unwrap();
+        let context = ExecutionContext::default();
+        let page = PageRequest::default();
+        let secrets = Secrets::default();
+        let database = connect(&state, &settings, None, false, secrets, None, &context)
+            .await
+            .unwrap();
+        let session = Session {
+            connection: ConnectionId("1".into()),
+            settings,
+            database,
+            metadata: MetadataCache::default(),
+            reader: Reader::default(),
+        };
+        // The connection of the user can write.
+        for sql in ["CREATE TABLE t (n)", "INSERT INTO t VALUES (1)"] {
+            let driver = session.database.sql().unwrap();
+            driver.execute(sql, &[], page, &context).await.unwrap();
+        }
+        let read = |sql| session.read(&state, sql, page, &context);
+        let count = "SELECT count(*) FROM t";
+        assert_eq!(read(count).await.unwrap().rows, [[Value::Int(1)]]);
+        for sql in [
+            "INSERT INTO t VALUES (2)",
+            "DROP TABLE t",
+            "PRAGMA user_version = 3",
+        ] {
+            assert_eq!(read(sql).await, Err(Error::ReadOnly), "{sql}");
+        }
+        assert_eq!(
+            read("SELECT 1; DELETE FROM t").await,
+            Err(Error::MultipleStatements)
+        );
+        // Without the check of the text, the session itself still refuses.
+        let reader = session.reader(&state, &context).await.unwrap();
+        let driver = reader.sql().unwrap();
+        let written = driver.execute("DELETE FROM t", &[], page, &context).await;
+        assert_eq!(written, Err(Error::ReadOnly));
+
+        session.close().await.unwrap();
+        assert!(driver.execute(count, &[], page, &context).await.is_err());
+        assert!(matches!(read(count).await, Err(Error::Connection { .. })));
+        std::fs::remove_file(path).unwrap();
+    }
 }

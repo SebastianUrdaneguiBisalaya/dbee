@@ -24,6 +24,7 @@ use crate::{changes, execute, schema, worker::Worker};
 /// An open SQLite database.
 pub struct SqliteDriver {
     worker: Worker,
+    read_only: bool,
 }
 
 impl SqliteDriver {
@@ -95,6 +96,7 @@ impl SqliteDriver {
                 })?;
         Ok(Self {
             worker: Worker::spawn(connection)?,
+            read_only,
         })
     }
 }
@@ -166,6 +168,10 @@ impl Driver for SqliteDriver {
 impl SqlDriver for SqliteDriver {
     fn dialect(&self) -> SqlDialect {
         SqlDialect::Sqlite
+    }
+
+    fn read_only(&self) -> bool {
+        self.read_only
     }
 
     async fn query_table(
@@ -371,6 +377,7 @@ mod tests {
         connection.execute_batch(setup).unwrap();
         SqliteDriver {
             worker: crate::worker::Worker::spawn(connection).unwrap(),
+            read_only: false,
         }
     }
 

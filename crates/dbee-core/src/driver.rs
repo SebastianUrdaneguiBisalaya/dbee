@@ -76,6 +76,10 @@ pub trait SqlDriver: Driver {
     /// The SQL variant this database speaks.
     fn dialect(&self) -> SqlDialect;
 
+    /// Whether the session was opened as read-only, so that the database
+    /// itself rejects every write.
+    fn read_only(&self) -> bool;
+
     /// Reads one page of a table with its filters and sorting.
     ///
     /// # Errors

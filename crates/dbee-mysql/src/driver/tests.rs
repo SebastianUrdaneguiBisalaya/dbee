@@ -370,6 +370,22 @@ async fn read_only_sessions_reject_every_write() {
     ] {
         assert!(run(&driver, sql).await.is_err(), "{sql}");
     }
+    let page = PageRequest::default();
+    let context = context();
+    let read = async |driver, sql| dbee_core::run_read(driver, sql, page, &context).await;
+    for sql in [
+        "SELECT count(*) FROM locked",
+        "SHOW CREATE TABLE locked",
+        "DESC locked",
+    ] {
+        assert!(!read(&driver, sql).await.unwrap().rows.is_empty(), "{sql}");
+    }
+    for sql in ["INSERT INTO locked VALUES (1)", "SELECT 1 INTO @a"] {
+        assert_eq!(read(&driver, sql).await, Err(Error::ReadOnly), "{sql}");
+    }
+    // It reads like a query, so only the database can refuse it.
+    assert!(read(&driver, "SELECT sneaky()").await.is_err());
+    assert!(read(&setup, "SELECT 1").await.is_err());
     run(&driver, "SET NAMES utf8mb4 COLLATE utf8mb4_bin")
         .await
         .unwrap();

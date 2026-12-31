@@ -35,6 +35,21 @@ impl AppState {
         })
     }
 
+    /// Local data in memory and no credential store, so a test never reaches
+    /// that of the system.
+    #[cfg(test)]
+    pub(crate) fn for_tests() -> Result<Self> {
+        Ok(Self {
+            store: Arc::new(Store::open_in_memory()?),
+            credentials: Err(Error::Storage {
+                message: "no credential store".into(),
+            }),
+            known_hosts: PathBuf::new(),
+            operations: Mutex::default(),
+            sessions: Mutex::default(),
+        })
+    }
+
     pub(crate) fn credentials(&self) -> Result<Arc<Credentials>> {
         self.credentials.clone()
     }

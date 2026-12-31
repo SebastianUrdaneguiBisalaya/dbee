@@ -288,6 +288,25 @@ pub(crate) async fn execute(
     send(&on_result, outcome?, started)
 }
 
+/// Runs a query the user did not write, such as one of a model, without asking.
+/// It is refused as [`Error::ReadOnly`] unless it only reads.
+#[tauri::command]
+pub(crate) async fn read_query(
+    state: State<'_, AppState>,
+    operation: String,
+    session: String,
+    sql: String,
+    page: PageRequest,
+    timeout_seconds: Option<u32>,
+    on_result: Channel<ResultEvent>,
+) -> Result<()> {
+    let session = state.session(&session)?;
+    let running = state.begin(&operation, statement_context(&session, timeout_seconds));
+    let started = Instant::now();
+    let result = session.read(&state, &sql, page, &running.context).await?;
+    send(&on_result, result, started)
+}
+
 /// Runs the statements of `sql` in order until one fails, which is an event and
 /// not an error of the command: the ones before it already ran.
 #[tauri::command]
@@ -651,7 +670,10 @@ mod tests {
     use dbee_storage::{ConnectionDraft, ConnectionId};
 
     use super::{CHUNK, ResultEvent, ScriptEvent, Session, events, script_events};
-    use crate::connect::{self, Secrets};
+    use crate::{
+        connect::{self, Secrets},
+        session::Reader,
+    };
 
     #[tokio::test]
     async fn destructive_statements_wait_for_confirmation() {
@@ -683,6 +705,7 @@ mod tests {
             settings,
             database,
             metadata: MetadataCache::default(),
+            reader: Reader::default(),
         };
         let none = std::collections::BTreeMap::new();
         let page = PageRequest::default();

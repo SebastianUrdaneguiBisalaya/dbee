@@ -571,6 +571,10 @@ impl SqlDriver for PostgresDriver {
         SqlDialect::Postgres
     }
 
+    fn read_only(&self) -> bool {
+        self.read_only
+    }
+
     async fn query_table(
         &self,
         query: &TableQuery,
@@ -1911,6 +1915,28 @@ mod tests {
         ] {
             rejected(sql).await;
         }
+        // Nor is it needed to ask before running what only reads.
+        let read = async |driver, sql| dbee_core::run_read(driver, sql, page, &context).await;
+        assert_eq!(
+            int(&read(&reader, "SELECT count(*) FROM locked").await.unwrap()),
+            0
+        );
+        read(&reader, "EXPLAIN SELECT * FROM locked").await.unwrap();
+        assert_eq!(
+            read(&reader, "INSERT INTO locked VALUES (1)").await,
+            Err(Error::ReadOnly)
+        );
+        assert_eq!(
+            read(&reader, "SELECT 1; DROP TABLE locked").await,
+            Err(Error::MultipleStatements)
+        );
+        // It reads like a query, so only the database can refuse it.
+        assert!(read(&reader, "SELECT sneak()").await.is_err());
+        assert!(matches!(
+            read(&writer, "SELECT 1").await,
+            Err(Error::InvalidInput { .. })
+        ));
+
         // Changing the session default does not help.
         run(&reader, "SET default_transaction_read_only = off", page).await;
         rejected("SELECT sneak()").await;

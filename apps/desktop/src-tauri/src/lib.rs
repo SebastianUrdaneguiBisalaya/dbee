@@ -59,6 +59,7 @@ pub fn run() -> tauri::Result<()> {
             session::close_session,
             sql::execute,
             sql::execute_script,
+            sql::read_query,
             sql::statement_parameters,
             sql::query_table,
             sql::count_table,
