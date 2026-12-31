@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use dbee_ai::{AiModel, ChatEnd, ChatEvent, Client, MAX_MESSAGES, Question};
-use dbee_core::{AiProvider, Error, ExecutionContext, PageRequest, Result, TableRef};
+use dbee_core::{AiProvider, Error, ExecutionContext, PageRequest, Result, ResultView, TableRef};
 use dbee_storage::{AiChoice, Conversation, NewQuestion, SecretString, Store};
 use serde::Serialize;
 use tauri::{State, ipc::Channel};
@@ -142,6 +142,11 @@ pub(crate) enum AiEvent {
         query: usize,
         result: ResultEvent,
     },
+    /// How to show the rows of a query, in place of any earlier choice.
+    View {
+        query: usize,
+        view: ResultView,
+    },
     /// A query failed, and the model can try another one.
     Failed {
         query: usize,
@@ -223,6 +228,7 @@ pub(crate) async fn ask_ai(
             }
             ChatEvent::Result { query, page } => events(page, milliseconds(started.elapsed()))
                 .try_for_each(|result| send(AiEvent::Result { query, result })),
+            ChatEvent::View { query, view } => send(AiEvent::View { query, view }),
             ChatEvent::Failed { query, error } => send(AiEvent::Failed { query, error }),
         }
     };

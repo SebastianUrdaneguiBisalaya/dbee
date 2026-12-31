@@ -35,6 +35,7 @@ mod sql;
 mod statement;
 mod transport;
 mod value;
+mod view;
 
 pub use ai::AiProvider;
 pub use browse::{Condition, Filter, MatchMode, Sort, TableQuery};
@@ -61,3 +62,4 @@ pub use statement::{Destructive, DestructiveStatement};
 pub use tokio_util::sync::CancellationToken;
 pub use transport::{Dialer, Transport};
 pub use value::Value;
+pub use view::{ChartKind, ResultView, ViewColumn};

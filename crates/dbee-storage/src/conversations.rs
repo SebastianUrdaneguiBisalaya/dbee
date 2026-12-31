@@ -3,7 +3,7 @@
 //! The text and the queries are saved, never the rows of a query nor the error
 //! of a failed one, which can quote a value.
 
-use dbee_core::{AiProvider, Error, PageRequest, Result};
+use dbee_core::{AiProvider, Error, PageRequest, Result, ResultView};
 use rusqlite::{Connection as Database, OptionalExtension, Row, params, types::Type};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -55,6 +55,9 @@ pub enum AnswerPart {
         sql: String,
         /// Whether the database accepted it.
         worked: bool,
+        /// How its rows are shown, or `None` for a plain table.
+        #[serde(default)]
+        view: Option<ResultView>,
     },
 }
 
@@ -230,9 +233,10 @@ impl Store {
                 AnswerPart::Text { text } => AnswerPart::Text {
                     text: redact_blocks(text),
                 },
-                AnswerPart::Query { sql, worked } => AnswerPart::Query {
+                AnswerPart::Query { sql, worked, view } => AnswerPart::Query {
                     sql: redact(sql),
                     worked: *worked,
+                    view: view.clone(),
                 },
             })
             .collect();
@@ -489,11 +493,16 @@ mod tests {
             read(&store, started.id),
             [empty(None), user("\n Who? \nNow")]
         );
+        let view = ResultView::Table {
+            title: Some("One".into()),
+            columns: Vec::new(),
+        };
         let parts = vec![
             text("Look:"),
             AnswerPart::Query {
                 sql: "SELECT 1".into(),
                 worked: true,
+                view: Some(view),
             },
         ];
         store.save_answer(answer, &parts, None).unwrap();
@@ -523,6 +532,17 @@ mod tests {
         assert_eq!(messages[1], user("And?"));
         let last = store.messages(started.id, PageRequest::new(1, 1)).unwrap();
         assert_eq!(last[0].content, user("And?"));
+    }
+
+    #[test]
+    fn answers_saved_without_views_are_still_read() {
+        let old = r#"[{"type":"query","sql":"SELECT 1","worked":true}]"#;
+        let expected = AnswerPart::Query {
+            sql: "SELECT 1".into(),
+            worked: true,
+            view: None,
+        };
+        assert_eq!(json::<Vec<AnswerPart>>(2, old).unwrap(), [expected]);
     }
 
     #[test]
@@ -624,6 +644,7 @@ mod tests {
             AnswerPart::Query {
                 sql: "SELECT dblink('password=hunter2')".into(),
                 worked: false,
+                view: None,
             },
         ];
         store.save_answer(answer, &parts, None).unwrap();

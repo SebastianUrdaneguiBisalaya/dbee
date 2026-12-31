@@ -3,9 +3,9 @@ import { memo } from "react";
 
 import { CopyButton } from "#components/chat/copy";
 import { OpenButton } from "#components/chat/open";
+import { Result } from "#components/chat/result";
 import { SqlCode } from "#components/chat/sql";
 import { Spinner } from "#components/spinner";
-import { Grid } from "#components/tabs/grid";
 import { Button } from "@dbee/ui/components/button";
 
 import { cancelOperation, type Dialect } from "../../ipc";
@@ -13,11 +13,6 @@ import { useChat, type QueryPart } from "../../stores/chat";
 import { useMessages } from "../../stores/locale";
 
 const count = new Intl.NumberFormat();
-
-// Those of the grid, with room for its horizontal scrollbar.
-const ROW_HEIGHT = 28;
-const SCROLLBAR = 14;
-const MAX_ROWS = 10;
 
 // What the storage writes in place of a statement with credentials.
 const REDACTED = "[redacted: contains credentials]";
@@ -37,7 +32,8 @@ export const Query = memo(function Query({
   dialect: Dialect;
 }) {
   const runAgain = useChat((state) => state.runAgain);
-  const { sql, status, error, page, running } = part;
+  const showAsTable = useChat((state) => state.showAsTable);
+  const { sql, status, error, page, running, view, asTable } = part;
   const t = useMessages();
   const c = t.chat;
   const rows = page?.rows.length ?? 0;
@@ -66,7 +62,7 @@ export const Query = memo(function Query({
           !sql.includes(REDACTED) && (
             <Button variant="ghost" size="xs" onClick={() => void runAgain(thread, message, index)}>
               <Play data-icon="inline-start" />
-              {c.showRows}
+              {view?.type === "chart" ? c.showChart : c.showRows}
             </Button>
           )
         )}
@@ -83,14 +79,12 @@ export const Query = memo(function Query({
       )}
       {page && (
         <>
-          {page.columns.length > 0 && (
-            <div
-              className="flex border-t"
-              style={{ height: (Math.min(rows, MAX_ROWS) + 1) * ROW_HEIGHT + SCROLLBAR }}
-            >
-              <Grid page={page} />
-            </div>
-          )}
+          <Result
+            page={page}
+            view={view}
+            asTable={asTable}
+            onChange={(next) => showAsTable(thread, message, index, next)}
+          />
           <p className="border-t bg-muted/40 px-3 py-1 text-xs text-muted-foreground tabular-nums">
             {page.hasMore
               ? c.firstRows(count.format(rows))
