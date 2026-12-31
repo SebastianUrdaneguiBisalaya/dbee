@@ -25,6 +25,7 @@ crates/             # Rust business logic, no Tauri dependency
   dbee-sqlite/
   dbee-redis/
   dbee-storage/     # saved connections, query history, keychain
+  dbee-ai/          # AI providers, chat tools and what is sent to a model
 packages/           # shared TypeScript (create only when 2+ apps need it)
 Cargo.toml          # virtual workspace, [workspace.dependencies]
 package.json        # Bun workspaces: apps/*, packages/*
@@ -102,6 +103,9 @@ The repo is not in this layout yet. Do not create empty crates or packages ahead
 
 - [ ] Secrets only in the OS credential store (`keyring`): macOS Keychain, Windows Credential Manager, Linux Secret Service.
 - [ ] Never write secrets to disk, logs, errors or query history. Never send them back to the UI.
-- [ ] No telemetry. No network traffic except the user's databases, the update check and Docker image downloads.
+- [ ] No telemetry. No network traffic except the user's databases, the update check, Docker image downloads and the AI providers the user configures.
 - [ ] Download a Docker image only after the user confirms it in the app, with the image name shown.
+- [ ] Send nothing to an AI provider until the user has configured it. Messages and schemas go out only to answer what the user asks.
+- [ ] Never send rows, or values taken from them such as those in database errors, to an AI provider, unless the user turned on analysis mode for that connection and allowed those rows.
+- [ ] Run queries written by a model without asking only if they just read, in a read-only session. Everything else waits for the user's approval, checked in Rust.
 - [ ] Confirm destructive statements; honor read-only connections.
