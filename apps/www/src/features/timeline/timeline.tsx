@@ -1,6 +1,7 @@
 "use client";
 
 import { ScaleToFit } from "@/features/window/scale-to-fit";
+import { Sql } from "@/features/window/sql";
 import {
   ArrowDown,
   Ban,
@@ -13,6 +14,7 @@ import {
   FileSpreadsheet,
   KeyRound,
   ListFilter,
+  PenLine,
   Play,
   Plus,
   Search,
@@ -41,6 +43,7 @@ import { Switch } from "@dbee/ui/components/switch";
 import { cn } from "@dbee/ui/lib/utils";
 
 type T = Messages["desktop"];
+type Sample = Messages["landing"]["showcase"]["sample"];
 
 /** The size each frame is drawn at, before it is scaled to its column. */
 const FRAME_WIDTH = 560;
@@ -542,6 +545,39 @@ function Confirm({ t }: { t: T }) {
   );
 }
 
+const discountSql = ["UPDATE public.products", "SET price = price * 0.9", "WHERE category_id = 3"];
+
+function Propose({ t, question }: { t: T; question: string }) {
+  const { change } = t.chat;
+  const { affects } = t.query;
+  return (
+    <Frame context={t.chat.title}>
+      <div className="flex flex-col gap-4 p-5">
+        <p className="max-w-[80%] self-end rounded-2xl bg-muted px-3.5 py-2 text-sm">{question}</p>
+        <section className="overflow-hidden rounded-lg border">
+          <header className="flex h-8 items-center gap-1.5 border-b bg-muted/40 px-3 text-xs text-muted-foreground">
+            <PenLine className="size-3.5" />
+            {change.states.pending}
+          </header>
+          <p className="flex items-center gap-2 border-b px-3 py-1.5 text-xs font-medium">
+            <span className="size-2 rounded-full bg-green-500" /> shop_staging
+          </p>
+          <div className="px-3 py-2 font-mono text-xs leading-5">
+            <Sql lines={discountSql} />
+          </div>
+          <div className="flex items-center gap-2 border-t px-3 py-2.5 text-sm">
+            <p className="mr-auto font-medium">{affects.rows(42, "42")}</p>
+            <Button variant="ghost" size="sm">
+              {change.reject}
+            </Button>
+            <Button size="sm">{change.apply}</Button>
+          </div>
+        </section>
+      </div>
+    </Frame>
+  );
+}
+
 function RedisKeys({ t }: { t: T }) {
   const r = t.redis;
   const keys = [
@@ -671,7 +707,7 @@ function Palette({ t }: { t: T }) {
 }
 
 /** One frame per item of the timeline copy, in the same order. */
-const frames: ((t: T) => ReactNode)[] = [
+const frames: ((t: T, sample: Sample) => ReactNode)[] = [
   (t) => <Connect t={t} />,
   (t) => <NewDatabase t={t} />,
   (t) => <LocalDatabases t={t} />,
@@ -680,6 +716,7 @@ const frames: ((t: T) => ReactNode)[] = [
   (t) => <Filters t={t} />,
   (t) => <Changes t={t} />,
   (t) => <Confirm t={t} />,
+  (t, sample) => <Propose t={t} question={sample.change} />,
   (t) => <RedisKeys t={t} />,
   (t) => <Palette t={t} />,
 ];
@@ -693,7 +730,7 @@ export function Timeline({
   locale: Locale;
 }) {
   // Resolved here: the copy has functions, which cannot be passed from the server.
-  const t = getMessages(locale).desktop;
+  const { desktop: t, landing } = getMessages(locale);
   return (
     <ol className="relative">
       {/* The line only on large screens: on small ones it takes width the frames need. */}
@@ -732,7 +769,9 @@ export function Timeline({
               </ul>
             </div>
             {/* min-w-0: a grid column must not grow to the frame's design width. */}
-            <div className={cn("min-w-0", flip && "lg:order-1")}>{frames[index]?.(t)}</div>
+            <div className={cn("min-w-0", flip && "lg:order-1")}>
+              {frames[index]?.(t, landing.showcase.sample)}
+            </div>
           </li>
         );
       })}

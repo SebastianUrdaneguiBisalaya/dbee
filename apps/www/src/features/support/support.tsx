@@ -10,7 +10,8 @@ export function Support({ support }: { support: Copy }) {
     <section id="support" className="mx-auto max-w-6xl scroll-mt-20 px-6 pt-24">
       <h2 className="font-heading text-2xl font-bold tracking-tight">{support.title}</h2>
       <p className="mt-1 mb-5 text-sm text-muted-foreground">{support.note}</p>
-      <div className="overflow-x-auto rounded-lg border">
+      {/* Relative, so that its hidden texts scroll with it and do not widen the page. */}
+      <div className="relative overflow-x-auto rounded-lg border">
         <table className="w-full min-w-[760px] text-sm">
           <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
             <tr>

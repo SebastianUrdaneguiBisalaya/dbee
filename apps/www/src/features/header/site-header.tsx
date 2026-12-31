@@ -17,6 +17,9 @@ export function SiteHeader({ nav }: { nav: Messages["landing"]["nav"] }) {
           <a href="#support" className="hover:text-foreground">
             {nav.support}
           </a>
+          <a href="#ai" className="hover:text-foreground">
+            {nav.ai}
+          </a>
           <a href="#features" className="hover:text-foreground">
             {nav.features}
           </a>

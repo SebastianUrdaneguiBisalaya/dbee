@@ -1,5 +1,3 @@
-"use client";
-
 import {
   ArrowDown,
   Ban,
@@ -14,6 +12,7 @@ import {
   CircleArrowUp,
   CircleQuestionMark,
   Database,
+  DatabaseZap,
   Download,
   Eye,
   History,
@@ -23,6 +22,8 @@ import {
   Link,
   ListFilter,
   Lock,
+  MessageSquareText,
+  MessagesSquare,
   Network,
   PanelBottom,
   PanelTop,
@@ -32,6 +33,7 @@ import {
   RotateCcw,
   Rows2,
   Search,
+  Server,
   Sparkles,
   Sun,
   Table2,
@@ -56,8 +58,9 @@ import { Switch } from "@dbee/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@dbee/ui/components/toggle-group";
 import { cn } from "@dbee/ui/lib/utils";
 
+import { ChatMockup, ChatSidebarMockup, customers, customersSql } from "./chat-mockup";
 import { DiagramMockup } from "./diagram-mockup";
-import { ScaleToFit } from "./scale-to-fit";
+import { Sql } from "./sql";
 
 const COLUMN_WIDTH = 180;
 
@@ -65,11 +68,11 @@ const COLUMN_WIDTH = 180;
  * The size the window is drawn at, before it is scaled to the page. Wide enough
  * for the whole editor toolbar in every language; the height keeps the ratio.
  */
-const WINDOW_WIDTH = 1340;
-const WINDOW_HEIGHT = 864;
+export const WINDOW_WIDTH = 1340;
+export const WINDOW_HEIGHT = 864;
 
-/** What the content area shows: a table under the editor, or a diagram. */
-type View = "table" | "diagram";
+/** What the window shows: a table, the page of the chat, a query next to the chat, or a diagram. */
+export type View = "table" | "chat" | "editor" | "diagram";
 
 /** The copy of the app, in the language of the page. */
 type Copy = { t: Messages["desktop"] };
@@ -115,7 +118,7 @@ const rows: Row[] = [
 const focus =
   "outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset";
 
-function Header({ t }: Copy) {
+function Header({ t, view }: Copy & { view: View }) {
   const { header } = t.app;
   return (
     <header className="flex h-11 shrink-0 items-center gap-2 border-b pr-2.5 pl-4">
@@ -128,11 +131,14 @@ function Header({ t }: Copy) {
       <img src="/dbee-logo.png" alt="" className="size-5" />
       <span className="font-heading text-sm font-semibold">dbee</span>
       <div className="flex-1" />
-      <Button variant="ghost" size="sm" className="min-w-0">
-        <span className="size-2 shrink-0 rounded-full bg-green-500" />
-        <span className="truncate">shop_staging · PostgreSQL</span>
-        <ChevronDown data-icon="inline-end" />
-      </Button>
+      {/* A conversation is about a connection of its own. */}
+      {view !== "chat" && (
+        <Button variant="ghost" size="sm" className="min-w-0">
+          <span className="size-2 shrink-0 rounded-full bg-green-500" />
+          <span className="truncate">shop_staging · PostgreSQL</span>
+          <ChevronDown data-icon="inline-end" />
+        </Button>
+      )}
       <div className="flex-1" />
       <Button
         variant="secondary"
@@ -145,6 +151,14 @@ function Header({ t }: Copy) {
       </Button>
       <Button variant="ghost" size="icon-sm" aria-label={header.history}>
         <History />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={header.assistant}
+        aria-pressed={view === "editor"}
+      >
+        <MessageSquareText />
       </Button>
       <Button variant="ghost" size="icon-sm" aria-label={header.theme}>
         <Sun />
@@ -165,7 +179,7 @@ function Header({ t }: Copy) {
   );
 }
 
-function Rail({ t }: Copy) {
+function Rail({ t, view }: Copy & { view: View }) {
   const item =
     "relative flex size-10 shrink-0 items-center justify-center rounded-lg border border-transparent";
   return (
@@ -187,6 +201,21 @@ function Rail({ t }: Copy) {
       <Button variant="outline" size="icon-lg" aria-label={t.common.newConnection}>
         <Plus />
       </Button>
+      <Button variant="outline" size="icon-lg" aria-label={t.app.palette.newDatabase}>
+        <DatabaseZap />
+      </Button>
+      <Button variant="outline" size="icon-lg" aria-label={t.app.palette.localDatabases}>
+        <Server />
+      </Button>
+      <div className="mt-auto flex w-full justify-center border-t pt-2">
+        <Button
+          variant={view === "chat" ? "default" : "ghost"}
+          size="icon-lg"
+          aria-label={t.chat.title}
+        >
+          <MessagesSquare />
+        </Button>
+      </div>
     </nav>
   );
 }
@@ -217,7 +246,7 @@ function Tree({ view }: { view: View }) {
   return (
     <ul className="min-h-0 flex-1 overflow-hidden px-1">
       {tree.map(({ name, kind, open, active: selected }) => {
-        // A diagram tab selects no table.
+        // Only the tab of a table selects it.
         const active = selected && view === "table";
         const Icon = kind === "schema" ? ChevronRight : kind === "view" ? Eye : Table2;
         return (
@@ -358,7 +387,7 @@ function Tabs({ t, view }: Copy & { view: View }) {
       className="flex shrink-0 overflow-x-auto border-b bg-sidebar"
     >
       <Tab icon={Table2} title="orders" active={view === "table"} unsaved />
-      <Tab icon={Play} title={t.tabs.queryTitle(1)} />
+      <Tab icon={Play} title={t.tabs.queryTitle(1)} active={view === "editor"} />
       <Tab icon={Eye} title="monthly_revenue" />
       <Tab icon={Network} title="public" active={view === "diagram"} />
       <span className={cn("shrink-0 px-2 py-1.5 text-muted-foreground", focus)}>
@@ -371,7 +400,7 @@ function Tabs({ t, view }: Copy & { view: View }) {
 function QueryToolbar({ t }: Copy) {
   const { query } = t;
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5">
+    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
       <Button size="sm">
         <Play data-icon="inline-start" />
         {query.run}
@@ -428,30 +457,59 @@ function QueryToolbar({ t }: Copy) {
   );
 }
 
-/** SQL lines, with keywords tinted like the editor's highlighting. */
-const sql = [
-  ["SELECT", " o.id, c.name, o.status, o.total, o.created_at"],
-  ["FROM", " orders o"],
-  ["JOIN", " customers c ON c.id = o.customer_id"],
-  ["WHERE", " o.status = 'paid' AND o.total > 100"],
+const ordersSql = [
+  "SELECT o.id, c.name, o.status, o.total, o.created_at",
+  "FROM orders o",
+  "JOIN customers c ON c.id = o.customer_id",
+  "WHERE o.status = 'paid' AND o.total > 100",
 ];
 
-function Editor() {
+function Editor({ lines, className }: { lines: string[]; className: string }) {
   return (
-    <div className="flex h-32 shrink-0 font-mono text-xs leading-6">
+    <div className={cn("flex shrink-0 font-mono text-xs leading-6", className)}>
       <div className="w-10 shrink-0 bg-muted/40 pt-1 pr-3 text-right text-muted-foreground">
-        {sql.map(([keyword], index) => (
-          <div key={keyword}>{index + 1}</div>
+        {lines.map((line, index) => (
+          <div key={line}>{index + 1}</div>
         ))}
       </div>
       <div className="pt-1 pl-3">
-        {sql.map(([keyword, rest]) => (
-          <div key={keyword}>
-            <span className="text-primary">{keyword}</span>
-            {rest}
-          </div>
+        <Sql lines={lines} />
+      </div>
+    </div>
+  );
+}
+
+/** The handle between the editor and the rows, with its grip. */
+function Handle() {
+  return (
+    <div className="relative flex h-px shrink-0 items-center justify-center bg-border">
+      <div className="z-10 h-1 w-6 rounded-lg bg-border" />
+    </div>
+  );
+}
+
+/** The rows of the query that the chat inserted in the editor. */
+function Results() {
+  const cell = "block h-full w-44 shrink-0 truncate border-r px-2 leading-7";
+  const number = "h-full w-10 shrink-0 border-r px-2 text-right leading-7 text-muted-foreground";
+  return (
+    <div className="min-h-0 flex-1 overflow-hidden font-mono text-xs">
+      <div className="flex h-7 border-b bg-muted font-medium">
+        <span className={number} />
+        {["name", "orders", "spent"].map((name) => (
+          <span key={name} className={cell}>
+            {name}
+          </span>
         ))}
       </div>
+      {customers.map(({ name, orders, spent }, index) => (
+        <div key={name} className="flex h-7 border-b">
+          <span className={number}>{index + 1}</span>
+          <span className={cell}>{name}</span>
+          <span className={cell}>{orders}</span>
+          <span className={cell}>{spent.toFixed(2)}</span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -605,7 +663,8 @@ function StatusBar({ t, view }: Copy & { view: View }) {
       </span>
       <Separator orientation="vertical" className="h-4" />
       {view === "table" && <span className="tabular-nums">{status.rows(500, "500")} · 24 ms</span>}
-      <div className={cn("flex flex-1 justify-center", view === "diagram" && "invisible")}>
+      {view === "editor" && <span className="tabular-nums">{status.rows(6, "6")} · 18 ms</span>}
+      <div className={cn("flex flex-1 justify-center", view !== "table" && "invisible")}>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="icon-xs" aria-label={status.first} disabled>
             <ChevronsLeft />
@@ -640,43 +699,51 @@ function StatusBar({ t, view }: Copy & { view: View }) {
  * sample data and the app's own copy in `locale`. It is a picture: not focusable and hidden from
  * assistive technology.
  */
-export function WindowMockup({ locale, view = "table" }: { locale: Locale; view?: View }) {
-  // Resolved here: the copy has functions, which cannot be passed from the server.
-  const t = getMessages(locale).desktop;
-  const diagram = view === "diagram";
+export function WindowMockup({ locale, view }: { locale: Locale; view: View }) {
+  const { desktop: t, landing } = getMessages(locale);
+  const { sample } = landing.showcase;
   return (
-    <ScaleToFit width={WINDOW_WIDTH} height={WINDOW_HEIGHT}>
-      <div
-        aria-hidden
-        inert
-        className="flex size-full flex-col overflow-hidden rounded-xl border bg-background"
-      >
-        <Header t={t} />
-        <div className="flex min-h-0 flex-1">
-          <Rail t={t} />
-          <Sidebar t={t} view={view} />
-          <main className="flex min-w-0 flex-1 flex-col">
-            <Tabs t={t} view={view} />
-            {diagram ? (
-              <DiagramMockup t={t} />
-            ) : (
-              <section className="flex min-h-0 flex-1 flex-col">
-                <QueryToolbar t={t} />
-                <Editor />
-                {/* The handle between the editor and the rows, with its grip. */}
-                <div className="relative flex h-px shrink-0 items-center justify-center bg-border">
-                  <div className="z-10 h-1 w-6 rounded-lg bg-border" />
-                </div>
-                <TableHeader t={t} />
-                <Filters t={t} />
-                <Grid />
-                <Pending t={t} />
-              </section>
-            )}
-            <StatusBar t={t} view={view} />
-          </main>
-        </div>
+    <div
+      aria-hidden
+      inert
+      className="flex size-full flex-col overflow-hidden rounded-xl border bg-background"
+    >
+      <Header t={t} view={view} />
+      <div className="flex min-h-0 flex-1">
+        <Rail t={t} view={view} />
+        {view === "chat" ? (
+          <ChatMockup t={t} sample={sample} locale={locale} />
+        ) : (
+          <>
+            <Sidebar t={t} view={view} />
+            <main className="flex min-w-0 flex-1 flex-col">
+              <Tabs t={t} view={view} />
+              {view === "diagram" && <DiagramMockup t={t} />}
+              {view === "table" && (
+                <section className="flex min-h-0 flex-1 flex-col">
+                  <QueryToolbar t={t} />
+                  <Editor lines={ordersSql} className="h-32" />
+                  <Handle />
+                  <TableHeader t={t} />
+                  <Filters t={t} />
+                  <Grid />
+                  <Pending t={t} />
+                </section>
+              )}
+              {view === "editor" && (
+                <section className="flex min-h-0 flex-1 flex-col">
+                  <QueryToolbar t={t} />
+                  <Editor lines={customersSql} className="h-72" />
+                  <Handle />
+                  <Results />
+                </section>
+              )}
+              <StatusBar t={t} view={view} />
+            </main>
+            {view === "editor" && <ChatSidebarMockup t={t} sample={sample} locale={locale} />}
+          </>
+        )}
       </div>
-    </ScaleToFit>
+    </div>
   );
 }

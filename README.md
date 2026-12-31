@@ -51,6 +51,13 @@ Looking at your data should not require a heavy web tool in every project's Dock
 - Filtering, sorting, CSV and JSON export, CSV import
 - Read-only connections and confirmation of destructive statements
 
+**AI chat**, for PostgreSQL, MySQL and SQLite
+
+- Ask in your own words and get tables and charts, exported as CSV, JSON, SVG or PNG
+- Uses your own API key of OpenAI, Groq, Anthropic or Gemini, kept in the credential store
+- The provider receives your messages and the structure of the database. Rows are sent only in analysis mode, after you see and allow them
+- Queries run in a read-only session, and a proposed change runs only if you approve it
+
 **Redis**
 
 - Key explorer with pattern search

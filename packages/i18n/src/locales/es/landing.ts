@@ -5,10 +5,11 @@ export const landing: Messages["landing"] = {
   meta: {
     title: "dbee: un cliente de escritorio para PostgreSQL, MySQL, SQLite y Redis",
     description:
-      "Un cliente de escritorio nativo para PostgreSQL, MySQL, SQLite y Redis. Núcleo en Rust, sin cuenta, contraseñas en el llavero del sistema. Crea bases locales con Docker.",
+      "Un cliente de escritorio nativo para PostgreSQL, MySQL, SQLite y Redis, con un chat de IA que usa tu propia clave de API. Núcleo en Rust, sin cuenta, contraseñas en el llavero del sistema.",
   },
   nav: {
     support: "Soporte",
+    ai: "IA",
     features: "Funciones",
     download: "Descargar",
     github: "GitHub",
@@ -17,13 +18,61 @@ export const landing: Messages["landing"] = {
   hero: {
     status: (version) => `Beta · v${version} · Código disponible ·`,
     license: "Apache 2.0 + Commons Clause",
-    title: "Un cliente de escritorio para PostgreSQL, MySQL, SQLite y Redis.",
-    lead: "Ventana nativa, núcleo en Rust, sin cuenta. Las contraseñas quedan en el llavero del sistema, los resultados cargan página a página y nada se escribe en tu base de datos hasta que hayas leído el SQL.",
+    title: "Un cliente rápido y local para tus bases de datos.",
+    lead: "PostgreSQL, MySQL, SQLite y Redis en una ventana nativa, con núcleo en Rust y sin cuenta. Las contraseñas quedan en el llavero del sistema, los resultados cargan página a página y nada se escribe en tu base de datos hasta que hayas leído el SQL.",
     download: "Descargar",
     source: "Código en GitHub",
   },
-  window: {
+  showcase: {
     label: "La ventana de dbee",
+    pause: "Pausar",
+    play: "Reanudar",
+    tabs: {
+      table: {
+        name: "Explora y edita",
+        hint: "Filtra, edita y revisa antes de guardar",
+        label: "Una tabla de pedidos en dbee, bajo su editor SQL, con filtros y cambios pendientes",
+      },
+      chat: {
+        name: "Pregunta a la IA",
+        hint: "Tablas y gráficos desde una pregunta",
+        label:
+          "El chat de IA de dbee, que responde con una consulta y un gráfico de ingresos por categoría",
+      },
+      editor: {
+        name: "SQL con la IA al lado",
+        hint: "El chat junto a tu editor",
+        label:
+          "El editor SQL de dbee con sus filas, junto a un chat que escribió la consulta y dibujó su gráfico",
+      },
+      diagram: {
+        name: "Todo el esquema a la vista",
+        hint: "Tablas y relaciones, a SVG o PNG",
+        label: "El diagrama entidad-relación de un esquema en dbee",
+      },
+    },
+    sample: {
+      conversations: [
+        { title: "Ingresos por mes y categoría", about: "shop_staging · 20/11/26" },
+        { title: "Clientes que más gastaron", about: "shop_staging · 20/11/26" },
+        { title: "Productos sin reseñas", about: "shop_staging · 18/11/26" },
+        { title: "Pedidos aún sin enviar", about: "shop_staging · 17/11/26" },
+        { title: "Valoración media por producto", about: "shop_staging · 12/11/26" },
+      ],
+      revenue: {
+        question: "¿Cómo cambiaron los ingresos este año, por categoría?",
+        answer: "Estos son los ingresos de cada mes, separados por categoría:",
+        title: "Ingresos por mes y categoría",
+        categories: ["Electrónica", "Hogar", "Libros"],
+      },
+      change: "Baja un 10% el precio de los libros.",
+      customers: {
+        name: "Clientes que más gastaron",
+        question: "¿Qué clientes gastan más?",
+        title: "Clientes que más gastaron",
+        answer: "Emily Brown es quien más gastó, 4980 en 14 pedidos, seguida de Carol Davis.",
+      },
+    },
   },
   support: {
     title: "Qué funciona en cada motor",
@@ -102,9 +151,40 @@ export const landing: Messages["landing"] = {
         sqlite: true,
         redis: null,
       },
+      { feature: "Chat de IA", postgres: true, mysql: true, sqlite: true, redis: false },
       { feature: "Gestión de TTL", postgres: null, mysql: null, sqlite: null, redis: true },
     ],
     redisTypes: "Tipos de Redis: String, Hash, List, Set, Sorted set, Stream.",
+  },
+  ask: {
+    title: "Pregunta a tu base, quédate con tus filas",
+    lead: "Un chat de IA para PostgreSQL, MySQL y SQLite, en su propia página o junto a tus pestañas. Usa tu clave de API, y las filas nunca se envían al proveedor si no lo permites.",
+    items: [
+      {
+        title: "Tablas y gráficos",
+        body: "Pregunta con tus palabras. El modelo escribe SQL que solo lee, dbee lo ejecuta en una sesión de solo lectura y ves las filas como tabla o como uno de 17 tipos de gráfico.",
+      },
+      {
+        title: "Llévatelos",
+        body: "Exporta un gráfico a SVG o PNG, o cópialo como imagen. Exporta todas las filas de una tabla a CSV o JSON.",
+      },
+      {
+        title: "Sigue en el editor",
+        body: "Abre el SQL de una respuesta en una pestaña, o insértalo en la que estás escribiendo sin reemplazar nada. Tú eliges cuándo adjuntar tu SQL a un mensaje.",
+      },
+      {
+        title: "Los cambios te esperan",
+        body: "El modelo puede proponer un cambio, nunca ejecutarlo. Ves la sentencia y un aviso si afecta a toda una tabla, y no pasa nada hasta que lo apruebas.",
+      },
+      {
+        title: "Privado por defecto",
+        body: "El proveedor recibe tus mensajes y la estructura de la base: nombres, tipos y comentarios. El modo análisis, conexión por conexión, deja que el modelo pida filas. Ves exactamente cuáles antes de enviarlas.",
+      },
+      {
+        title: "Tu clave, tu proveedor",
+        body: "Trae una clave de API de OpenAI, Groq, Anthropic o Gemini. Queda en el llavero del sistema, y cada respuesta muestra los tokens que usó.",
+      },
+    ],
   },
   timeline: {
     title: "Cada función, tal como se ve en la app",
@@ -151,6 +231,11 @@ export const landing: Messages["landing"] = {
         facts: ["8 tipos detectados", "También comandos de Redis"],
       },
       {
+        title: "Aprueba lo que propone la IA",
+        body: "Pide un cambio con tus palabras y lee la sentencia antes de que pase nada. dbee puede contar las filas que afectaría y solo tu clic lo aplica. En una conexión de solo lectura no se puede aplicar.",
+        facts: ["Nunca se ejecuta solo", "Recuento previo de filas", "Tu propia clave de API"],
+      },
+      {
         title: "Redis, por tipo",
         body: "Recorre las claves con SCAN, nunca con KEYS. Lee y edita strings, hashes, lists, sets, sorted sets y streams, fija un TTL o usa la consola.",
         facts: ["Búsqueda por patrón", "TTL", "Consola de comandos"],
@@ -161,11 +246,6 @@ export const landing: Messages["landing"] = {
         facts: ["⌘K", "⌘⇧H", "⌘."],
       },
     ],
-  },
-  diagram: {
-    title: "Todo el esquema de un vistazo",
-    lead: "Abre el diagrama entidad-relación de cualquier esquema en su propia pestaña. Las tablas se ordenan por sus claves foráneas, se quedan donde las arrastras y se exportan a SVG o PNG.",
-    label: "El diagrama entidad-relación de un esquema en dbee",
   },
   download: {
     title: "Apúntalo a una base de datos que ya usas, o crea una.",

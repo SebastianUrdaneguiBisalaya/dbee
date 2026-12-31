@@ -1,10 +1,11 @@
+import { Ask } from "@/features/ask/ask";
 import { Download } from "@/features/download/download";
 import { SiteHeader } from "@/features/header/site-header";
 import { Hero } from "@/features/hero/hero";
 import { loadSearchParams } from "@/features/i18n/search-params";
 import { Support } from "@/features/support/support";
 import { Timeline } from "@/features/timeline/timeline";
-import { DiagramWindow, Window } from "@/features/window/window";
+import { Showcase } from "@/features/window/showcase";
 import type { Metadata } from "next";
 
 import { getMessages } from "@dbee/i18n";
@@ -27,8 +28,9 @@ export default async function Page({ searchParams }: Props) {
       <SiteHeader nav={t.nav} />
       <main id="top">
         <Hero hero={t.hero} />
-        <Window window={t.window} locale={lang} />
+        <Showcase locale={lang} />
         <Support support={t.support} />
+        <Ask ask={t.ask} />
         <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-6 pt-32">
           <div className="mb-20 max-w-2xl">
             <h2 className="font-heading text-4xl font-bold tracking-tight">{t.timeline.title}</h2>
@@ -36,7 +38,6 @@ export default async function Page({ searchParams }: Props) {
           </div>
           <Timeline items={t.timeline.items} locale={lang} />
         </section>
-        <DiagramWindow diagram={t.diagram} locale={lang} />
         <Download download={t.download} footer={t.footer} />
       </main>
     </>
