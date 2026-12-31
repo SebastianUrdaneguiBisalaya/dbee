@@ -3,8 +3,10 @@
 use std::time::{Duration, Instant};
 
 use dbee_ai::{AiModel, ChatEnd, ChatEvent, Client, MAX_MESSAGES, Question};
-use dbee_core::{AiProvider, Error, ExecutionContext, PageRequest, Result, ResultView, TableRef};
-use dbee_storage::{AiChoice, Conversation, NewQuestion, SecretString, Store};
+use dbee_core::{
+    AiProvider, ChangeState, Error, ExecutionContext, PageRequest, Result, ResultView, TableRef,
+};
+use dbee_storage::{AiChoice, Change, Conversation, NewQuestion, SecretString, Store};
 use serde::Serialize;
 use tauri::{State, ipc::Channel};
 use ts_rs::TS;
@@ -149,6 +151,10 @@ pub(crate) enum AiEvent {
         query: usize,
         view: ResultView,
     },
+    /// The model proposed a change, which waits for the user.
+    Change {
+        change: Change,
+    },
     /// A query failed, and the model can try another one.
     Failed {
         query: usize,
@@ -161,7 +167,8 @@ pub(crate) enum AiEvent {
 
 /// Answers `text` about the database of `session` with the chosen model, and
 /// saves both. Without `conversation` it starts one, and without `text` it
-/// answers the last message again. It can only read, in a session of its own.
+/// answers the last message again. It can only read, in a session of its own:
+/// the changes it proposes wait for `apply_change`.
 #[tauri::command]
 pub(crate) async fn ask_ai(
     state: State<'_, AppState>,
@@ -212,6 +219,7 @@ pub(crate) async fn ask_ai(
         model: &choice.model,
         key: &key,
         driver: sql,
+        writable: !session.settings.read_only,
         descriptions: &descriptions,
         messages: &messages,
         query_timeout: session.settings.query_context().timeout,
@@ -231,6 +239,14 @@ pub(crate) async fn ask_ai(
             ChatEvent::Result { query, page } => events(page, milliseconds(started.elapsed()))
                 .try_for_each(|result| send(AiEvent::Result { query, result })),
             ChatEvent::View { query, view } => send(AiEvent::View { query, view }),
+            ChatEvent::Change { number, proposal } => send(AiEvent::Change {
+                change: Change {
+                    number,
+                    proposal,
+                    state: ChangeState::Pending,
+                    rows: None,
+                },
+            }),
             ChatEvent::Failed { query, error } => send(AiEvent::Failed { query, error }),
         }
     };

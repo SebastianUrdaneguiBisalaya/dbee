@@ -3,13 +3,13 @@
 //! This is not a parser: it only skips what cannot hold a keyword. It asks for
 //! confirmation; read-only access is enforced by each database.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::SqlDialect;
 
 /// Why a statement should be confirmed before it runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum Destructive {
     /// Removes rows.
@@ -116,7 +116,7 @@ fn counts_changes(tokens: &[Token]) -> bool {
     counts
 }
 
-fn classify(dialect: SqlDialect, tokens: &[Token]) -> Option<Destructive> {
+pub(crate) fn classify(dialect: SqlDialect, tokens: &[Token]) -> Option<Destructive> {
     let start = tokens.iter().position(|token| *token != Token::Open)?;
     let tokens = &tokens[start..];
     let has = |wanted: &str| tokens.iter().any(|token| is(token, wanted));
@@ -175,7 +175,7 @@ fn change(dialect: SqlDialect, tokens: &[Token]) -> Option<Destructive> {
 }
 
 // Whether a `WHERE` belongs to this statement and not to a subquery.
-fn filtered(tokens: &[Token]) -> bool {
+pub(crate) fn filtered(tokens: &[Token]) -> bool {
     let mut depth = 0_usize;
     for token in tokens {
         match token {
@@ -191,7 +191,7 @@ fn filtered(tokens: &[Token]) -> bool {
     false
 }
 
-fn is(token: &Token, wanted: &str) -> bool {
+pub(crate) fn is(token: &Token, wanted: &str) -> bool {
     matches!(token, Token::Word(word) if word == wanted)
 }
 

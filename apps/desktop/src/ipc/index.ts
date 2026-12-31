@@ -5,6 +5,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
 import type {
+  Applied,
+  Approval,
   AiChoice,
   AiEvent,
   AiModel,
@@ -446,6 +448,17 @@ export const renameConversation = (conversation: number, title: string) =>
 /** Changes the look of a chart, which is the part `part` of an answer. */
 export const setChartTheme = (answer: number, part: number, theme: ChartTheme) =>
   invoke<void>("set_chart_theme", { answer, part, theme });
+
+/** Asks how many rows a change would affect: it runs and is undone. Null if that is not known. */
+export const countChange = (args: Call & { approval: Approval }) =>
+  invoke<number | null>("count_change", args);
+
+/** Applies a change that the user approved, if it still affects `expectedRows`. */
+export const applyChange = (args: Call & { approval: Approval; expectedRows: number | null }) =>
+  invoke<Applied>("apply_change", args);
+
+export const rejectChange = (session: string, approval: Approval) =>
+  invoke<void>("reject_change", { session, approval });
 
 export const deleteConversation = (conversation: number) =>
   invoke<void>("delete_conversation", { conversation });

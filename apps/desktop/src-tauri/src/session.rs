@@ -104,14 +104,33 @@ impl Session {
             }
             ReaderState::Idle => {}
         }
+        let database = Arc::new(self.open_another(state, true, context).await?);
+        *reader = ReaderState::Open(database.clone());
+        Ok(database)
+    }
+
+    /// Opens another session of the same connection, which the caller closes.
+    pub(crate) async fn open_another(
+        &self,
+        state: &AppState,
+        read_only: bool,
+        context: &ExecutionContext,
+    ) -> Result<Database> {
         let connection = self.connection.clone();
         let credentials = state.credentials();
         let secrets = blocking(move || saved_secrets(credentials, &connection)).await?;
         // The user approved the SSH host when the session was opened.
-        let opened = connect(state, &self.settings, None, true, secrets, None, context).await?;
-        let database = Arc::new(opened);
-        *reader = ReaderState::Open(database.clone());
-        Ok(database)
+        let read_only = read_only || self.settings.read_only;
+        connect(
+            state,
+            &self.settings,
+            None,
+            read_only,
+            secrets,
+            None,
+            context,
+        )
+        .await
     }
 
     async fn forget_reader(&self, broken: &Arc<Database>) {

@@ -80,6 +80,9 @@ const COMMANDS: &[&str] = &[
     "list_messages",
     "rename_conversation",
     "set_chart_theme",
+    "count_change",
+    "apply_change",
+    "reject_change",
     "delete_conversation",
     "clear_conversations",
 ];

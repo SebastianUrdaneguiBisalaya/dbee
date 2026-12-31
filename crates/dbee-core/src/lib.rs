@@ -27,10 +27,12 @@ mod import;
 mod metadata;
 mod page;
 mod parameters;
+mod proposal;
 mod read;
 mod result;
 mod schema;
 mod script;
+mod secrets;
 mod sql;
 mod statement;
 mod transport;
@@ -50,6 +52,7 @@ pub use export::{ExportFile, ExportFormat, ExportSource};
 pub use import::{CsvImport, ImportRows, read_csv_sample};
 pub use metadata::{Metadata, MetadataCache, MetadataColumn, MetadataFunction, MetadataTable};
 pub use page::PageRequest;
+pub use proposal::{ChangeState, ChangeWarning, NotProposable, Proposal};
 pub use read::{export_read, run_read};
 pub use result::{Column, ResultPage};
 pub use schema::{
@@ -57,6 +60,7 @@ pub use schema::{
     TableSummary,
 };
 pub use script::{ScriptOutcome, ScriptStatement, StatementRun, run_script};
+pub use secrets::carries_credentials;
 pub use sql::SqlDialect;
 pub use statement::{Destructive, DestructiveStatement};
 pub use tokio_util::sync::CancellationToken;

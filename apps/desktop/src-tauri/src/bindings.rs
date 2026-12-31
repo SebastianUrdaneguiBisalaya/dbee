@@ -3,12 +3,12 @@
 
 use dbee_ai::{AiModel, ChatEnd};
 use dbee_core::{
-    AiProvider, ChangeSet, ChartKind, ChartTheme, Column, ColumnInfo, Condition, ConnectionParams,
-    CsvImport, DescriptionChange, Destructive, DestructiveStatement, Error, ExportFormat,
-    ExportSource, Field, Filter, ForeignKey, IndexInfo, MatchMode, Metadata, MetadataColumn,
-    MetadataFunction, MetadataTable, PageRequest, PlannedStatement, ReferencingKey, ResultView,
-    RowChange, Sort, SshParams, TableKind, TableQuery, TableRef, TableStructure, TableSummary,
-    TlsMode, TransactionState, Value, ViewColumn,
+    AiProvider, ChangeSet, ChangeState, ChangeWarning, ChartKind, ChartTheme, Column, ColumnInfo,
+    Condition, ConnectionParams, CsvImport, DescriptionChange, Destructive, DestructiveStatement,
+    Error, ExportFormat, ExportSource, Field, Filter, ForeignKey, IndexInfo, MatchMode, Metadata,
+    MetadataColumn, MetadataFunction, MetadataTable, PageRequest, PlannedStatement, Proposal,
+    ReferencingKey, ResultView, RowChange, Sort, SshParams, TableKind, TableQuery, TableRef,
+    TableStructure, TableSummary, TlsMode, TransactionState, Value, ViewColumn,
 };
 use dbee_core::{DiagramColumn, DiagramRelation, DiagramTable, SchemaDiagram};
 use dbee_docker::{Detection, Engine};
@@ -17,13 +17,15 @@ use dbee_redis::{
     StreamEntry, Ttl, ValueEdit, ValuePage,
 };
 use dbee_storage::{
-    AiChoice, AnswerEnd, AnswerPart, Connection, ConnectionDraft, ConnectionId, Conversation,
-    Environment, EnvironmentColor, HistoryEntry, Message, MessageContent, NodePosition, SavedQuery,
+    AiChoice, AnswerEnd, AnswerPart, Change, Connection, ConnectionDraft, ConnectionId,
+    Conversation, Environment, EnvironmentColor, HistoryEntry, Message, MessageContent,
+    NodePosition, SavedQuery,
 };
 use ts_rs::{Config, TS};
 
 use crate::{
     ai::{AiEvent, AiSettings},
+    changes::{Applied, Approval},
     commands::{SavedSecrets, SecretInput},
     docker::{CreationStage, ImageStatus, PasswordInput},
     local::{ContainerStatus, DockerEntry, FileEntry, LocalDatabases},
@@ -125,6 +127,12 @@ fn generate() -> String {
         ChartKind::decl(&config),
         ChartTheme::decl(&config),
         ResultView::decl(&config),
+        ChangeState::decl(&config),
+        ChangeWarning::decl(&config),
+        Proposal::decl(&config),
+        Change::decl(&config),
+        Approval::decl(&config),
+        Applied::decl(&config),
         AnswerPart::decl(&config),
         AnswerEnd::decl(&config),
         MessageContent::decl(&config),

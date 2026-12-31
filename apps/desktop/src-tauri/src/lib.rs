@@ -20,6 +20,7 @@ mod updater;
 
 #[cfg(test)]
 mod bindings;
+mod changes;
 #[cfg(test)]
 mod permissions;
 
@@ -120,6 +121,9 @@ pub fn run() -> tauri::Result<()> {
             conversations::list_messages,
             conversations::rename_conversation,
             conversations::set_chart_theme,
+            changes::count_change,
+            changes::apply_change,
+            changes::reject_change,
             conversations::delete_conversation,
             conversations::clear_conversations,
             updater::check_update,

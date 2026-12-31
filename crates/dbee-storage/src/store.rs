@@ -84,6 +84,17 @@ CREATE TABLE messages (
     created_at      INTEGER NOT NULL
 );
 CREATE INDEX messages_by_conversation ON messages (conversation_id, id);",
+    "CREATE TABLE changes (
+    message_id INTEGER NOT NULL,
+    number     INTEGER NOT NULL,
+    statement  TEXT NOT NULL,
+    state      TEXT NOT NULL,
+    affected   INTEGER,
+    PRIMARY KEY (message_id, number)
+);
+CREATE TRIGGER changes_end_with_their_message AFTER DELETE ON messages BEGIN
+    DELETE FROM changes WHERE message_id = OLD.id;
+END;",
 ];
 
 /// Handle to the local data of dbee.

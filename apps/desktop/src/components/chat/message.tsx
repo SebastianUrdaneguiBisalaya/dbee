@@ -1,6 +1,7 @@
 import { RotateCcw } from "lucide-react";
 import { memo } from "react";
 
+import { ChangeCard } from "#components/chat/change";
 import { CopyButton } from "#components/chat/copy";
 import { Markdown } from "#components/chat/markdown";
 import { Query } from "#components/chat/query";
@@ -11,10 +12,14 @@ import type { Dialect } from "../../ipc";
 import { useChat, type Answer, type ChatMessage } from "../../stores/chat";
 import { useMessages } from "../../stores/locale";
 
-// As Markdown, with its queries where they were.
+// As Markdown, with its statements where they were.
 const plain = ({ parts }: Answer) =>
   parts
-    .map((part) => (part.type === "text" ? part.text.trim() : `\`\`\`sql\n${part.sql}\n\`\`\``))
+    .map((part) => {
+      if (part.type === "text") return part.text.trim();
+      const sql = part.type === "query" ? part.sql : part.change.proposal.sql;
+      return `\`\`\`sql\n${sql}\n\`\`\``;
+    })
     .join("\n\n");
 
 function AnswerView({
@@ -48,6 +53,17 @@ function AnswerView({
             thread={thread}
             block={`${key}:${index}`}
             writing={writing && index === parts.length - 1}
+          />
+        ) : part.type === "change" ? (
+          <ChangeCard
+            // oxlint-disable-next-line react/no-array-index-key
+            key={index}
+            thread={thread}
+            message={key}
+            index={index}
+            part={part}
+            saved={saved !== null}
+            dialect={dialect}
           />
         ) : (
           <Query

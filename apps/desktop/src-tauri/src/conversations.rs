@@ -4,9 +4,9 @@
 use std::sync::{Arc, mpsc};
 
 use dbee_ai::{ChatEnd, ChatEvent, ChatMessage};
-use dbee_core::{ChartTheme, Error, PageRequest, Result};
+use dbee_core::{ChangeState, ChartTheme, Error, PageRequest, Result};
 use dbee_storage::{
-    AnswerEnd, AnswerPart, ConnectionId, Conversation, Message, MessageContent, Store,
+    AnswerEnd, AnswerPart, Change, ConnectionId, Conversation, Message, MessageContent, Store,
 };
 use tauri::{State, async_runtime::JoinHandle};
 
@@ -98,7 +98,7 @@ pub(crate) fn told(
         .map(|message| match message.content {
             MessageContent::User { text } => ChatMessage::User { text },
             MessageContent::Assistant { parts, .. } => {
-                let (mut texts, mut queries) = (Vec::new(), Vec::new());
+                let (mut texts, mut queries, mut changes) = (Vec::new(), Vec::new(), Vec::new());
                 for part in parts {
                     match part {
                         AnswerPart::Text { text } => texts.push(text),
@@ -106,11 +106,15 @@ pub(crate) fn told(
                             sql, worked: true, ..
                         } => queries.push(sql),
                         AnswerPart::Query { worked: false, .. } => {}
+                        AnswerPart::Change { change } => {
+                            changes.push((change.proposal.sql, change.state));
+                        }
                     }
                 }
                 ChatMessage::Assistant {
                     text: texts.join("\n\n"),
                     queries,
+                    changes,
                 }
             }
         })
@@ -193,6 +197,14 @@ impl Recorder {
                     *view = Some(chosen.clone());
                 }
             }
+            ChatEvent::Change { number, proposal } => self.parts.push(AnswerPart::Change {
+                change: Change {
+                    number: *number,
+                    proposal: proposal.clone(),
+                    state: ChangeState::Pending,
+                    rows: None,
+                },
+            }),
             ChatEvent::Failed { .. } => {}
         }
         // It only fails if the writer ended, and then the last save tells why.
@@ -327,6 +339,7 @@ mod tests {
                 ChatMessage::Assistant {
                     text: "Let me look.\n\nThey are".into(),
                     queries: vec!["SELECT name".into()],
+                    changes: Vec::new(),
                 },
                 user("And then?"),
             ]

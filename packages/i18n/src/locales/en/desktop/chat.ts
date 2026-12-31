@@ -95,6 +95,29 @@ export const chat = {
   allRows: "All the rows",
   imageSaved: "Image saved",
   imageFailed: "Could not make the image",
+  change: {
+    title: "Proposed change",
+    running: "Working…",
+    states: {
+      pending: "Proposed change: nothing has run",
+      started: "It is not known whether it was applied",
+      applied: "Change applied",
+      rejected: "Change rejected",
+      failed: "The change failed: nothing was applied",
+    },
+    warnings: {
+      allRows: "It affects every row of a table, because it has no WHERE.",
+      structure: "It changes the structure of the database.",
+    },
+    parameters: "Fill in the values. They are not sent to the AI provider.",
+    countHint: "To count the rows, dbee runs the change and undoes it.",
+    count: "Count the rows",
+    apply: "Apply",
+    reject: "Reject",
+    locked: "This connection is read-only, so it takes no changes.",
+    unknownHint:
+      "It started, but its result did not arrive. Check your data: it cannot be run again from here.",
+  },
   ends: {
     length: "The answer was cut because it was too long.",
     refused: "The model refused to answer.",

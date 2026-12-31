@@ -4,9 +4,9 @@
 //! a database is written here, and nothing here writes a row.
 
 use dbee_core::{
-    ChartKind, ChartTheme, Column, ColumnInfo, Description, DescriptionChange, Error,
-    ExecutionContext, PageRequest, Result, ResultPage, ResultView, SqlDialect, SqlDriver,
-    TableKind, TableRef, TableStructure, TableSummary, ViewColumn, run_read,
+    ChangeState, ChartKind, ChartTheme, Column, ColumnInfo, Description, DescriptionChange, Error,
+    ExecutionContext, NotProposable, PageRequest, Result, ResultPage, ResultView, SqlDialect,
+    SqlDriver, TableKind, TableRef, TableStructure, TableSummary, ViewColumn, run_read,
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::wire::{Call, Outcome};
 
 pub(crate) const RUN_QUERY: &str = "run_query";
+pub(crate) const PROPOSE_CHANGE: &str = "propose_change";
 
 // Enough to choose from. The model can search among the rest.
 const MAX_LISTED: usize = 500;
@@ -47,7 +48,7 @@ pub(crate) struct Tool {
     pub(crate) parameters: Value,
 }
 
-pub(crate) fn all() -> [Tool; 5] {
+pub(crate) fn all() -> [Tool; 6] {
     let object = |properties: Value, required: &[&str]| {
         json!({
             "type": "object",
@@ -129,6 +130,17 @@ pub(crate) fn all() -> [Tool; 5] {
             ),
         },
         Tool {
+            name: PROPOSE_CHANGE,
+            description: "Proposes one SQL statement that changes data or the structure of the \
+                          database. It never runs it: the user sees it and decides later whether \
+                          to apply it. Write each value that the user did not give as a named \
+                          parameter without quotes, such as :email, which the user fills.",
+            parameters: object(
+                json!({ "sql": { "type": "string", "description": "A single SQL statement" } }),
+                &["sql"],
+            ),
+        },
+        Tool {
             name: "show_table",
             description: "Shows a result to the user as a table with a title, only some columns \
                           and readable headers.",
@@ -203,7 +215,7 @@ struct DescribeTables {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RunQuery {
+struct Statement {
     sql: String,
 }
 
@@ -232,6 +244,7 @@ pub(crate) enum Action {
     List { search: Option<String> },
     Describe { tables: Vec<TableRef> },
     Query { sql: String },
+    Propose { sql: String },
     Show { result: usize, view: ResultView },
 }
 
@@ -247,13 +260,8 @@ impl Action {
                 }
                 Ok(Self::Describe { tables })
             }
-            RUN_QUERY => {
-                let RunQuery { sql } = read(call)?;
-                if sql.trim().is_empty() {
-                    return Err("The statement is empty.".into());
-                }
-                Ok(Self::Query { sql })
-            }
+            RUN_QUERY => statement(call).map(|sql| Self::Query { sql }),
+            PROPOSE_CHANGE => statement(call).map(|sql| Self::Propose { sql }),
             "show_table" => read(call).map(
                 |ShowTable {
                      result,
@@ -292,6 +300,14 @@ impl Action {
 fn read<T: DeserializeOwned>(call: &Call) -> std::result::Result<T, String> {
     // The model wrote them, so the reason holds nothing it does not know.
     serde_json::from_str(&call.arguments).map_err(|error| format!("Invalid arguments: {error}."))
+}
+
+fn statement(call: &Call) -> std::result::Result<String, String> {
+    let Statement { sql } = read(call)?;
+    if sql.trim().is_empty() {
+        return Err("The statement is empty.".into());
+    }
+    Ok(sql)
 }
 
 /// What the model is told about a call.
@@ -549,8 +565,8 @@ pub(crate) fn query_failure(dialect: SqlDialect, sql: &str, error: &Error) -> Op
     let told = match error {
         Error::Query { message, code } => return Some(explain(dialect, sql, message, code)),
         Error::ReadOnly => {
-            "Nothing ran: only statements that read can run. Show the statement to the user \
-             instead."
+            "Nothing ran: only statements that read can run. Use propose_change if the user asked \
+             for a change."
         }
         Error::MultipleStatements => "Nothing ran: send one statement at a time.",
         Error::Timeout => "The query took too long and was stopped.",
@@ -559,6 +575,38 @@ pub(crate) fn query_failure(dialect: SqlDialect, sql: &str, error: &Error) -> Op
         _ => return None,
     };
     Some(told.into())
+}
+
+/// What the model learns of a proposal: where it stands, and nothing about the
+/// rows or why it failed.
+pub(crate) fn proposed(state: ChangeState) -> Value {
+    let status = match state {
+        ChangeState::Pending => "waiting for the user",
+        ChangeState::Started => "unknown",
+        ChangeState::Applied => "applied",
+        ChangeState::Rejected => "rejected by the user",
+        ChangeState::Failed => "failed",
+    };
+    json!({ "status": status })
+}
+
+pub(crate) const READ_ONLY: &str = "Nothing was proposed: the user opened this connection as \
+     read-only, so it takes no changes. Tell the user.";
+
+pub(crate) fn not_proposable(reason: NotProposable) -> &'static str {
+    match reason {
+        NotProposable::NotOne => "Nothing was proposed: send exactly one statement in each call.",
+        NotProposable::Reads => "Nothing was proposed: it only reads. Use run_query.",
+        NotProposable::Kind => {
+            "Nothing was proposed: only statements that insert, update or delete rows, or create, \
+             alter or drop objects can be. Show any other to the user in your answer."
+        }
+        NotProposable::Credentials => {
+            "Nothing was proposed: it seems to carry a credential. Write every text value as a \
+             named parameter, such as :password, and names without quotes if possible."
+        }
+        NotProposable::Disguised => "Nothing was proposed: it has invisible characters.",
+    }
 }
 
 // The message of a database can quote a value, as in "invalid input syntax for
