@@ -105,8 +105,10 @@ export function Grid({
         style={{ width: horizontal.getTotalSize(), height: vertical.getTotalSize() + ROW_HEIGHT }}
       >
         <thead className="contents">
+          {/* The strip above covers the rows when the scroller starts at a fraction of a
+              pixel, where rounding leaves a gap over the header. */}
           <tr
-            className="sticky top-0 z-10 block w-full border-b bg-muted"
+            className="sticky top-0 z-10 block w-full border-b bg-muted before:absolute before:inset-x-0 before:-top-0.5 before:h-1 before:bg-muted"
             style={{ height: ROW_HEIGHT }}
           >
             <th
