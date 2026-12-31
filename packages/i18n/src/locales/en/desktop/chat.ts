@@ -88,6 +88,13 @@ export const chat = {
     failed: "Shown as a table: the chart could not be drawn.",
   },
   firstRows: (count: string) => `First ${count} rows`,
+  firstColumns: (count: string) => `First ${count} columns`,
+  copyImage: "Copy as an image",
+  saveAs: (format: string) => `Save as ${format}`,
+  imageOf: (what: string) => `The image has: ${what}`,
+  allRows: "All the rows",
+  imageSaved: "Image saved",
+  imageFailed: "Could not make the image",
   ends: {
     length: "The answer was cut because it was too long.",
     refused: "The model refused to answer.",

@@ -4,8 +4,11 @@
 //! Two checks have to agree: the text must be known to only read, and the
 //! session must be one in which the database itself rejects writes.
 
+use std::path::Path;
+
 use crate::{
-    Error, ExecutionContext, PageRequest, Result, ResultPage, SqlDialect, SqlDriver,
+    Error, ExecutionContext, ExportFormat, ExportSource, PageRequest, Result, ResultPage,
+    SqlDialect, SqlDriver,
     statement::{Token, tokens},
 };
 
@@ -106,6 +109,29 @@ pub async fn run_read(
     page: PageRequest,
     context: &ExecutionContext,
 ) -> Result<ResultPage> {
+    check(driver, sql)?;
+    driver.execute(sql, &[], page, context).await
+}
+
+/// Writes every row of `sql` to the file at `path` as [`run_read`] would read
+/// them, and returns how many.
+///
+/// # Errors
+///
+/// Those of [`run_read`], before anything runs, and of [`SqlDriver::export`].
+pub async fn export_read(
+    driver: &dyn SqlDriver,
+    sql: &str,
+    format: ExportFormat,
+    path: &Path,
+    context: &ExecutionContext,
+) -> Result<u64> {
+    check(driver, sql)?;
+    let source = ExportSource::Query { sql: sql.into() };
+    driver.export(&source, format, path, context).await
+}
+
+fn check(driver: &dyn SqlDriver, sql: &str) -> Result<()> {
     if !driver.read_only() {
         return Err(Error::InvalidInput {
             message: "the session is not read-only".into(),
@@ -118,7 +144,7 @@ pub async fn run_read(
     if !dialect.only_reads(sql) {
         return Err(Error::ReadOnly);
     }
-    driver.execute(sql, &[], page, context).await
+    Ok(())
 }
 
 #[cfg(test)]

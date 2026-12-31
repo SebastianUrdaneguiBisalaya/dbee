@@ -4,6 +4,7 @@
 import { graphlib, layout } from "@dagrejs/dagre";
 
 import type { DiagramRelation, DiagramTable, SchemaDiagram } from "../ipc";
+import { canvasFor, encodePng, escapeXml } from "./image";
 
 export type Point = { x: number; y: number };
 /** Top left corner of each table, by name. */
@@ -330,13 +331,6 @@ export const toScene = (diagram: SchemaDiagram, positions: Positions, dark: bool
   };
 };
 
-const escape = (text: string) =>
-  text.replace(
-    /[&<>"']/g,
-    (char) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char,
-  );
-
 /** The scene as a standalone SVG document. */
 export const sceneToSvg = ({ width, height, shapes }: Scene) => {
   const body = shapes.map((shape) => {
@@ -346,29 +340,15 @@ export const sceneToSvg = ({ width, height, shapes }: Scene) => {
       case "circle":
         return `<circle cx="${shape.x}" cy="${shape.y}" r="${shape.r}" fill="${shape.fill}"/>`;
       case "text":
-        return `<text x="${shape.x}" y="${shape.y}" font-size="${shape.size}"${shape.bold ? ' font-weight="600"' : ""}${shape.end ? ' text-anchor="end"' : ""} fill="${shape.fill}">${escape(shape.text)}</text>`;
+        return `<text x="${shape.x}" y="${shape.y}" font-size="${shape.size}"${shape.bold ? ' font-weight="600"' : ""}${shape.end ? ' text-anchor="end"' : ""} fill="${shape.fill}">${escapeXml(shape.text)}</text>`;
     }
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="${FONT}">${body.join("")}</svg>`;
 };
 
-// Large diagrams are scaled down so the canvas stays within what browsers draw.
-const MAX_CANVAS_SIDE = 16_384;
-const MAX_CANVAS_AREA = 120_000_000;
-
 /** Draws the scene on a canvas, at up to twice its size for sharp text. */
 export const sceneToPng = async ({ width, height, shapes }: Scene) => {
-  const scale = Math.min(
-    2,
-    MAX_CANVAS_SIDE / width,
-    MAX_CANVAS_SIDE / height,
-    Math.sqrt(MAX_CANVAS_AREA / (width * height)),
-  );
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.floor(width * scale));
-  canvas.height = Math.max(1, Math.floor(height * scale));
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("the image could not be drawn");
+  const { canvas, context, scale } = canvasFor(width, height);
   context.scale(scale, scale);
   for (const shape of shapes) {
     if (shape.kind === "path") {
@@ -395,7 +375,5 @@ export const sceneToPng = async ({ width, height, shapes }: Scene) => {
       context.fillText(shape.text, shape.x, shape.y);
     }
   }
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-  if (!blob) throw new Error("the image could not be encoded");
-  return new Uint8Array(await blob.arrayBuffer());
+  return new Uint8Array(await (await encodePng(canvas)).arrayBuffer());
 };

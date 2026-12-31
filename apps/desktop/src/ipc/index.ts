@@ -196,6 +196,10 @@ export const exportRows = (
   args: Call & { source: ExportSource; format: ExportFormat; path: string },
 ) => invoke<number>("export_rows", args);
 
+/** Exports a query that the user did not write, which only runs if it just reads. */
+export const exportQuery = (args: Call & { sql: string; format: ExportFormat; path: string }) =>
+  invoke<number>("export_query", args);
+
 export const importCsv = (args: Call & { import: CsvImport; path: string }) =>
   invoke<number>("import_csv", args);
 
@@ -252,9 +256,9 @@ export const diagramPositions = (id: ConnectionId, schema: string) =>
 export const saveDiagramPositions = (id: ConnectionId, schema: string, positions: NodePosition[]) =>
   invoke<void>("save_diagram_positions", { id, schema, positions });
 
-/** Asks where to save an image of a diagram. False if dismissed. */
-export const saveDiagramImage = (format: "svg" | "png", bytes: Uint8Array) =>
-  invoke<boolean>("save_diagram_image", bytes, { headers: { "x-format": format } });
+/** Asks where to save an image. `name` has only plain letters, digits and hyphens. False if dismissed. */
+export const saveImage = (name: string, format: "svg" | "png", bytes: Uint8Array) =>
+  invoke<boolean>("save_image", bytes, { headers: { "x-format": format, "x-name": name } });
 
 /** Columns that identify a row, or null if rows can only be inserted. */
 export const rowKey = (args: Call & { table: TableRef }) =>

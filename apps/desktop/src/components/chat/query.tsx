@@ -36,6 +36,7 @@ export const Query = memo(function Query({
 }) {
   const runAgain = useChat((state) => state.runAgain);
   const showAsTable = useChat((state) => state.showAsTable);
+  const exportRows = useChat((state) => state.exportRows);
   const setTheme = useChat((state) => state.setTheme);
   const { sql, status, error, page, running, view, asTable } = part;
   const t = useMessages();
@@ -88,6 +89,9 @@ export const Query = memo(function Query({
             view={view}
             asTable={asTable}
             onChange={(next) => showAsTable(thread, message, index, next)}
+            onExport={
+              saved && !running ? (format) => void exportRows(thread, message, index, format) : null
+            }
             onTheme={saved ? (theme) => void setTheme(thread, message, index, theme) : null}
           />
           <p className="border-t bg-muted/40 px-3 py-1 text-xs text-muted-foreground tabular-nums">

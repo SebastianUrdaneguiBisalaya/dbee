@@ -28,12 +28,7 @@ import {
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@dbee/ui/components/empty";
 import { toast } from "@dbee/ui/components/sonner";
 
-import {
-  cancelOperation,
-  saveDiagramImage,
-  type DiagramTable,
-  type SchemaDiagram,
-} from "../../ipc";
+import { cancelOperation, saveImage, type DiagramTable, type SchemaDiagram } from "../../ipc";
 import { useConnections } from "../../stores/connections";
 import {
   diagramKey,
@@ -251,7 +246,7 @@ export function DiagramView({ tab }: { tab: Tab }) {
       );
       const bytes =
         format === "svg" ? new TextEncoder().encode(sceneToSvg(scene)) : await sceneToPng(scene);
-      if (await saveDiagramImage(format, bytes)) toast.success(t.exported);
+      if (await saveImage("diagram", format, bytes)) toast.success(t.exported);
     } catch (error) {
       toast.error(t.exportFailed, { description: errorMessage(error) });
     } finally {
