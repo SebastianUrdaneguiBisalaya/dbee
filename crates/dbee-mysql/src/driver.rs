@@ -542,6 +542,10 @@ impl SqlDriver for MysqlDriver {
         SqlDialect::Mysql
     }
 
+    fn read_only(&self) -> bool {
+        self.connector.read_only
+    }
+
     async fn query_table(
         &self,
         query: &TableQuery,

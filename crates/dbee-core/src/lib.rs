@@ -24,6 +24,7 @@ mod import;
 mod metadata;
 mod page;
 mod parameters;
+mod read;
 mod result;
 mod schema;
 mod script;
@@ -43,6 +44,7 @@ pub use export::{ExportFile, ExportFormat, ExportSource};
 pub use import::{CsvImport, ImportRows, read_csv_sample};
 pub use metadata::{Metadata, MetadataCache, MetadataColumn, MetadataFunction, MetadataTable};
 pub use page::PageRequest;
+pub use read::run_read;
 pub use result::{Column, ResultPage};
 pub use schema::{
     ColumnInfo, ForeignKey, IndexInfo, ReferencingKey, TableKind, TableRef, TableStructure,

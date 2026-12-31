@@ -196,7 +196,7 @@ fn is(token: &Token, wanted: &str) -> bool {
 }
 
 // The tokens of the first statement, without its symbols.
-fn tokens(dialect: SqlDialect, sql: &str) -> Vec<Token> {
+pub(crate) fn tokens(dialect: SqlDialect, sql: &str) -> Vec<Token> {
     let mut found = Vec::new();
     for (_, token) in Scanner::new(dialect, sql) {
         match token {
