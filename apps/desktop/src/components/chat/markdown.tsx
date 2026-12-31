@@ -3,6 +3,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { CopyButton } from "#components/chat/copy";
+import { InsertButton } from "#components/chat/insert";
 import { OpenButton } from "#components/chat/open";
 import { SqlCode } from "#components/chat/sql";
 import {
@@ -54,14 +55,18 @@ function CodeBlock({
           <pre className="font-mono text-xs leading-relaxed">{text}</pre>
         )}
       </div>
-      {isSql && source && (
-        <OpenButton
-          thread={source.thread}
-          block={`${source.block}:${start}`}
-          sql={text}
-          disabled={source.writing}
-        />
-      )}
+      {isSql &&
+        source &&
+        [InsertButton, OpenButton].map((Action, index) => (
+          <Action
+            // oxlint-disable-next-line react/no-array-index-key
+            key={index}
+            thread={source.thread}
+            block={`${source.block}:${start}`}
+            sql={text}
+            disabled={source.writing}
+          />
+        ))}
       <CopyButton text={text} label={t.copyCode} />
     </div>
   );

@@ -11,6 +11,7 @@ import { Button } from "@dbee/ui/components/button";
 import { Input } from "@dbee/ui/components/input";
 import { Label } from "@dbee/ui/components/label";
 import { Switch } from "@dbee/ui/components/switch";
+import { cn } from "@dbee/ui/lib/utils";
 
 import { cancelOperation, type ConnectionId } from "../../ipc";
 import { useConnections } from "../../stores/connections";
@@ -106,7 +107,7 @@ function Browser({
 }
 
 /** Objects of the connected database, or its keys for Redis. */
-export function Sidebar() {
+export function Sidebar({ className }: { className?: string }) {
   const connection = useConnections((state) =>
     state.connections.find(({ id }) => id === state.selected),
   );
@@ -115,7 +116,10 @@ export function Sidebar() {
   const t = useMessages().schema.sidebar;
 
   return (
-    <aside aria-label={t.title} className="flex w-64 shrink-0 flex-col border-r bg-sidebar">
+    <aside
+      aria-label={t.title}
+      className={cn("flex w-64 shrink-0 flex-col border-r bg-sidebar", className)}
+    >
       {connection?.params.kind === "redis" && link?.status === "connected" && (
         <RedisKeys
           key={link.session}

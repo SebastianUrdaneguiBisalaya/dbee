@@ -4,6 +4,7 @@ import {
   DatabaseZap,
   History,
   MessagesSquare,
+  MessageSquareText,
   Keyboard,
   Network,
   Plus,
@@ -15,7 +16,7 @@ import {
 import { useEffect, useState } from "react";
 
 import { DatabaseIcon, databaseNames } from "#components/connections/database-icon";
-import { newQuery, openDiagram, sqlConnection } from "#lib/actions";
+import { newQuery, openDiagram, sqlConnection, switchAssistant } from "#lib/actions";
 import {
   Command,
   CommandDialog,
@@ -129,6 +130,12 @@ export function CommandPalette() {
               <MessagesSquare />
               {t.chat}
             </CommandItem>
+            {connection && (
+              <CommandItem onSelect={run(switchAssistant)}>
+                <MessageSquareText />
+                {t.assistant}
+              </CommandItem>
+            )}
             <CommandItem onSelect={run(showShortcuts)}>
               <Keyboard />
               {t.shortcuts}

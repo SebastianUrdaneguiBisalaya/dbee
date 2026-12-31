@@ -1,5 +1,5 @@
 import { useHotkeyAction } from "@usehotkeys/react";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import { AppHeader } from "#components/app-header";
 import { DeleteConnectionDialog, HostKeyDialog } from "#components/connections/dialogs";
@@ -9,10 +9,15 @@ import { Sidebar } from "#components/schema/sidebar";
 import { Spinner } from "#components/spinner";
 import { StatusBar } from "#components/status-bar";
 import { DiscardDialog } from "#components/tabs/discard";
-import { closeTab, dialogOpen, newQuery } from "#lib/actions";
+import { closeTab, dialogOpen, newQuery, switchAssistant, useSqlConnection } from "#lib/actions";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@dbee/ui/components/resizable";
 import { toast, Toaster } from "@dbee/ui/components/sonner";
 
-import { guardWindowClose } from "./ipc";
+import { guardWindowClose, type ConnectionId } from "./ipc";
 import { useAi } from "./stores/ai";
 import { useConnections } from "./stores/connections";
 import { useDocker, useLocalDatabases } from "./stores/docker";
@@ -72,7 +77,37 @@ const ChatPage = lazy(async () => {
   return { default: page.ChatPage };
 });
 
+const ChatSidebar = lazy(async () => {
+  const sidebar = await import("#components/chat/sidebar");
+  return { default: sidebar.ChatSidebar };
+});
+
 const idle = { enabled: () => !dialogOpen(), ignoreInputs: false, preventDefault: true };
+
+/** The chat about `connection` at the side of the tabs, with the width it had. */
+function Assistant({ connection }: { connection: ConnectionId }) {
+  const [width] = useState(() => usePanels.getState().assistantWidth);
+  const label = useMessages().chat.sidebar.resize;
+  return (
+    <>
+      <ResizableHandle withHandle aria-label={label} />
+      <ResizablePanel
+        id="assistant"
+        defaultSize={width}
+        minSize={288}
+        // The rest of a wider window is for the tabs.
+        groupResizeBehavior="preserve-pixel-size"
+        onResize={({ inPixels }) => {
+          if (inPixels > 0) usePanels.setState({ assistantWidth: inPixels });
+        }}
+      >
+        <Suspense fallback={<Spinner className="m-3" />}>
+          <ChatSidebar key={connection} connection={connection} />
+        </Suspense>
+      </ResizablePanel>
+    </>
+  );
+}
 
 /** Window layout: header, connection rail, sidebar, content and status bar. */
 export function App() {
@@ -102,6 +137,9 @@ export function App() {
   const managing = useLocalDatabases((state) => state.open);
   const history = usePanels((state) => state.history);
   const chat = usePanels((state) => state.chat);
+  const beside = usePanels((state) => state.assistant);
+  const connection = useSqlConnection();
+  const assistant = beside ? connection : null;
   const helping = usePanels((state) => state.shortcuts);
   useHotkeyAction(
     "search",
@@ -116,6 +154,7 @@ export function App() {
   useHotkeyAction("history", toggleHistory, idle);
   useHotkeyAction("shortcuts", showShortcuts, idle);
   useHotkeyAction("chat", toggleChat, idle);
+  useHotkeyAction("assistant", switchAssistant, idle);
   useHotkeyAction("newConnection", () => useConnections.setState({ editing: "new" }), idle);
   useHotkeyAction("newQuery", newQuery, idle);
   useHotkeyAction("closeTab", closeTab, idle);
@@ -133,11 +172,19 @@ export function App() {
           </Suspense>
         ) : (
           <>
-            <Sidebar />
-            <main className="flex min-w-0 flex-1 flex-col">
-              <Workspace />
-              <StatusBar />
-            </main>
+            {/* In a narrow window the tabs need its place more. */}
+            <Sidebar
+              className={history || assistant !== null ? "max-[1040px]:hidden" : undefined}
+            />
+            <ResizablePanelGroup orientation="horizontal" className="min-w-0 flex-1">
+              <ResizablePanel id="workspace" minSize={360}>
+                <main className="flex h-full min-w-0 flex-col">
+                  <Workspace />
+                  <StatusBar />
+                </main>
+              </ResizablePanel>
+              {assistant !== null && <Assistant connection={assistant} />}
+            </ResizablePanelGroup>
             {history && (
               <Suspense>
                 <HistoryPanel />

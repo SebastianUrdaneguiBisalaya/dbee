@@ -2,6 +2,7 @@ import { Check, Eye, Play, X } from "lucide-react";
 import { memo } from "react";
 
 import { CopyButton } from "#components/chat/copy";
+import { InsertButton } from "#components/chat/insert";
 import { OpenButton } from "#components/chat/open";
 import { Result } from "#components/chat/result";
 import { Review } from "#components/chat/review";
@@ -45,7 +46,7 @@ export const Query = memo(function Query({
   const rows = page?.rows.length ?? 0;
 
   return (
-    <section aria-label={c.query} className="overflow-hidden rounded-lg border">
+    <section aria-label={c.query} className="@container overflow-hidden rounded-lg border">
       <header className="flex h-8 items-center gap-1.5 border-b bg-muted/40 pr-1.5 pl-3 text-xs text-muted-foreground">
         {status === "running" ? (
           <Spinner className="size-3.5" />
@@ -54,11 +55,14 @@ export const Query = memo(function Query({
         ) : (
           <X aria-hidden className="size-3.5 text-destructive" />
         )}
-        <span className="mr-auto">
+        <span className="mr-auto min-w-0 truncate">
           {status === "running" ? c.queryRunning : status === "worked" ? c.query : c.queryFailed}
         </span>
         {sent && (
-          <span title={c.analysis.sentHint} className="flex items-center gap-1 text-foreground">
+          <span
+            title={c.analysis.sentHint}
+            className="flex shrink-0 items-center gap-1 text-foreground"
+          >
             <Eye aria-hidden className="size-3.5" />
             {c.analysis.rowsSent}
           </span>
@@ -72,12 +76,21 @@ export const Query = memo(function Query({
           status === "worked" &&
           !page &&
           !sql.includes(REDACTED) && (
-            <Button variant="ghost" size="xs" onClick={() => void runAgain(thread, message, index)}>
+            <Button
+              variant="ghost"
+              size="xs"
+              title={view?.type === "chart" ? c.showChart : c.showRows}
+              onClick={() => void runAgain(thread, message, index)}
+            >
               <Play data-icon="inline-start" />
-              {view?.type === "chart" ? c.showChart : c.showRows}
+              {/* Next to the tabs there is only place for its icon. */}
+              <span className="@max-md:sr-only">
+                {view?.type === "chart" ? c.showChart : c.showRows}
+              </span>
             </Button>
           )
         )}
+        <InsertButton thread={thread} block={`${message}:${index}`} sql={sql} />
         <OpenButton thread={thread} block={`${message}:${index}`} sql={sql} />
         <CopyButton text={sql} label={c.copyQuery} />
       </header>

@@ -95,6 +95,15 @@ export const chat = {
   allRows: "All the rows",
   imageSaved: "Image saved",
   imageFailed: "Could not make the image",
+  sidebar: {
+    close: "Close the chat",
+    resize: "Resize the chat",
+    openPage: "Open in the chat page",
+    insert: "Insert in the editor",
+    attach: "Attach the SQL of the editor, or only what is selected",
+    tooLong: "The SQL is too long to attach. Select a part of it.",
+    searchOlder: "Search to find older ones.",
+  },
   analysis: {
     title: "Analysis mode",
     on: "Analysis",

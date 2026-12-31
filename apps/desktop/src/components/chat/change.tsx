@@ -2,6 +2,7 @@ import { Check, CircleHelp, PenLine, TriangleAlert, X } from "lucide-react";
 import { memo, useId } from "react";
 
 import { CopyButton } from "#components/chat/copy";
+import { InsertButton } from "#components/chat/insert";
 import { OpenButton } from "#components/chat/open";
 import { SqlCode } from "#components/chat/sql";
 import { EnvironmentBadge } from "#components/connections/environment-badge";
@@ -83,6 +84,7 @@ export const ChangeCard = memo(function ChangeCard({
             rows !== null &&
             ` · ${t.app.status.rows(rows, count.format(rows))}`}
         </output>
+        <InsertButton thread={thread} block={`${message}:${index}`} sql={sql} />
         <OpenButton thread={thread} block={`${message}:${index}`} sql={sql} />
         <CopyButton text={sql} label={t.chat.copyQuery} />
       </header>
