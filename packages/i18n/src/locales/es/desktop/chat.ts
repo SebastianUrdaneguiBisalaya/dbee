@@ -97,6 +97,15 @@ export const chat: Messages["desktop"]["chat"] = {
   allRows: "Todas las filas",
   imageSaved: "Imagen guardada",
   imageFailed: "No se pudo crear la imagen",
+  sidebar: {
+    close: "Cerrar el chat",
+    resize: "Cambiar el tamaño del chat",
+    openPage: "Abrir en la página del chat",
+    insert: "Insertar en el editor",
+    attach: "Adjuntar el SQL del editor, o solo lo seleccionado",
+    tooLong: "El SQL es demasiado largo para adjuntarlo. Selecciona una parte.",
+    searchOlder: "Busca para encontrar las más antiguas.",
+  },
   analysis: {
     title: "Modo análisis",
     on: "Análisis",

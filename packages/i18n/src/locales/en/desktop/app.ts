@@ -3,6 +3,7 @@ export const app = {
   header: {
     search: "Search",
     history: "History",
+    assistant: "AI chat next to the tabs",
     theme: "Switch theme",
     language: "Switch language",
     otherLanguage: "Español",
@@ -24,6 +25,7 @@ export const app = {
     newQuery: "New query",
     diagram: "Open the entity-relationship diagram",
     history: "Show or hide the history",
+    assistant: "Show or hide the AI chat next to the tabs",
     shortcuts: "Keyboard shortcuts",
     updates: "Check for updates",
     theme: "Switch theme",
@@ -41,6 +43,7 @@ export const app = {
       search: "Search connections, saved queries and actions",
       history: "Show or hide the history",
       chat: "Open or leave the AI chat",
+      assistant: "Show or hide the AI chat next to the tabs",
       shortcuts: "Show the keyboard shortcuts",
       newConnection: "New connection",
       newQuery: "New query",

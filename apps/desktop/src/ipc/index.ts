@@ -436,8 +436,11 @@ export const readQuery = (
 ) => stream("read_query", args, onResult);
 
 /** The conversations of every connection whose title has `search`, the latest used first. */
-export const listConversations = (search: string, page: PageRequest) =>
-  invoke<Conversation[]>("list_conversations", { connection: null, search, page });
+export const listConversations = (
+  connection: ConnectionId | null,
+  search: string,
+  page: PageRequest,
+) => invoke<Conversation[]>("list_conversations", { connection, search, page });
 
 /** The messages of a conversation, newest first. */
 export const listMessages = (conversation: number, page: PageRequest) =>

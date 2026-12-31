@@ -3,6 +3,7 @@ import {
   CircleQuestionMark,
   History,
   Languages,
+  MessageSquareText,
   Moon,
   Search,
   Sparkles,
@@ -10,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { CurrentConnection } from "#components/connections/current";
+import { switchAssistant, useSqlConnection } from "#lib/actions";
 import { isMac } from "#lib/platform";
 import { keysOf } from "#lib/shortcuts";
 import { Button } from "@dbee/ui/components/button";
@@ -29,6 +31,8 @@ export function AppHeader() {
   const toggle = useTheme((state) => state.toggle);
   const chat = usePanels((state) => state.chat);
   const history = usePanels((state) => state.history && !state.chat);
+  const assistant = usePanels((state) => state.assistant && !state.chat);
+  const connection = useSqlConnection();
   const t = useMessages().app.header;
   const switchLanguage = useLocale((state) => state.toggle);
 
@@ -50,7 +54,8 @@ export function AppHeader() {
       <Button
         variant="secondary"
         size="sm"
-        className="w-44 justify-start text-muted-foreground"
+        // So that it does not cover the environment in a narrow window.
+        className="w-44 justify-start text-muted-foreground max-[960px]:w-20"
         aria-label={t.search}
         onClick={() => usePalette.setState({ open: true })}
       >
@@ -66,6 +71,18 @@ export function AppHeader() {
         onClick={toggleHistory}
       >
         <History />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={t.assistant}
+        title={`${t.assistant} (${keysOf("assistant")})`}
+        aria-pressed={assistant && connection !== null}
+        // There has to be a database to talk about, and Redis is not one.
+        disabled={connection === null}
+        onClick={switchAssistant}
+      >
+        <MessageSquareText />
       </Button>
       <Button variant="ghost" size="icon-sm" aria-label={t.theme} onClick={toggle}>
         <Moon className="dark:hidden" />

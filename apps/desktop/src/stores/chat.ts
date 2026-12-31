@@ -38,6 +38,7 @@ import { useAi } from "./ai";
 import { useConnections } from "./connections";
 import { schemaMayHaveChanged } from "./diagram";
 import { messages as texts } from "./locale";
+import { usePanels } from "./panels";
 import { PAGE_SIZE, useTabs, type ChatSource, type Page } from "./tabs";
 
 const CONVERSATIONS = 50;
@@ -108,8 +109,11 @@ export type Answer = {
 
 export type ChatMessage = { key: string; role: "user"; text: string } | Answer;
 
-/** Where a conversation was left, with the sizes of the messages already drawn. */
-export type Place = { offset: number; sizes: VirtualItem[] };
+/**
+ * Where a conversation was left, with the sizes of the messages already drawn.
+ * They only fit where they were measured: the page or next to the tabs.
+ */
+export type Place = { offset: number; sizes: VirtualItem[]; beside: boolean };
 
 /** A conversation being shown, saved or not yet. */
 export type Thread = {
@@ -141,6 +145,8 @@ type State = {
   threads: Thread[];
   /** The one that the page shows. */
   current: string | null;
+  /** The one shown next to the tabs of each connection. */
+  beside: Partial<Record<ConnectionId, string>>;
   /** Reads the list again, with as many as it already had. */
   refresh: () => Promise<void>;
   loadMore: () => Promise<void>;
@@ -148,6 +154,11 @@ type State = {
   /** Shows an empty conversation about `connection`. */
   start: (connection: ConnectionId | null) => void;
   open: (conversation: Conversation) => void;
+  /** The same as `start` and `open`, next to the tabs of the connection. */
+  startBeside: (connection: ConnectionId) => void;
+  openBeside: (conversation: Conversation) => void;
+  /** Goes on with a conversation in the page. */
+  showOnPage: (key: string) => void;
   loadOlder: (key: string) => Promise<void>;
   setDraft: (key: string, draft: string) => void;
   setConnection: (key: string, connection: ConnectionId) => void;
@@ -334,27 +345,39 @@ export const useChat = create<State>()((set, get) => {
     }
   };
 
-  const show = (thread: Thread) =>
-    set(({ threads }) => {
+  // Shows it in the page, or next to the tabs of the connection `side`.
+  const show = (thread: Thread, side: ConnectionId | null = null) =>
+    set(({ threads, current, beside }) => {
+      const shown =
+        side === null ? { current: thread.key } : { beside: { ...beside, [side]: thread.key } };
+      const kept = new Set([current, ...Object.values(beside)]);
       const others = threads.filter(({ key }) => key !== thread.key);
       // An answer goes on while another conversation is shown, and a draft waits.
       // Reading one again gives its blocks other keys, which would lose their tabs.
       const opened = new Set(useTabs.getState().tabs.map(({ source }) => source?.thread));
       const idle = others.filter(
-        ({ key, running, draft }) => !running && draft === "" && !opened.has(key),
+        ({ key, running, draft }) => !running && draft === "" && !opened.has(key) && !kept.has(key),
       );
       const dropped = new Set(idle.slice(0, Math.max(0, idle.length - KEPT)));
       return {
         threads: [...others.filter((other) => !dropped.has(other)), thread],
-        current: thread.key,
+        ...shown,
       };
     });
+
+  // The thread of a saved conversation, which is read if it was not.
+  const reach = (conversation: Conversation, side: ConnectionId | null) => {
+    const known = get().threads.find((thread) => thread.conversation?.id === conversation.id);
+    const thread = known ?? blank(conversation.connection, conversation);
+    show(thread, side);
+    if (!known) void get().loadOlder(thread.key);
+  };
 
   const read = async (offset: number, limit: number) => {
     reading += 1;
     const turn = reading;
     try {
-      const found = await listConversations(get().search, { offset, limit });
+      const found = await listConversations(null, get().search, { offset, limit });
       if (turn !== reading) return;
       set(({ list }) => ({
         list: offset === 0 ? found : [...(list ?? []).slice(0, offset), ...found],
@@ -533,6 +556,7 @@ export const useChat = create<State>()((set, get) => {
     listError: null,
     threads: [],
     current: null,
+    beside: {},
 
     refresh: () => read(0, Math.max(CONVERSATIONS, get().list?.length ?? 0)),
     loadMore: () => read(get().list?.length ?? 0, CONVERSATIONS),
@@ -544,7 +568,11 @@ export const useChat = create<State>()((set, get) => {
 
     start: (connection) => {
       const unused = get().threads.find(
-        ({ conversation, running }) => conversation === null && running === null,
+        (thread) =>
+          thread.conversation === null &&
+          thread.running === null &&
+          // The one next to some tabs stays about their database.
+          (thread.connection === connection || !Object.values(get().beside).includes(thread.key)),
       );
       show(
         unused
@@ -553,15 +581,24 @@ export const useChat = create<State>()((set, get) => {
       );
     },
 
-    open: (conversation) => {
-      const known = get().threads.find((thread) => thread.conversation?.id === conversation.id);
-      if (known) {
-        show(known);
-        return;
-      }
-      const thread = blank(conversation.connection, conversation);
+    startBeside: (connection) => {
+      const unused = get().threads.find(
+        (thread) =>
+          thread.conversation === null &&
+          thread.running === null &&
+          thread.connection === connection,
+      );
+      show(unused ?? blank(connection, null), connection);
+    },
+
+    open: (conversation) => reach(conversation, null),
+    openBeside: (conversation) => reach(conversation, conversation.connection),
+
+    showOnPage: (key) => {
+      const thread = find(key);
+      if (!thread) return;
       show(thread);
-      void get().loadOlder(thread.key);
+      usePanels.setState({ chat: true });
     },
 
     loadOlder: async (key) => {
@@ -781,3 +818,7 @@ export const useChat = create<State>()((set, get) => {
 /** The conversation that the page shows. */
 export const currentThread = ({ threads, current }: State) =>
   threads.find(({ key }) => key === current);
+
+/** The conversation shown next to the tabs of `connection`. */
+export const besideThread = ({ threads, beside }: State, connection: ConnectionId) =>
+  threads.find((thread) => thread.key === beside[connection] && thread.connection === connection);

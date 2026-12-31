@@ -1,10 +1,13 @@
-import { ArrowUp, ChevronDown, Square } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { ArrowUp, ChevronDown, Paperclip, Square } from "lucide-react";
+import { use, useEffect, useRef } from "react";
 
 import { ModeSwitch } from "#components/chat/mode";
 import { ModelMenu } from "#components/chat/model-menu";
 import { DatabaseIcon } from "#components/connections/database-icon";
+import { shownTab } from "#lib/actions";
+import { BesideContext } from "#lib/beside";
 import { colorClasses } from "#lib/colors";
+import { attachableSql } from "#lib/editor";
 import { Button } from "@dbee/ui/components/button";
 import {
   DropdownMenu,
@@ -18,6 +21,7 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from "@dbee/ui/components/input-group";
+import { toast } from "@dbee/ui/components/sonner";
 import { cn } from "@dbee/ui/lib/utils";
 
 import type { Connection } from "../../ipc";
@@ -25,6 +29,10 @@ import { useAi } from "../../stores/ai";
 import { useChat, type Thread } from "../../stores/chat";
 import { useConnections } from "../../stores/connections";
 import { useMessages } from "../../stores/locale";
+import { useTabs } from "../../stores/tabs";
+
+// The same as in Rust.
+const MAX_TEXT = 100_000;
 
 function Name({ connection }: { connection: Connection }) {
   const { name, color, params } = connection;
@@ -85,6 +93,40 @@ function DatabaseMenu({ thread }: { thread: Thread }) {
   );
 }
 
+/** Adds the SQL of the active editor to the message, where the user sees what is sent. */
+function AttachButton({ thread, onAttach }: { thread: Thread; onAttach: () => void }) {
+  const setDraft = useChat((state) => state.setDraft);
+  const empty = useTabs(() => (shownTab()?.editor.sql.trim() ?? "") === "");
+  const c = useMessages().chat;
+
+  const attach = () => {
+    const sql = attachableSql();
+    if (sql === "") return;
+    const written = thread.draft.trimEnd();
+    const draft = `${written}${written === "" ? "" : "\n\n"}\`\`\`sql\n${sql}\n\`\`\`\n`;
+    if (draft.length > MAX_TEXT) {
+      toast.error(c.sidebar.tooLong);
+      return;
+    }
+    setDraft(thread.key, draft);
+    onAttach();
+  };
+
+  return (
+    <InputGroupButton
+      size="icon-xs"
+      aria-label={c.sidebar.attach}
+      title={c.sidebar.attach}
+      disabled={empty}
+      // A disabled control would dim the whole group.
+      focusableWhenDisabled
+      onClick={attach}
+    >
+      <Paperclip />
+    </InputGroupButton>
+  );
+}
+
 /** Where the user writes, with the database and the model that will be used. */
 export function Composer({ thread }: { thread: Thread }) {
   const setDraft = useChat((state) => state.setDraft);
@@ -92,6 +134,7 @@ export function Composer({ thread }: { thread: Thread }) {
   const stop = useChat((state) => state.stop);
   const choice = useAi((state) => state.choice);
   const input = useRef<HTMLTextAreaElement>(null);
+  const beside = use(BesideContext);
   const c = useMessages().chat;
   const { key, draft, running, loading, connection } = thread;
   const ready = draft.trim() !== "" && connection !== null && choice !== null && !loading;
@@ -117,7 +160,7 @@ export function Composer({ thread }: { thread: Thread }) {
           placeholder={c.placeholder}
           className="max-h-48 min-h-12 overflow-y-auto px-3.5 pt-3"
           value={draft}
-          maxLength={100_000}
+          maxLength={MAX_TEXT}
           onChange={(event) => setDraft(key, event.target.value)}
           onKeyDown={(event) => {
             // Enter also accepts what an input method suggests.
@@ -133,7 +176,11 @@ export function Composer({ thread }: { thread: Thread }) {
             if (event.target === event.currentTarget) input.current?.focus();
           }}
         >
-          <DatabaseMenu thread={thread} />
+          {beside ? (
+            <AttachButton thread={thread} onAttach={() => input.current?.focus()} />
+          ) : (
+            <DatabaseMenu thread={thread} />
+          )}
           <ModelMenu />
           <ModeSwitch connection={connection} />
           {running ? (

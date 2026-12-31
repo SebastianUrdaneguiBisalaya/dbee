@@ -49,6 +49,8 @@ export function ModeSwitch({ connection }: { connection: ConnectionId | null }) 
         aria-label={c.title}
         title={analysis ? c.turnOff : c.privateHint}
         disabled={!usable}
+        // A disabled control would dim the whole group.
+        focusableWhenDisabled
         className="font-normal"
         variant={analysis ? "secondary" : "ghost"}
         onClick={() => {

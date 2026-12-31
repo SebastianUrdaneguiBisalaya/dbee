@@ -23,6 +23,7 @@ import { ExportMenu } from "#components/tabs/export";
 import { Grid } from "#components/tabs/grid";
 import { TabView } from "#components/tabs/view";
 import { dialogOpen } from "#lib/actions";
+import { registerEditor } from "#lib/editor";
 import { keysOf } from "#lib/shortcuts";
 import {
   AlertDialog,
@@ -229,6 +230,10 @@ export function QueryView({ tab, editor }: { tab: Tab; editor: QueryState }) {
   useEffect(() => {
     if (session) void loadMetadata(tab.connection, id, session, version);
   }, [tab.connection, id, session, version]);
+
+  // The chat next to the tabs reads it and adds to it. It exists by now, since
+  // the effects of a child run first.
+  useEffect(() => (view.current ? registerEditor(id, view.current) : undefined), [id]);
 
   // The selection, or everything if there is none.
   const execute = () => {

@@ -5,6 +5,7 @@ export const app: Messages["desktop"]["app"] = {
   header: {
     search: "Buscar",
     history: "Historial",
+    assistant: "Chat de IA junto a las pestañas",
     theme: "Cambiar tema",
     language: "Cambiar idioma",
     otherLanguage: "English",
@@ -26,6 +27,7 @@ export const app: Messages["desktop"]["app"] = {
     newQuery: "Nueva consulta",
     diagram: "Abrir el diagrama entidad-relación",
     history: "Mostrar u ocultar el historial",
+    assistant: "Mostrar u ocultar el chat de IA junto a las pestañas",
     shortcuts: "Atajos de teclado",
     updates: "Buscar actualizaciones",
     theme: "Cambiar tema",
@@ -43,6 +45,7 @@ export const app: Messages["desktop"]["app"] = {
       search: "Buscar conexiones, consultas guardadas y acciones",
       history: "Mostrar u ocultar el historial",
       chat: "Abrir o dejar el chat de IA",
+      assistant: "Mostrar u ocultar el chat de IA junto a las pestañas",
       shortcuts: "Mostrar los atajos de teclado",
       newConnection: "Nueva conexión",
       newQuery: "Nueva consulta",

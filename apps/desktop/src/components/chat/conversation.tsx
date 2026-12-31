@@ -1,10 +1,11 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Composer } from "#components/chat/composer";
 import { MessageView } from "#components/chat/message";
 import { useAnalysis } from "#components/chat/mode";
 import { Spinner } from "#components/spinner";
+import { BesideContext } from "#lib/beside";
 import { Button } from "@dbee/ui/components/button";
 
 import { useChat, type Thread } from "../../stores/chat";
@@ -25,6 +26,7 @@ export function ConversationView({ thread }: { thread: Thread }) {
     (state) => state.connections.find(({ id }) => id === thread.connection)?.params.kind,
   );
   const analysis = useAnalysis(thread.connection);
+  const beside = use(BesideContext);
   const scroller = useRef<HTMLDivElement>(null);
   const t = useMessages();
   const c = t.chat;
@@ -32,7 +34,9 @@ export function ConversationView({ thread }: { thread: Thread }) {
   const dialect = kind === "mysql" || kind === "sqlite" ? kind : "postgres";
   const last = messages.at(-1)?.key;
   // Where it was left, and the last message then.
-  const [left] = useState(() => (thread.place ? { ...thread.place, last } : null));
+  const [left] = useState(() =>
+    thread.place?.beside === beside ? { ...thread.place, last } : null,
+  );
 
   // The React Compiler is not used, so nothing memoizes what it returns.
   // oxlint-disable-next-line react/incompatible-library
@@ -59,9 +63,12 @@ export function ConversationView({ thread }: { thread: Thread }) {
     return () => {
       const { scrollTop, scrollHeight, clientHeight } = element;
       const atEnd = scrollHeight - scrollTop - clientHeight <= NEAR;
-      setPlace(key, atEnd ? null : { offset: scrollTop, sizes: virtualizer.takeSnapshot() });
+      setPlace(
+        key,
+        atEnd ? null : { offset: scrollTop, sizes: virtualizer.takeSnapshot(), beside },
+      );
     };
-  }, [key, setPlace, virtualizer]);
+  }, [key, setPlace, virtualizer, beside]);
 
   // What was just asked or opened is always shown, unless it was left elsewhere.
   useEffect(() => {

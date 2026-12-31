@@ -1,14 +1,31 @@
 import { useConnections } from "../stores/connections";
 import { useDefaultSchema } from "../stores/default-schema";
-import { usePanels } from "../stores/panels";
+import { toggleAssistant, usePanels } from "../stores/panels";
 import { activeTab, useTabs } from "../stores/tabs";
 
-/** The selected connection, if it is connected and speaks SQL. */
-export const sqlConnection = () => {
-  const { connections, selected, links } = useConnections.getState();
+const findSqlConnection = ({
+  connections,
+  selected,
+  links,
+}: ReturnType<typeof useConnections.getState>) => {
   const connection = connections.find(({ id }) => id === selected);
   if (!connection || connection.params.kind === "redis") return null;
   return links[connection.id]?.status === "connected" ? connection.id : null;
+};
+
+/** The selected connection, if it is connected and speaks SQL. */
+export const sqlConnection = () => findSqlConnection(useConnections.getState());
+export const useSqlConnection = () => useConnections(findSqlConnection);
+
+/** The tab that the user sees, if the connection in use has one. */
+export const shownTab = () => {
+  const connection = sqlConnection();
+  return connection ? activeTab(useTabs.getState(), connection) : undefined;
+};
+
+/** Opens or closes the chat next to the tabs, which needs a database to talk about. */
+export const switchAssistant = () => {
+  if (sqlConnection()) toggleAssistant();
 };
 
 export const newQuery = () => {
@@ -28,9 +45,8 @@ export const openDiagram = () => {
 export const closeTab = () => {
   // The tabs are behind the chat.
   if (usePanels.getState().chat) return;
-  const connection = sqlConnection();
   const tabs = useTabs.getState();
-  const tab = connection && activeTab(tabs, connection);
+  const tab = shownTab();
   if (!tab) return;
   tabs.guard(
     (other) => other.id === tab.id,
