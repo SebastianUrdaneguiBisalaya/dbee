@@ -91,186 +91,194 @@ export function Grid({
   const cells = horizontal.getVirtualItems();
 
   return (
-    <div
-      ref={scroller}
-      // Focusable, so the keyboard can scroll it.
-      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-      tabIndex={0}
-      className="min-h-0 flex-1 overflow-auto font-mono text-xs outline-none select-text focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
-    >
-      <table
-        aria-rowcount={count + 1}
-        aria-colcount={columns.length}
-        className="relative block"
-        style={{ width: horizontal.getTotalSize(), height: vertical.getTotalSize() + ROW_HEIGHT }}
+    <div className="relative flex min-h-0 min-w-0 flex-1">
+      {/* When the scroller starts at a fraction of a pixel, rounding shows the rows over
+          the header. Outside the scroller, so it is not clipped with them. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 -top-px z-20 h-0.5 border-t bg-muted"
+      />
+      <div
+        ref={scroller}
+        // Focusable, so the keyboard can scroll it.
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={0}
+        className="min-w-0 flex-1 overflow-auto font-mono text-xs outline-none select-text focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
       >
-        <thead className="contents">
-          {/* The strip above covers the rows when the scroller starts at a fraction of a
-              pixel, where rounding leaves a gap over the header. */}
-          <tr
-            className="sticky top-0 z-10 block w-full border-b bg-muted before:absolute before:inset-x-0 before:-top-0.5 before:h-1 before:bg-muted"
-            style={{ height: ROW_HEIGHT }}
-          >
-            <th
-              aria-label={t.rowNumber}
-              className="sticky left-0 z-20 block h-full border-r bg-muted"
-              style={{ width: numbers + gutter }}
-            />
-            {cells.map(({ index, start }) => {
-              const column = columns[index];
-              const position = sort.findIndex((entry) => entry.column === column?.name);
-              const sorted = sort[position];
-              const Arrow = sorted?.descending ? ArrowDown : ArrowUp;
+        <table
+          aria-rowcount={count + 1}
+          aria-colcount={columns.length}
+          className="relative block"
+          style={{ width: horizontal.getTotalSize(), height: vertical.getTotalSize() + ROW_HEIGHT }}
+        >
+          <thead className="contents">
+            <tr
+              className="sticky top-0 z-10 block w-full border-b bg-muted"
+              style={{ height: ROW_HEIGHT }}
+            >
+              <th
+                aria-label={t.rowNumber}
+                className="sticky left-0 z-20 block h-full border-r bg-muted"
+                style={{ width: numbers + gutter }}
+              />
+              {cells.map(({ index, start }) => {
+                const column = columns[index];
+                const position = sort.findIndex((entry) => entry.column === column?.name);
+                const sorted = sort[position];
+                const Arrow = sorted?.descending ? ArrowDown : ArrowUp;
+                return (
+                  <th
+                    key={index}
+                    aria-sort={sorted && (sorted.descending ? "descending" : "ascending")}
+                    className="absolute top-0 block border-r text-left font-medium"
+                    style={{ left: start, width: COLUMN_WIDTH, height: ROW_HEIGHT }}
+                  >
+                    {column && onSort && (
+                      <button
+                        type="button"
+                        title={t.sortHint(`${column.name} · ${column.typeName}`)}
+                        onClick={(event) => onSort(column.name, event.shiftKey)}
+                        className="flex size-full items-center gap-1 px-2 outline-none hover:bg-background/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                      >
+                        <span className="truncate">{column.name}</span>
+                        {sorted && <Arrow className="size-3 shrink-0" />}
+                        {sorted && sort.length > 1 && <span>{position + 1}</span>}
+                      </button>
+                    )}
+                    {!onSort && (
+                      <span
+                        title={column && `${column.name} · ${column.typeName}`}
+                        className="block truncate px-2 leading-7"
+                      >
+                        {column?.name}
+                      </span>
+                    )}
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody className="contents">
+            {vertical.getVirtualItems().map(({ index, start }) => {
+              const inserted = inserts[index];
+              const position = index - inserts.length;
+              const row: RowRef = inserted
+                ? { type: "new", id: inserted.id }
+                : { type: "loaded", index: position };
+              const deleted = !inserted && editing?.pending.deletes.includes(position);
+              const changes = inserted ? inserted.values : editing?.pending.updates[position];
+              const canChange = editing && (inserted || (editing.identified && !deleted));
+              const removable = editing && (inserted || editing.identified);
               return (
-                <th
-                  key={index}
-                  aria-sort={sorted && (sorted.descending ? "descending" : "ascending")}
-                  className="absolute top-0 block border-r text-left font-medium"
-                  style={{ left: start, width: COLUMN_WIDTH, height: ROW_HEIGHT }}
-                >
-                  {column && onSort && (
-                    <button
-                      type="button"
-                      title={t.sortHint(`${column.name} · ${column.typeName}`)}
-                      onClick={(event) => onSort(column.name, event.shiftKey)}
-                      className="flex size-full items-center gap-1 px-2 outline-none hover:bg-background/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
-                    >
-                      <span className="truncate">{column.name}</span>
-                      {sorted && <Arrow className="size-3 shrink-0" />}
-                      {sorted && sort.length > 1 && <span>{position + 1}</span>}
-                    </button>
+                <tr
+                  key={inserted?.id ?? position}
+                  className={cn(
+                    "absolute inset-x-0 block border-b hover:bg-muted/50",
+                    inserted && "bg-primary/10",
+                    deleted && "bg-destructive/15 line-through",
                   )}
-                  {!onSort && (
-                    <span
-                      title={column && `${column.name} · ${column.typeName}`}
-                      className="block truncate px-2 leading-7"
-                    >
-                      {column?.name}
-                    </span>
-                  )}
-                </th>
-              );
-            })}
-          </tr>
-        </thead>
-        <tbody className="contents">
-          {vertical.getVirtualItems().map(({ index, start }) => {
-            const inserted = inserts[index];
-            const position = index - inserts.length;
-            const row: RowRef = inserted
-              ? { type: "new", id: inserted.id }
-              : { type: "loaded", index: position };
-            const deleted = !inserted && editing?.pending.deletes.includes(position);
-            const changes = inserted ? inserted.values : editing?.pending.updates[position];
-            const canChange = editing && (inserted || (editing.identified && !deleted));
-            const removable = editing && (inserted || editing.identified);
-            return (
-              <tr
-                key={inserted?.id ?? position}
-                className={cn(
-                  "absolute inset-x-0 block border-b hover:bg-muted/50",
-                  inserted && "bg-primary/10",
-                  deleted && "bg-destructive/15 line-through",
-                )}
-                style={{ top: start, height: ROW_HEIGHT }}
-              >
-                {/* One sticky cell: two would stack, since the row is a block. */}
-                <td
-                  className="sticky left-0 z-[5] flex h-full border-r bg-background"
-                  style={{ width: numbers + gutter }}
+                  style={{ top: start, height: ROW_HEIGHT }}
                 >
-                  {/* Counted across pages; a new row has no number yet. */}
-                  {!inserted && links && links.incoming.length > 0 ? (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        title={t.referencedBy}
-                        className="flex h-full shrink-0 items-center justify-end px-2 text-muted-foreground tabular-nums underline-offset-2 outline-none select-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                  {/* One sticky cell: two would stack, since the row is a block. */}
+                  <td
+                    className="sticky left-0 z-[5] flex h-full border-r bg-background"
+                    style={{ width: numbers + gutter }}
+                  >
+                    {/* Counted across pages; a new row has no number yet. */}
+                    {!inserted && links && links.incoming.length > 0 ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          title={t.referencedBy}
+                          className="flex h-full shrink-0 items-center justify-end px-2 text-muted-foreground tabular-nums underline-offset-2 outline-none select-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                          style={{ width: numbers }}
+                        >
+                          {page.offset + position + 1}
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" className="w-auto">
+                          <DropdownMenuGroup>
+                            <DropdownMenuLabel>{t.referencedBy}</DropdownMenuLabel>
+                            {links.incoming.map((key) => {
+                              const values = rows[position];
+                              const link = values && referencing(key, columns, values);
+                              return (
+                                <DropdownMenuItem
+                                  key={`${fullName(key.table)}(${key.columns.join(",")})`}
+                                  disabled={!link}
+                                  onClick={() => link && links.follow(link)}
+                                >
+                                  {fullName(key.table)}
+                                  <span className="text-muted-foreground">
+                                    {key.columns.join(", ")}
+                                  </span>
+                                </DropdownMenuItem>
+                              );
+                            })}
+                          </DropdownMenuGroup>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : (
+                      <span
+                        className="flex h-full shrink-0 items-center justify-end px-2 text-muted-foreground tabular-nums select-none"
                         style={{ width: numbers }}
                       >
-                        {page.offset + position + 1}
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="w-auto">
-                        <DropdownMenuGroup>
-                          <DropdownMenuLabel>{t.referencedBy}</DropdownMenuLabel>
-                          {links.incoming.map((key) => {
-                            const values = rows[position];
-                            const link = values && referencing(key, columns, values);
-                            return (
-                              <DropdownMenuItem
-                                key={`${fullName(key.table)}(${key.columns.join(",")})`}
-                                disabled={!link}
-                                onClick={() => link && links.follow(link)}
-                              >
-                                {fullName(key.table)}
-                                <span className="text-muted-foreground">
-                                  {key.columns.join(", ")}
-                                </span>
-                              </DropdownMenuItem>
-                            );
-                          })}
-                        </DropdownMenuGroup>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  ) : (
-                    <span
-                      className="flex h-full shrink-0 items-center justify-end px-2 text-muted-foreground tabular-nums select-none"
-                      style={{ width: numbers }}
-                    >
-                      {inserted ? "+" : page.offset + position + 1}
-                    </span>
-                  )}
-                  {editing && (
-                    <span
-                      className="flex h-full shrink-0 items-center justify-center border-l"
-                      style={{ width: GUTTER_WIDTH }}
-                    >
-                      {removable && (
-                        <button
-                          type="button"
-                          aria-label={deleted ? t.keepRow : t.deleteRow}
-                          title={deleted ? t.keepRow : t.deleteRow}
-                          onClick={() => editing.toggleDelete(row)}
-                          className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-                        >
-                          {deleted ? <Undo2 className="size-3" /> : <Trash2 className="size-3" />}
-                        </button>
-                      )}
-                    </span>
-                  )}
-                </td>
-                {cells.map((cell) => {
-                  const { name: column, typeName } = columns[cell.index] ?? {};
-                  if (column === undefined || typeName === undefined) return null;
-                  const key = links && !inserted && foreignKeyOf(links, column);
-                  const values = rows[position];
-                  const link = key && values ? referenced(key, columns, values) : null;
-                  return (
-                    <Cell
-                      // A query can return the same name twice.
-                      key={cell.index}
-                      original={inserted ? undefined : rows[position]?.[cell.index]}
-                      change={changes?.[column]}
-                      edit={canChange ? (value) => editing.setCell(row, column, value) : undefined}
-                      typeName={typeName}
-                      attach={canChange ? () => editing.attachFile(row, column) : undefined}
-                      left={cell.start}
-                      width={COLUMN_WIDTH}
-                      link={
-                        link && links
-                          ? {
-                              label: t.openReferenced(fullName(link.table)),
-                              open: () => links.follow(link),
-                            }
-                          : undefined
-                      }
-                    />
-                  );
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                        {inserted ? "+" : page.offset + position + 1}
+                      </span>
+                    )}
+                    {editing && (
+                      <span
+                        className="flex h-full shrink-0 items-center justify-center border-l"
+                        style={{ width: GUTTER_WIDTH }}
+                      >
+                        {removable && (
+                          <button
+                            type="button"
+                            aria-label={deleted ? t.keepRow : t.deleteRow}
+                            title={deleted ? t.keepRow : t.deleteRow}
+                            onClick={() => editing.toggleDelete(row)}
+                            className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                          >
+                            {deleted ? <Undo2 className="size-3" /> : <Trash2 className="size-3" />}
+                          </button>
+                        )}
+                      </span>
+                    )}
+                  </td>
+                  {cells.map((cell) => {
+                    const { name: column, typeName } = columns[cell.index] ?? {};
+                    if (column === undefined || typeName === undefined) return null;
+                    const key = links && !inserted && foreignKeyOf(links, column);
+                    const values = rows[position];
+                    const link = key && values ? referenced(key, columns, values) : null;
+                    return (
+                      <Cell
+                        // A query can return the same name twice.
+                        key={cell.index}
+                        original={inserted ? undefined : rows[position]?.[cell.index]}
+                        change={changes?.[column]}
+                        edit={
+                          canChange ? (value) => editing.setCell(row, column, value) : undefined
+                        }
+                        typeName={typeName}
+                        attach={canChange ? () => editing.attachFile(row, column) : undefined}
+                        left={cell.start}
+                        width={COLUMN_WIDTH}
+                        link={
+                          link && links
+                            ? {
+                                label: t.openReferenced(fullName(link.table)),
+                                open: () => links.follow(link),
+                              }
+                            : undefined
+                        }
+                      />
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
