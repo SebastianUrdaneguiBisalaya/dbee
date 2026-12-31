@@ -14,9 +14,9 @@ import { WINDOW_HEIGHT, WINDOW_WIDTH, WindowMockup, type View } from "./window-m
 const views: View[] = ["table", "chat", "editor", "diagram"];
 
 /**
- * The app window with a tab for each of its faces. It goes to the next one by
- * itself, except while the visitor looks at it closely, uses the keyboard in
- * it, pauses it, or prefers less motion.
+ * The app window with a tab for each of its faces, or one under the other on
+ * small screens. The tabs go to the next one by themselves, except while the visitor looks at them closely, uses the keyboard in
+ * them, pauses them, or prefers less motion.
  */
 export function Showcase({ locale }: { locale: Locale }) {
   // Resolved here: the copy has functions, which cannot be passed from the server.
@@ -45,10 +45,23 @@ export function Showcase({ locale }: { locale: Locale }) {
 
   return (
     <section ref={section} aria-label={t.label} className="mx-auto max-w-6xl px-6">
+      <ul className="flex flex-col gap-12 md:hidden">
+        {views.map((name) => (
+          <li key={name}>
+            <h2 className="font-heading text-2xl font-bold tracking-tight">{t.tabs[name].name}</h2>
+            <p className="mt-1 mb-4 text-muted-foreground">{t.tabs[name].hint}</p>
+            <p className="sr-only">{t.tabs[name].label}</p>
+            <ScaleToFit width={WINDOW_WIDTH} height={WINDOW_HEIGHT}>
+              <WindowMockup locale={locale} view={name} />
+            </ScaleToFit>
+          </li>
+        ))}
+      </ul>
+      {/* Hidden, its clock does not run either. */}
       <Tabs
         value={view}
         onValueChange={(value: View) => setView(value)}
-        className="gap-3"
+        className="hidden gap-3 md:flex"
         // A finger does not leave, so it would pause for good.
         onPointerEnter={(event) => setHovered(event.pointerType === "mouse")}
         onPointerLeave={() => setHovered(false)}
@@ -56,7 +69,7 @@ export function Showcase({ locale }: { locale: Locale }) {
         onFocus={(event) => setFocused(event.target.matches(":focus-visible"))}
         onBlur={() => setFocused(false)}
       >
-        <TabsList className="grid w-full grid-cols-2 gap-1 rounded-xl border bg-muted/40 p-1 group-data-horizontal/tabs:h-auto md:grid-cols-4">
+        <TabsList className="grid w-full grid-cols-4 gap-1 rounded-xl border bg-muted/40 p-1 group-data-horizontal/tabs:h-auto">
           {views.map((name) => (
             <TabsTrigger
               key={name}
@@ -64,9 +77,7 @@ export function Showcase({ locale }: { locale: Locale }) {
               className="h-full flex-col items-start justify-start gap-0.5 overflow-hidden rounded-lg px-3 py-2.5 text-left whitespace-normal"
             >
               <span>{t.tabs[name].name}</span>
-              <span className="hidden text-xs font-normal text-muted-foreground md:block">
-                {t.tabs[name].hint}
-              </span>
+              <span className="text-xs font-normal text-muted-foreground">{t.tabs[name].hint}</span>
               {/* Its animation is the clock, so the browser stops both at once. */}
               {name === view && (
                 <span
