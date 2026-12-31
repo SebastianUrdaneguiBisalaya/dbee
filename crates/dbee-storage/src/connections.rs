@@ -287,6 +287,7 @@ impl Store {
         self.clear_history(Some(id))?;
         self.clear_saved_queries(id)?;
         self.clear_diagram_positions(id)?;
+        self.clear_descriptions(id)?;
         let changed = self
             .database()
             .execute("DELETE FROM connections WHERE id = ?1", [&id.0])

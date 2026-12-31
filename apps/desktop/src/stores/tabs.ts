@@ -205,7 +205,8 @@ type State = {
   show: (id: string, view: Tab["view"]) => void;
   /** Writes every row to a file the user names. */
   exportRows: (id: string, source: ExportSource, format: ExportFormat) => Promise<void>;
-  describe: (id: string) => Promise<void>;
+  /** `quietly` keeps showing the known structure meanwhile. */
+  describe: (id: string, quietly?: boolean) => Promise<void>;
   /** Makes `schema` the default of every session of the connection. */
   chooseSchema: (connection: ConnectionId, schema: string) => Promise<void>;
 };
@@ -830,13 +831,13 @@ export const useTabs = create<State>()((set, get) => {
       }
     },
 
-    describe: async (id) => {
+    describe: async (id, quietly = false) => {
       const tab = find(id);
       const session = tab?.session;
       if (!tab?.table || !session || tab.structure?.status === "loading") return;
       const { table } = tab;
       const operation = crypto.randomUUID();
-      patch(id, { structure: { status: "loading", operation } });
+      if (!quietly) patch(id, { structure: { status: "loading", operation } });
       try {
         // In turn, because an operation cancels one call at a time.
         const structure = await describeTable({ operation, session, table });

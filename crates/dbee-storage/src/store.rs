@@ -55,6 +55,14 @@ CREATE TABLE pulled_images (name TEXT PRIMARY KEY);",
     connection_id TEXT NOT NULL
 );",
     "ALTER TABLE created_files ADD COLUMN stamp INTEGER;",
+    "CREATE TABLE descriptions (
+    connection_id TEXT NOT NULL,
+    schema_name   TEXT NOT NULL COLLATE NOCASE,
+    table_name    TEXT NOT NULL COLLATE NOCASE,
+    column_name   TEXT NOT NULL COLLATE NOCASE,
+    description   TEXT NOT NULL,
+    PRIMARY KEY (connection_id, schema_name, table_name, column_name)
+);",
 ];
 
 /// Handle to the local data of dbee.

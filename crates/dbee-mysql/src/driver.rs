@@ -10,16 +10,18 @@ use std::{
 
 use async_trait::async_trait;
 use dbee_core::{
-    CancellationToken, ChangeSet, ConnectionParams, CsvImport, Dialer, Driver, Error,
-    ExecutionContext, ExportFile, ExportFormat, ExportSource, ImportRows, Metadata, PageRequest,
-    PlannedStatement, ReferencingKey, Result, ResultPage, SchemaDiagram, SqlDialect, SqlDriver,
-    TableQuery, TableRef, TableStructure, TableSummary, TlsMode, TransactionState, Value,
+    CancellationToken, ChangeSet, ConnectionParams, CsvImport, DescriptionChange, Dialer, Driver,
+    Error, ExecutionContext, ExportFile, ExportFormat, ExportSource, ImportRows, Metadata,
+    PageRequest, PlannedStatement, ReferencingKey, Result, ResultPage, SchemaDiagram, SqlDialect,
+    SqlDriver, TableQuery, TableRef, TableStructure, TableSummary, TlsMode, TransactionState,
+    Value,
 };
 use mysql_async::{Conn, DriverError, OptsBuilder, SslOpts, prelude::Queryable};
 use secrecy::{ExposeSecret, SecretString};
 use tokio::sync::{Mutex, MutexGuard};
 
 use crate::{
+    definition,
     error::{connection_error, query_error},
     execute::{self, Window, blocking},
     schema,
@@ -692,6 +694,49 @@ impl SqlDriver for MysqlDriver {
         .ok_or_else(|| Error::InvalidInput {
             message: "table does not exist".into(),
         })
+    }
+
+    async fn plan_description(
+        &self,
+        change: &DescriptionChange,
+        context: &ExecutionContext,
+    ) -> Result<String> {
+        if self.connector.read_only {
+            return Err(Error::ReadOnly);
+        }
+        let invalid = |message: &str| Error::InvalidInput {
+            message: message.into(),
+        };
+        // `ALTER TABLE` would commit it.
+        if self.transaction_state(context).await? != TransactionState::Idle {
+            return Err(invalid(
+                "MySQL commits the open transaction to change a table: end it first",
+            ));
+        }
+        let dialect = self.dialect();
+        let table = dialect.quote_table(&change.table)?;
+        let create = self
+            .catalog(context, async |conn| {
+                schema::create_statement(conn, &change.table, &table).await
+            })
+            .await?
+            .ok_or_else(|| invalid("only tables have descriptions in MySQL"))?;
+        let text = change.text()?.map(|text| dialect.quote_text(text));
+        let text = text.transpose()?;
+        // `INPLACE` makes MySQL refuse instead of rewriting the rows.
+        let Some(column) = &change.column else {
+            let text = text.as_deref().unwrap_or("''");
+            return Ok(format!(
+                "ALTER TABLE {table} COMMENT = {text}, ALGORITHM = INPLACE"
+            ));
+        };
+        let definition = definition::column_definition(&create, column)
+            .ok_or_else(|| invalid("the definition of the column cannot be repeated exactly"))?;
+        let column = dialect.quote_identifier(column)?;
+        let comment = text.map_or_else(String::new, |text| format!(" COMMENT {text}"));
+        Ok(format!(
+            "ALTER TABLE {table} MODIFY COLUMN {column} {definition}{comment}, ALGORITHM = INPLACE"
+        ))
     }
 
     async fn referencing_keys(

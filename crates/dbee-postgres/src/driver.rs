@@ -4,9 +4,9 @@ use std::{future::Future, path::Path, sync::Arc};
 
 use async_trait::async_trait;
 use dbee_core::{
-    ChangeSet, Column, ConnectionParams, Dialer, Driver, Error, ExecutionContext, Metadata,
-    PageRequest, ReferencingKey, Result, ResultPage, SqlDialect, SqlDriver, TableRef,
-    TableStructure, TableSummary, TlsMode, TransactionState, Transport, Value,
+    ChangeSet, Column, ConnectionParams, DescriptionChange, Dialer, Driver, Error,
+    ExecutionContext, Metadata, PageRequest, ReferencingKey, Result, ResultPage, SqlDialect,
+    SqlDriver, TableRef, TableStructure, TableSummary, TlsMode, TransactionState, Transport, Value,
 };
 use dbee_core::{
     CsvImport, ExportFile, ExportFormat, ExportSource, ImportRows, PlannedStatement, SchemaDiagram,
@@ -757,6 +757,43 @@ impl SqlDriver for PostgresDriver {
             .await
     }
 
+    async fn plan_description(
+        &self,
+        change: &DescriptionChange,
+        context: &ExecutionContext,
+    ) -> Result<String> {
+        if self.read_only {
+            return Err(Error::ReadOnly);
+        }
+        let dialect = self.dialect();
+        let table = dialect.quote_table(&change.table)?;
+        let target = match &change.column {
+            Some(column) => {
+                change.check_column(&self.describe_table(&change.table, context).await?)?;
+                format!("COLUMN {table}.{}", dialect.quote_identifier(column)?)
+            }
+            None => {
+                let client = self.client(context).await?;
+                let kind = self
+                    .supervise(
+                        &client,
+                        context,
+                        schema::relation_kind(open(&client)?, &change.table),
+                    )
+                    .await?
+                    .ok_or_else(|| Error::InvalidInput {
+                        message: "table does not exist".into(),
+                    })?;
+                format!("{kind} {table}")
+            }
+        };
+        let text = match change.text()? {
+            Some(text) => dialect.quote_text(text)?,
+            None => "NULL".into(),
+        };
+        Ok(format!("COMMENT ON {target} IS {text}"))
+    }
+
     async fn referencing_keys(
         &self,
         table: &TableRef,
@@ -906,8 +943,8 @@ impl PostgresDriver {
 #[cfg(test)]
 mod tests {
     use dbee_core::{
-        ConnectionParams, Driver, Error, ExecutionContext, PageRequest, ResultPage, SqlDriver,
-        TableKind, TableRef, TlsMode, TransactionState, Value, run_script,
+        ConnectionParams, DescriptionChange, Driver, Error, ExecutionContext, PageRequest,
+        ResultPage, SqlDriver, TableKind, TableRef, TlsMode, TransactionState, Value, run_script,
     };
     use secrecy::SecretString;
 
@@ -1209,6 +1246,96 @@ mod tests {
         assert_eq!(read("bare").await, (None, vec![None]));
         commented.close().await.unwrap();
         run(&driver, "DROP DATABASE dbee_comments WITH (FORCE)").await;
+        driver.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs make db-up"]
+    async fn writes_descriptions_only_as_they_were_approved() {
+        let context = ExecutionContext::default();
+        let driver = connect(TlsMode::Prefer, "dbee").await.unwrap();
+        let batch = async |sql: &str| {
+            let client = driver.client.lock().await;
+            client.as_ref().unwrap().batch_execute(sql).await.unwrap();
+        };
+        batch(
+            r#"DROP SCHEMA IF EXISTS "de""scribed" CASCADE;
+            CREATE SCHEMA "de""scribed";
+            SET search_path = "de""scribed";
+            CREATE TABLE "t'1" ("a""b" int);
+            CREATE VIEW v AS SELECT 1 AS n;
+            CREATE MATERIALIZED VIEW m AS SELECT 1 AS n;
+            CREATE TABLE parts (id int) PARTITION BY LIST (id);
+            SET search_path = public;"#,
+        )
+        .await;
+        let change = |table: &str, column: Option<&str>, text: Option<&str>| DescriptionChange {
+            table: TableRef {
+                schema: Some("de\"scribed".into()),
+                name: table.into(),
+            },
+            column: column.map(Into::into),
+            description: text.map(Into::into),
+        };
+        let read = async |change: &DescriptionChange| {
+            let found = driver.describe_table(&change.table, &context).await;
+            let found = found.unwrap();
+            match &change.column {
+                Some(_) => found.columns[0].comment.clone(),
+                None => found.comment,
+            }
+        };
+        let text = "It's\n\\'; DROP SCHEMA \"de\"\"scribed\"; -- $1";
+        // With `off` a plain literal reads backslashes as escapes.
+        for conforming in ["on", "off"] {
+            batch(&format!("SET standard_conforming_strings = {conforming}")).await;
+            for (table, column) in [
+                ("t'1", None),
+                ("t'1", Some("a\"b")),
+                ("v", None),
+                ("v", Some("n")),
+                ("m", None),
+                ("parts", None),
+            ] {
+                let write = change(table, column, Some(text));
+                let sql = driver.plan_description(&write, &context).await.unwrap();
+                let other = format!("{sql} ");
+                let refused = driver.apply_description(&write, &other, &context).await;
+                assert!(matches!(refused, Err(Error::InvalidInput { .. })));
+                assert_eq!(read(&write).await, None);
+                let applied = driver.apply_description(&write, &sql, &context).await;
+                assert_eq!(applied, Ok(()), "{sql}");
+                assert_eq!(read(&write).await.as_deref(), Some(text));
+
+                let remove = change(table, column, None);
+                let sql = driver.plan_description(&remove, &context).await.unwrap();
+                let applied = driver.apply_description(&remove, &sql, &context).await;
+                assert_eq!(applied, Ok(()), "{sql}");
+                assert_eq!(read(&remove).await, None);
+            }
+        }
+        for missing in [change("no", None, None), change("v", Some("no"), None)] {
+            let planned = driver.plan_description(&missing, &context).await;
+            assert!(matches!(planned, Err(Error::InvalidInput { .. })));
+        }
+        let params = ConnectionParams::Postgres {
+            host: "localhost".into(),
+            port: 55432,
+            database: "postgres".into(),
+            user: "postgres".into(),
+            tls: TlsMode::Prefer,
+            root_certificate: None,
+        };
+        let reader = PostgresConnector::new(&params, Some(&"dbee".into()), true)
+            .unwrap()
+            .connect(&context)
+            .await
+            .unwrap();
+        let view = change("v", None, None);
+        let planned = reader.plan_description(&view, &context).await;
+        assert_eq!(planned, Err(Error::ReadOnly));
+        reader.close().await.unwrap();
+        batch(r#"DROP SCHEMA "de""scribed" CASCADE"#).await;
         driver.close().await.unwrap();
     }
 

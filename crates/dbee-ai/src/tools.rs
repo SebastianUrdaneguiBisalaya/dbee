@@ -4,8 +4,8 @@
 //! a database is written here, and nothing here writes a row.
 
 use dbee_core::{
-    ColumnInfo, Error, ExecutionContext, PageRequest, Result, ResultPage, SqlDialect, SqlDriver,
-    TableKind, TableRef, TableStructure, TableSummary, run_read,
+    ColumnInfo, Description, DescriptionChange, Error, ExecutionContext, PageRequest, Result,
+    ResultPage, SqlDialect, SqlDriver, TableKind, TableRef, TableStructure, TableSummary, run_read,
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -18,7 +18,7 @@ pub(crate) const RUN_QUERY: &str = "run_query";
 const MAX_LISTED: usize = 500;
 const MAX_DESCRIBED: usize = 20;
 const MAX_COLUMNS: usize = 300;
-const MAX_COMMENT_CHARS: usize = 1_000;
+const MAX_COMMENT_CHARS: usize = DescriptionChange::MAX_CHARS;
 
 /// A tool as it is offered to the model.
 pub(crate) struct Tool {
@@ -185,12 +185,16 @@ pub(crate) async fn list(
 pub(crate) async fn describe(
     driver: &dyn SqlDriver,
     tables: &[TableRef],
+    descriptions: &[Description],
     context: &ExecutionContext,
 ) -> Result<Value> {
     let mut described = Vec::new();
     for table in tables {
         described.push(match driver.describe_table(table, context).await {
-            Ok(structure) => description(table, &structure),
+            Ok(mut structure) => {
+                structure.add_descriptions(table, descriptions);
+                description(table, &structure)
+            }
             Err(Error::Query { .. } | Error::InvalidInput { .. }) => json!({
                 "schema": table.schema,
                 "name": table.name,

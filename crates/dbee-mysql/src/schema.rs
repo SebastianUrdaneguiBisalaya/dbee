@@ -1,9 +1,9 @@
 //! Reads `information_schema`. A MySQL database is what dbee calls a schema.
 
 use dbee_core::{
-    ColumnInfo, DiagramColumn, DiagramRelation, DiagramTable, ForeignKey, IndexInfo, Metadata,
-    MetadataColumn, MetadataFunction, MetadataTable, ReferencingKey, Result, SchemaDiagram,
-    TableKind, TableRef, TableStructure, TableSummary,
+    ColumnInfo, DiagramColumn, DiagramRelation, DiagramTable, Error, ForeignKey, IndexInfo,
+    Metadata, MetadataColumn, MetadataFunction, MetadataTable, ReferencingKey, Result,
+    SchemaDiagram, TableKind, TableRef, TableStructure, TableSummary,
 };
 use mysql_async::{Conn, prelude::Queryable};
 
@@ -38,6 +38,53 @@ pub(crate) async fn is_transactional(conn: &mut Conn, table: &TableRef) -> Resul
         .await
         .map_err(query_error)?;
     Ok(found.as_deref() == Some("YES"))
+}
+
+/// How the server would create `table`, quoted as `name`. `None` if it is not a
+/// base table.
+///
+/// # Errors
+///
+/// Fails if the session would read the statement in another way than dbee.
+pub(crate) async fn create_statement(
+    conn: &mut Conn,
+    table: &TableRef,
+    name: &str,
+) -> Result<Option<String>> {
+    let session: Option<(String, String, String)> = conn
+        .query_first("SELECT @@sql_mode, @@character_set_client, @@character_set_results")
+        .await
+        .map_err(query_error)?;
+    let usual = session.is_some_and(|(mode, client, results)| {
+        !mode.contains("ANSI_QUOTES")
+            && !mode.contains("NO_BACKSLASH_ESCAPES")
+            && client == "utf8mb4"
+            && results == "utf8mb4"
+    });
+    if !usual {
+        return Err(Error::InvalidInput {
+            message: "descriptions need utf8mb4 and a sql_mode without ANSI_QUOTES and \
+                      NO_BACKSLASH_ESCAPES"
+                .into(),
+        });
+    }
+    let base: Option<u8> = conn
+        .exec_first(
+            "SELECT 1 FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ?
+               AND TABLE_TYPE = 'BASE TABLE'",
+            (&table.schema, &table.name),
+        )
+        .await
+        .map_err(query_error)?;
+    if base.is_none() {
+        return Ok(None);
+    }
+    let created: Option<(String, String)> = conn
+        .query_first(format!("SHOW CREATE TABLE {name}"))
+        .await
+        .map_err(query_error)?;
+    Ok(created.map(|(_, statement)| statement))
 }
 
 /// Whether any table of the server cannot roll back its writes.

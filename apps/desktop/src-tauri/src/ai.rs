@@ -11,6 +11,7 @@ use ts_rs::TS;
 
 use crate::{
     commands::{blocking, with_store},
+    descriptions,
     sql::{ResultEvent, events, milliseconds, undelivered},
     state::AppState,
 };
@@ -172,12 +173,14 @@ pub(crate) async fn ask_ai(
         cancellation: running.context.cancellation.clone(),
         ..ExecutionContext::default()
     };
+    let descriptions = descriptions::stored(&state, &session).await?;
     let reader = session.reader(&state, &opening).await?;
     let question = Question {
         provider: choice.provider,
         model: &choice.model,
         key: &key,
         driver: reader.sql()?,
+        descriptions: &descriptions,
         messages: &messages,
         query_timeout: session.settings.query_context().timeout,
     };

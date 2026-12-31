@@ -19,6 +19,7 @@ use ts_rs::TS;
 use crate::{
     commands::blocking,
     connect::Database,
+    descriptions,
     session::{Session, record},
     state::AppState,
 };
@@ -551,8 +552,7 @@ pub(crate) async fn describe_table(
 ) -> Result<TableStructure> {
     let session = state.session(&session)?;
     let running = state.begin(&operation, ExecutionContext::default());
-    let driver = session.database.sql()?;
-    driver.describe_table(&table, &running.context).await
+    descriptions::describe(&state, &session, &table, &running.context).await
 }
 
 #[tauri::command]

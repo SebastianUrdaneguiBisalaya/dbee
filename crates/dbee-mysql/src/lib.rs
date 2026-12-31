@@ -1,5 +1,6 @@
 //! MySQL driver: sessions, query execution and schema reading.
 
+mod definition;
 mod driver;
 mod error;
 mod execute;

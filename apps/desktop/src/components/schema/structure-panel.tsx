@@ -26,17 +26,26 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 const line = "flex items-center gap-2 px-3 py-0.5 text-xs";
 
-function Summary({ columns, indexes, foreignKeys, referencingKeys }: Details) {
+function Summary({ comment, columns, indexes, foreignKeys, referencingKeys }: Details) {
   const keyed = new Set(foreignKeys.flatMap((key) => key.columns));
   const t = useMessages().schema.structure;
   return (
     <>
+      {comment && (
+        <p className="line-clamp-3 px-3 pb-1 text-xs select-text" title={comment}>
+          {comment}
+        </p>
+      )}
       <Section title={t.columns(columns.length)}>
         {columns.map((column) => {
           const Icon =
             column.primaryKeyPosition !== null ? KeyRound : keyed.has(column.name) ? Link : null;
           return (
-            <div key={column.name} className={line} title={column.default ?? undefined}>
+            <div
+              key={column.name}
+              className={line}
+              title={column.comment ?? column.default ?? undefined}
+            >
               <span className="flex size-3.5 shrink-0 items-center text-muted-foreground">
                 {Icon && <Icon className="size-3.5" />}
               </span>
