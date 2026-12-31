@@ -989,6 +989,9 @@ name = "dbee-ai"
 version = "0.5.0"
 dependencies = [
  "dbee-core",
+ "dbee-mysql",
+ "dbee-postgres",
+ "dbee-sqlite",
  "reqwest",
  "rustls",
  "rustls-platform-verifier",

@@ -72,6 +72,7 @@ const COMMANDS: &[&str] = &[
     "delete_ai_key",
     "list_ai_models",
     "choose_ai_model",
+    "ask_ai",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

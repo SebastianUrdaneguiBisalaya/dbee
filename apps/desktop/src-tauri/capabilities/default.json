@@ -74,6 +74,7 @@
     "allow-delete-ai-key",
     "allow-list-ai-models",
     "allow-choose-ai-model",
+    "allow-ask-ai",
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-set-theme",
     "core:window:allow-destroy",

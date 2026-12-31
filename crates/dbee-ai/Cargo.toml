@@ -16,6 +16,9 @@ serde_json.workspace = true
 ts-rs.workspace = true
 
 [dev-dependencies]
+dbee-mysql = { path = "../dbee-mysql" }
+dbee-postgres = { path = "../dbee-postgres" }
+dbee-sqlite = { path = "../dbee-sqlite" }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread"] }
 
 [lints]

@@ -110,6 +110,7 @@ pub fn run() -> tauri::Result<()> {
             ai::delete_ai_key,
             ai::list_ai_models,
             ai::choose_ai_model,
+            ai::ask_ai,
             updater::check_update,
             updater::install_update,
         ])
