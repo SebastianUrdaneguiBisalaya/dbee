@@ -40,6 +40,7 @@ export const chat: Messages["desktop"]["chat"] = {
   copyAnswer: "Copiar la respuesta",
   copyCode: "Copiar el código",
   copyQuery: "Copiar la consulta",
+  openSql: "Abrir en el editor de consultas",
   retry: "Responder de nuevo",
   query: "Consulta",
   queryRunning: "Ejecutando la consulta…",

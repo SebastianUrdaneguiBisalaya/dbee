@@ -122,6 +122,9 @@ export type QueryState = {
   version: number;
 };
 
+/** An SQL block of a conversation. */
+export type ChatSource = { thread: string; block: string };
+
 export type Tab = {
   id: string;
   connection: ConnectionId;
@@ -129,6 +132,8 @@ export type Tab = {
   table: TableRef | null;
   /** The schema a diagram tab draws, null for the default one; absent otherwise. */
   diagram?: { schema: string | null };
+  /** The SQL block of the chat that opened it, to come back to it. */
+  source?: ChatSource;
   editor: QueryState;
   kind: TableKind;
   /** Columns that identify a row, or null if there are none. */
@@ -162,7 +167,12 @@ type State = {
   /** Shows the rows of a table that match the filters, as a link between rows does. */
   follow: (connection: ConnectionId, table: TableRef, filters: Filter[]) => void;
   /** Opens an SQL editor with its own session, titled with a saved query's name. */
-  newQuery: (connection: ConnectionId, sql?: string, title?: string) => Promise<void>;
+  newQuery: (
+    connection: ConnectionId,
+    sql?: string,
+    title?: string,
+    source?: ChatSource,
+  ) => Promise<void>;
   write: (id: string, sql: string) => void;
   /** Seconds the statements of the tab may run; null keeps the connection's. */
   limit: (id: string, timeout: number | null) => void;
@@ -571,13 +581,13 @@ export const useTabs = create<State>()((set, get) => {
       void get().load(tab.id, 0);
     },
 
-    newQuery: async (connection, sql = "", title) => {
+    newQuery: async (connection, sql = "", title, source) => {
       let base: Tab;
       if (title === undefined) {
         queries += 1;
         base = blank(connection, queries, sql);
       } else base = blank(connection, title, sql);
-      const tab = { ...base, editor: { ...base.editor, editorSize: 40 } };
+      const tab = { ...base, source, editor: { ...base.editor, editorSize: 40 } };
       add(tab);
       const operation = crypto.randomUUID();
       patch(tab.id, { loading: operation });

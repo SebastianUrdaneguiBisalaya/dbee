@@ -40,8 +40,15 @@ function AnswerView({
       {parts.map((part, index) =>
         part.type === "text" ? (
           // Parts are only added at the end.
-          // oxlint-disable-next-line react/no-array-index-key
-          <Markdown key={index} text={part.text} dialect={dialect} />
+          <Markdown
+            // oxlint-disable-next-line react/no-array-index-key
+            key={index}
+            text={part.text}
+            dialect={dialect}
+            thread={thread}
+            block={`${key}:${index}`}
+            writing={writing && index === parts.length - 1}
+          />
         ) : (
           <Query
             // oxlint-disable-next-line react/no-array-index-key
